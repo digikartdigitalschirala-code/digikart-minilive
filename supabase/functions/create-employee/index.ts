@@ -178,7 +178,7 @@ if (
         p_monthly_salary: salary,
         p_status: status,
         p_auth_user_id: createdAuth.user.id,
-        p_role_code: role,
+        p_role_codes: roles,
         p_provisioned_by: callerEmployee.id,
       },
     );
