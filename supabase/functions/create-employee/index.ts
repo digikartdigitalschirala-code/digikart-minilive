@@ -129,9 +129,14 @@ Deno.serve(async (req) => {
       return response({ success: false, error: "Enter a valid designation" }, 400);
     }
 
-    if (!["manager", "sales", "service", "accounts"].includes(role)) {
-      return response({ success: false, error: "Invalid employee role" }, 400);
-    }
+    const allowedRoles = ["manager", "sales", "service", "accounts"];
+
+if (
+  roles.length === 0 ||
+  roles.some((role) => !allowedRoles.includes(role))
+) {
+  return response({ success: false, error: "Select at least one valid employee role" }, 400);
+}
 
     if (password.length < 8 || password.length > 72) {
       return response({ success: false, error: "Password must be 8 to 72 characters" }, 400);
