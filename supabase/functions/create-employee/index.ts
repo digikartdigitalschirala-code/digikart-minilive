@@ -106,7 +106,9 @@ Deno.serve(async (req) => {
     const name = String(payload.name ?? "").trim();
     const mobileNumber = String(payload.mobileNumber ?? "").trim();
     const designation = String(payload.designation ?? "").trim();
-    const role = String(payload.role ?? "").trim().toLowerCase();
+    const roles = Array.isArray(payload.roles)
+  ? [...new Set(payload.roles.map((r: unknown) => String(r).trim().toLowerCase()))]
+  : [];
     const password = String(payload.password ?? "");
     const status = String(payload.status ?? "active").trim().toLowerCase();
     const salary = Number(payload.monthlySalary);
