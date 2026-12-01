@@ -63,7 +63,7 @@ begin
   ) then raise exception 'You do not have permission to create a lead'; end if;
   if coalesce(trim(p_customer_name), '') = '' then raise exception 'Customer name is required'; end if;
   if coalesce(trim(p_product_category), '') = '' then raise exception 'Product category is required'; end if;
-  if p_lead_source not in ('field_visit','reference','whatsapp','phone_call','outside_lead','other') then
+  if p_lead_source not in ('field_visit','reference','whatsapp','phone_call','outside_lead','direct_walkin','other') then
     raise exception 'Invalid lead source';
   end if;
   if p_priority not in ('high','medium','low') then raise exception 'Invalid priority'; end if;
@@ -319,11 +319,15 @@ declare
   v_lead_id uuid;
   v_closer_id uuid;
   v_owner_id uuid;
+  v_lead_source text;
+  v_lead_created_at timestamptz;
   v_sale_date date;
   v_rate_id uuid;
   v_rate_amount numeric(12,2);
   v_total numeric(12,2);
   v_record_id uuid;
+  v_attempt_count integer := 0;
+  v_walkin_eligible boolean := true;
 begin
   select s.customer_id, s.lead_id, s.sale_closer_id, s.sale_date
     into v_customer_id, v_lead_id, v_closer_id, v_sale_date
@@ -341,33 +345,48 @@ begin
   end if;
 
   if v_lead_id is not null then
-    select l.original_lead_owner_id into v_owner_id
+    select l.original_lead_owner_id, l.lead_source, l.created_at
+      into v_owner_id, v_lead_source, v_lead_created_at
     from public.leads l where l.id = v_lead_id;
 
-    select r.id, r.incentive_amount into v_rate_id, v_rate_amount
-    from public.product_incentive_rates r
-    where r.product_category = new.product_category
-      and (r.product_name is null or lower(r.product_name) = lower(new.product_name))
-      and r.effective_from <= v_sale_date
-      and (r.effective_to is null or r.effective_to >= v_sale_date)
-    order by (r.product_name is not null) desc, r.effective_from desc
-    limit 1;
+    -- Direct Walk-in incentive is eligible only after BOTH conditions:
+    -- 168 complete hours since lead creation AND at least 5 genuine contact attempts.
+    if v_lead_source = 'direct_walkin' then
+      select count(*)::integer into v_attempt_count
+      from public.lead_contact_attempts a
+      where a.lead_id = v_lead_id;
 
-    if v_rate_id is not null and v_owner_id is not null then
-      v_total := round(v_rate_amount * new.quantity, 2);
-      insert into public.incentive_records(
-        sale_item_id, rate_id, incentive_base, total_incentive,
-        lead_owner_id, sale_closer_id, calculation_status, payment_status
-      ) values (
-        new.id, v_rate_id, new.line_amount, v_total,
-        v_owner_id, v_closer_id, 'pending_approval', 'pending'
-      ) returning id into v_record_id;
+      v_walkin_eligible :=
+        v_lead_created_at <= now() - interval '168 hours'
+        and v_attempt_count >= 5;
+    end if;
 
-      insert into public.incentive_allocations(
-        incentive_record_id, employee_id, allocation_type, percentage, amount
-      ) values
-        (v_record_id, v_owner_id, 'lead_owner', 70.00, round(v_total * 0.70, 2)),
-        (v_record_id, v_closer_id, 'sale_closer', 30.00, v_total - round(v_total * 0.70, 2));
+    if v_walkin_eligible then
+      select r.id, r.incentive_amount into v_rate_id, v_rate_amount
+      from public.product_incentive_rates r
+      where r.product_category = new.product_category
+        and (r.product_name is null or lower(r.product_name) = lower(new.product_name))
+        and r.effective_from <= v_sale_date
+        and (r.effective_to is null or r.effective_to >= v_sale_date)
+      order by (r.product_name is not null) desc, r.effective_from desc
+      limit 1;
+
+      if v_rate_id is not null and v_owner_id is not null then
+        v_total := round(v_rate_amount * new.quantity, 2);
+        insert into public.incentive_records(
+          sale_item_id, rate_id, incentive_base, total_incentive,
+          lead_owner_id, sale_closer_id, calculation_status, payment_status
+        ) values (
+          new.id, v_rate_id, new.line_amount, v_total,
+          v_owner_id, v_closer_id, 'pending_approval', 'pending'
+        ) returning id into v_record_id;
+
+        insert into public.incentive_allocations(
+          incentive_record_id, employee_id, allocation_type, percentage, amount
+        ) values
+          (v_record_id, v_owner_id, 'lead_owner', 70.00, round(v_total * 0.70, 2)),
+          (v_record_id, v_closer_id, 'sale_closer', 30.00, v_total - round(v_total * 0.70, 2));
+      end if;
     end if;
   end if;
   return new;
@@ -513,4 +532,329 @@ commit;
 --    precedence for employee_permissions. This migration does not rewrite it globally.
 -- 4) Product incentive rates must already be configured by Admin with correct category,
 --    product name (optional), amount, and effective dates. Incentives remain pending approval.
--- 5) Direct walk-in incentive policy is not automated by this migration.
+-- 5) V4 adds the Direct Walk-in 168-hour / five-attempt incentive gate below.
+
+-- ============================================================================
+-- V4 ADDITIONS: Direct Walk-in, contact channel, and genuine contact attempts
+-- This section is deliberately additive and can be reviewed independently.
+-- ============================================================================
+
+begin;
+
+-- Add Direct Walk-in to the existing lead-source constraint.
+alter table public.leads
+  drop constraint if exists leads_lead_source_check;
+alter table public.leads
+  add constraint leads_lead_source_check
+  check (lead_source = any (array[
+    'field_visit'::text,
+    'reference'::text,
+    'whatsapp'::text,
+    'phone_call'::text,
+    'outside_lead'::text,
+    'direct_walkin'::text,
+    'other'::text
+  ]));
+
+-- Keep scheduled follow-up tasks separate from actual contact attempts.
+alter table public.lead_followups
+  add column if not exists contact_method text not null default 'call';
+alter table public.lead_followups
+  drop constraint if exists lead_followups_contact_method_check;
+alter table public.lead_followups
+  add constraint lead_followups_contact_method_check
+  check (contact_method in ('call', 'whatsapp'));
+
+-- Each row represents one real call/WhatsApp attempt, not a planned follow-up.
+create table if not exists public.lead_contact_attempts (
+  id uuid primary key default gen_random_uuid(),
+  lead_id uuid not null references public.leads(id) on delete restrict,
+  contact_method text not null
+    check (contact_method in ('call', 'whatsapp')),
+  contact_result text not null
+    check (contact_result in (
+      'connected',
+      'not_answered',
+      'busy',
+      'switched_off',
+      'call_later',
+      'not_interested',
+      'whatsapp_replied',
+      'no_reply'
+    )),
+  notes text,
+  attempted_at timestamptz not null default now(),
+  performed_by uuid not null references public.employees(id),
+  client_event_id uuid not null unique,
+  created_at timestamptz not null default now(),
+  constraint lead_contact_attempts_method_result_check check (
+    (contact_method = 'call' and contact_result in (
+      'connected', 'not_answered', 'busy', 'switched_off',
+      'call_later', 'not_interested'
+    ))
+    or
+    (contact_method = 'whatsapp' and contact_result in (
+      'whatsapp_replied', 'no_reply'
+    ))
+  )
+);
+
+create index if not exists lead_contact_attempts_lead_attempted_idx
+  on public.lead_contact_attempts (lead_id, attempted_at desc);
+create index if not exists lead_contact_attempts_performed_by_idx
+  on public.lead_contact_attempts (performed_by, attempted_at desc);
+
+alter table public.lead_contact_attempts enable row level security;
+
+drop policy if exists lead_contact_attempts_select on public.lead_contact_attempts;
+create policy lead_contact_attempts_select
+on public.lead_contact_attempts
+for select to authenticated
+using (
+  public.dk_can_access_lead(lead_id)
+  or public.has_permission('employees.manage')
+);
+
+grant select on public.lead_contact_attempts to authenticated;
+
+commit;
+
+-- Admin-only assignment RPC. The assignment is stored as a follow-up row whose
+-- creator is the Admin and whose task_assignee_id is the helper employee.
+begin;
+
+create or replace function public.dk_admin_assign_lead_followup(
+  p_lead_id uuid,
+  p_employee_id uuid,
+  p_scheduled_at timestamptz,
+  p_notes text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_admin_id uuid := public.current_employee_id();
+  v_followup_id uuid;
+  v_owner_id uuid;
+  v_source text;
+begin
+  if v_admin_id is null then
+    raise exception 'Active employee profile required';
+  end if;
+  if not (public.has_permission('leads.manage') or public.has_permission('employees.manage')) then
+    raise exception 'Admin permission required to assign a helper';
+  end if;
+  if p_lead_id is null or p_employee_id is null or p_scheduled_at is null then
+    raise exception 'Lead, employee and scheduled time are required';
+  end if;
+
+  select l.original_lead_owner_id, l.lead_source
+    into v_owner_id, v_source
+  from public.leads l
+  where l.id = p_lead_id;
+  if not found then raise exception 'Lead not found'; end if;
+
+  if not exists (
+    select 1 from public.employees e
+    where e.id = p_employee_id and e.status = 'active'
+  ) then
+    raise exception 'Selected helper employee is not active';
+  end if;
+
+  insert into public.lead_followups(
+    lead_id, scheduled_at, task_assignee_id, status,
+    followup_notes, created_by, contact_method
+  ) values (
+    p_lead_id, p_scheduled_at, p_employee_id, 'pending',
+    nullif(trim(p_notes), ''), v_admin_id, 'call'
+  ) returning id into v_followup_id;
+
+  return v_followup_id;
+end;
+$$;
+revoke all on function public.dk_admin_assign_lead_followup(uuid,uuid,timestamptz,text) from public;
+grant execute on function public.dk_admin_assign_lead_followup(uuid,uuid,timestamptz,text) to authenticated;
+
+commit;
+
+-- Secure RPC for recording an actual contact attempt. Direct Walk-in leads are
+-- protected for exactly 168 hours: only the original owner or a helper assigned
+-- by an Admin can record attempts during that period.
+begin;
+
+create or replace function public.dk_record_contact_attempt(
+  p_lead_id uuid,
+  p_contact_method text,
+  p_contact_result text,
+  p_notes text,
+  p_client_event_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_employee_id uuid := public.current_employee_id();
+  v_owner_id uuid;
+  v_source text;
+  v_created_at timestamptz;
+  v_count integer;
+  v_inserted integer;
+  v_is_admin boolean;
+  v_is_admin_assigned_helper boolean;
+begin
+  if v_employee_id is null then
+    raise exception 'Active employee profile required';
+  end if;
+  if not public.dk_can_access_lead(p_lead_id) then
+    raise exception 'You cannot access this lead';
+  end if;
+  if p_client_event_id is null then
+    raise exception 'Unique attempt ID is required';
+  end if;
+  if p_contact_method not in ('call', 'whatsapp') then
+    raise exception 'Invalid contact method';
+  end if;
+  if p_contact_result not in (
+    'connected', 'not_answered', 'busy', 'switched_off',
+    'call_later', 'not_interested', 'whatsapp_replied', 'no_reply'
+  ) then
+    raise exception 'Invalid contact result';
+  end if;
+  if p_contact_method = 'call'
+     and p_contact_result in ('whatsapp_replied', 'no_reply') then
+    raise exception 'Invalid result for phone call';
+  end if;
+  if p_contact_method = 'whatsapp'
+     and p_contact_result not in ('whatsapp_replied', 'no_reply') then
+    raise exception 'Invalid result for WhatsApp';
+  end if;
+
+  select l.original_lead_owner_id, l.lead_source, l.created_at
+    into v_owner_id, v_source, v_created_at
+  from public.leads l where l.id = p_lead_id;
+  if not found then raise exception 'Lead not found'; end if;
+
+  v_is_admin := public.has_permission('leads.manage')
+                or public.has_permission('employees.manage');
+
+  if v_source = 'direct_walkin'
+     and now() < v_created_at + interval '168 hours'
+     and v_employee_id <> v_owner_id
+     and not v_is_admin then
+    select exists (
+      select 1
+      from public.lead_followups f
+      where f.lead_id = p_lead_id
+        and f.task_assignee_id = v_employee_id
+        and f.created_by is not null
+        and f.created_by <> v_employee_id
+    ) into v_is_admin_assigned_helper;
+
+    if not v_is_admin_assigned_helper then
+      raise exception 'During the first 168 hours, only the lead owner or an Admin-assigned helper may follow up';
+    end if;
+  end if;
+
+  insert into public.lead_contact_attempts (
+    lead_id, contact_method, contact_result,
+    notes, performed_by, client_event_id
+  ) values (
+    p_lead_id, p_contact_method, p_contact_result,
+    nullif(trim(p_notes), ''), v_employee_id, p_client_event_id
+  )
+  on conflict (client_event_id) do nothing;
+
+  get diagnostics v_inserted = row_count;
+
+  select count(*)::integer into v_count
+  from public.lead_contact_attempts
+  where lead_id = p_lead_id;
+
+  return jsonb_build_object(
+    'recorded', v_inserted = 1,
+    'attempt_count', v_count,
+    'required_attempts', 5,
+    'protected_period_hours', 168
+  );
+end;
+$$;
+revoke all on function public.dk_record_contact_attempt(uuid,text,text,text,uuid) from public;
+grant execute on function public.dk_record_contact_attempt(uuid,text,text,text,uuid) to authenticated;
+
+commit;
+
+-- Read-only summary RPC returns attempt count and Direct Walk-in eligibility.
+begin;
+
+create or replace function public.dk_get_contact_attempt_summary(p_lead_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_owner_id uuid;
+  v_source text;
+  v_created_at timestamptz;
+  v_count integer;
+  v_hours_elapsed numeric;
+  v_eligible boolean;
+begin
+  if not public.dk_can_access_lead(p_lead_id)
+     and not public.has_permission('employees.manage') then
+    raise exception 'You cannot access this lead';
+  end if;
+
+  select l.original_lead_owner_id, l.lead_source, l.created_at
+    into v_owner_id, v_source, v_created_at
+  from public.leads l where l.id = p_lead_id;
+  if not found then raise exception 'Lead not found'; end if;
+
+  select count(*)::integer into v_count
+  from public.lead_contact_attempts a
+  where a.lead_id = p_lead_id;
+
+  v_hours_elapsed := greatest(0, extract(epoch from (now() - v_created_at)) / 3600.0);
+  v_eligible := case
+    when v_source = 'direct_walkin'
+      then v_hours_elapsed >= 168 and v_count >= 5
+    else true
+  end;
+
+  return jsonb_build_object(
+    'lead_id', p_lead_id,
+    'lead_source', v_source,
+    'attempt_count', v_count,
+    'required_attempts', case when v_source = 'direct_walkin' then 5 else 0 end,
+    'hours_elapsed', round(v_hours_elapsed, 2),
+    'hours_remaining', greatest(0, round(168 - v_hours_elapsed, 2)),
+    'incentive_eligible', v_eligible
+  );
+end;
+$$;
+revoke all on function public.dk_get_contact_attempt_summary(uuid) from public;
+grant execute on function public.dk_get_contact_attempt_summary(uuid) to authenticated;
+
+commit;
+
+-- V4 REVIEW NOTES:
+-- A. The existing V3 schema, policies, sale RPC, service/install tasks and 70:30
+--    allocation are retained.
+-- B. Scheduled follow-ups remain in lead_followups; actual attempts are stored
+--    only in lead_contact_attempts. Completing a scheduled follow-up is not an
+--    actual attempt by itself.
+-- C. Direct Walk-in incentive is suppressed until both 168 hours and five
+--    genuine attempts have been completed. Sale recording itself remains allowed.
+-- D. During the protected 168-hour period, helpers need an Admin-created
+--    assignment row. Original lead ownership is never transferred.
+-- E. Incentive rows remain pending Admin approval. Product incentive rates must
+--    already be configured in product_incentive_rates.
+-- F. This migration must be validated on a restored TEST database before any
+--    production rollout. Review existing permissive RLS policies for OR effects.
+-- G. App.jsx must call dk_record_contact_attempt for real attempts and must load
+--    lead_contact_attempts separately from scheduled lead_followups.
