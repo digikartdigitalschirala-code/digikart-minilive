@@ -65,7 +65,7 @@ function EmployeeHome({ profile, permissions, rolePending, permissionWarning, on
 }
 
 function EmployeeWorkspace({ profile, permissions, onLogout }) {
-  const [active, setActive] = useState('home');
+  const [active, setActive] = useState('leads');
   const [leads, setLeads] = useState([]);
   const [customersById, setCustomersById] = useState({});
   const [followups, setFollowups] = useState([]);
@@ -76,30 +76,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [exchangeFollowupDrafts, setExchangeFollowupDrafts] = useState({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  const [employeePhoto, setEmployeePhoto] = useState('');
-  const photoInputRef = useRef(null);
-  const [photoMessage, setPhotoMessage] = useState('');
-  useEffect(() => {
-    try {
-      const savedPhoto = localStorage.getItem(`dk_employee_photo_${profile?.employee_code || profile?.id}`);
-      if (savedPhoto) setEmployeePhoto(savedPhoto);
-    } catch (_) {}
-  }, [profile?.employee_code, profile?.id]);
-  function handleEmployeePhoto(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) { setPhotoMessage('దయచేసి Image ఫైల్ ఎంచుకోండి.'); return; }
-    if (file.size > 2 * 1024 * 1024) { setPhotoMessage('Photo 2 MB లోపు ఉండాలి.'); return; }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const value = String(reader.result || '');
-      setEmployeePhoto(value);
-      try { localStorage.setItem(`dk_employee_photo_${profile?.employee_code || profile?.id}`, value); setPhotoMessage('Photo ఈ Browserలో సేవ్ అయింది.'); }
-      catch (_) { setPhotoMessage('Photo Preview మాత్రమే చూపబడుతుంది; Browser Storage సరిపోలేదు.'); }
-    };
-    reader.readAsDataURL(file);
-  }
   const [leadForm, setLeadForm] = useState({name:'', mobile:'', address:'', category:'TV', brand:'', details:'', source:'field_visit', expected:'', budget:'', priority:'medium', remarks:''});
+  const [leadMobileChecked, setLeadMobileChecked] = useState(false);
+  const [leadCustomerMatch, setLeadCustomerMatch] = useState(null);
+  const [leadMobileSearching, setLeadMobileSearching] = useState(false);
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
   const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:''});
   const [saleLeadId, setSaleLeadId] = useState('');
@@ -114,7 +94,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const canExchange = canSales || permissions?.['reports.view_permitted'] === true;
 
   useEffect(() => {
-    const allowedTabs = ['home', canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'records'].filter(Boolean);
+    const allowedTabs = [canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'records'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
   }, [canLeads, canSales, canInstall, active]);
 
@@ -174,8 +154,37 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     </article>;
   }
 
+  async function searchLeadCustomer() {
+    const mobile = phoneDigits(leadForm.mobile).slice(-10);
+    if (mobile.length !== 10) { setNotice('ముందుగా సరైన 10 అంకెల Mobile Number నమోదు చేయండి.'); return; }
+    setLeadMobileSearching(true); setLeadMobileChecked(false); setLeadCustomerMatch(null); setNotice('');
+    try {
+      // Suffix search also matches numbers stored with +91 or formatting characters.
+      const { data, error } = await supabase.from('customers')
+        .select('id,full_name,mobile_number,address')
+        .ilike('mobile_number', `%${mobile}`)
+        .limit(2);
+      if (error) throw error;
+      if ((data || []).length > 1) throw new Error('ఈ Mobile Number‌కు ఒకటి కంటే ఎక్కువ Customer Records కనిపిస్తున్నాయి. Admin‌తో పరిశీలించండి.');
+      const match = data?.[0] || null;
+      setLeadCustomerMatch(match);
+      setLeadMobileChecked(true);
+      if (match) {
+        setLeadForm(current => ({...current, name: match.full_name || current.name, address: match.address || current.address, mobile}));
+        setNotice(`పాత Customer దొరికారు: ${match.full_name || 'పేరు లేదు'}. అదే Customer‌కు కొత్త Lead నమోదు చేయవచ్చు.`);
+      } else {
+        setLeadForm(current => ({...current, mobile}));
+        setNotice('ఈ నంబర్‌తో Customer Record లేదు. కొత్త Customer + Lead నమోదు చేయవచ్చు.');
+      }
+    } catch (err) {
+      setNotice('Mobile Search కాలేదు: ' + (err.message || 'Unknown error'));
+    } finally { setLeadMobileSearching(false); }
+  }
+
   async function createLead(e) {
-    e.preventDefault(); setBusy(true); setNotice('');
+    e.preventDefault();
+    if (!leadMobileChecked) { setNotice('ముందుగా Mobile Number Search చేయండి.'); return; }
+    setBusy(true); setNotice('');
     try {
       const { data, error } = await supabase.rpc('dk_create_lead', {
         p_customer_name: leadForm.name.trim(),
@@ -192,7 +201,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       });
       if (error) throw error;
       setLeadForm({name:'',mobile:'',address:'',category:'TV',brand:'',details:'',source:'field_visit',expected:'',budget:'',priority:'medium',remarks:''});
-      setNotice(`Lead ${data?.lead_code || ''} విజయవంతంగా నమోదు అయింది.`); await loadData();
+      setLeadMobileChecked(false); setLeadCustomerMatch(null);
+      setNotice(`Lead ${data?.lead_code || ''} విజయవంతంగా నమోదు అయింది.${data?.customer_reused ? ' పాత Customer Recordనే ఉపయోగించాం.' : ' కొత్త Customer Record సృష్టించాం.'}`); await loadData();
     } catch(err) { setNotice('Lead సేవ్ కాలేదు: '+(err.message||'Unknown error')); }
     finally { setBusy(false); }
   }
@@ -322,112 +332,56 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   return <>
     {font_tags}
     <style>{`
-      *{box-sizing:border-box}
-      .dk-shell{min-height:100vh;background:#f2f6ff;color:#102653;font-family:'Noto Sans Telugu','Nirmala UI',Gautami,sans-serif}
-      .dk-main{min-width:0;width:100%}
-      .dk-top{min-height:76px;background:linear-gradient(110deg,#06275f,#0d3d89);color:#fff;display:flex;align-items:center;justify-content:space-between;padding:12px clamp(14px,3vw,38px);gap:12px}
-      .dk-brand{display:flex;align-items:center;gap:12px}
-      .dk-logo{width:52px;height:52px;border-radius:15px;background:linear-gradient(135deg,#087cff,#7445db);display:grid;place-items:center;font-size:22px;font-weight:900;box-shadow:0 5px 15px #0003}
-      .dk-brand-title{font-size:20px;font-weight:900;line-height:1.2}.dk-brand-sub{font-size:12px;opacity:.82;margin-top:4px}
-      .dk-top-actions{display:flex;align-items:center;gap:14px}
-      .dk-notification{position:relative;border:0;background:transparent;color:white;font-size:25px;cursor:pointer}
-      .dk-notification-count{position:absolute;right:-5px;top:-5px;background:#f04452;color:white;border-radius:20px;min-width:19px;height:19px;font-size:11px;font-weight:800;display:grid;place-items:center}
-      .dk-profile-pic{width:52px;height:52px;border-radius:50%;border:3px solid #dce8ff;object-fit:cover;background:#6a5be7;display:grid;place-items:center;color:white;font-weight:900;font-size:20px;cursor:pointer}
-      .dk-workbar{background:white;border-bottom:1px solid #dfe7f6;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px clamp(14px,3vw,38px)}
-      .dk-workbar strong{font-size:18px;letter-spacing:.2px}.dk-workbar-right{display:flex;align-items:center;gap:12px;color:#63728c;font-size:14px}
-      .dk-nav{display:flex;align-items:stretch;justify-content:space-around;gap:4px;padding:8px 10px;background:#fff;border-bottom:1px solid #dfe7f6;overflow-x:auto;position:sticky;top:0;z-index:30;scrollbar-width:thin}
-      .dk-nav button{flex:1 0 90px;max-width:150px;min-height:68px;border:0;border-radius:13px;background:transparent;color:#17366f;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:700 12px 'Noto Sans Telugu','Nirmala UI',sans-serif;cursor:pointer}
-      .dk-nav button .dk-nav-icon{font-size:23px;line-height:1.2}.dk-nav button.active{background:linear-gradient(145deg,#0878ff,#2254ce);color:#fff;box-shadow:0 5px 14px #1454a633}
-      .dk-content{max-width:1500px;margin:auto;padding:22px clamp(12px,2.2vw,30px)}
-      .dk-identity{display:flex;align-items:center;gap:14px;margin:4px 0 16px}
-      .dk-identity-photo{width:66px;height:66px;border-radius:50%;object-fit:cover;border:3px solid #20b76c;background:linear-gradient(135deg,#168bff,#774be5);display:grid;place-items:center;color:#fff;font-size:23px;font-weight:900;flex:none}
-      .dk-identity-name{font-size:25px;font-weight:900}.dk-identity-meta{font-size:14px;color:#65738d;margin-top:3px}
-      .dk-online{margin-left:auto;border-radius:30px;padding:9px 15px;background:#dcfce7;color:#08783d;font-weight:800;font-size:13px;white-space:nowrap}
-      .dk-welcome{background:linear-gradient(110deg,#06265f,#1558c1 68%,#7542cf);color:white;border-radius:20px;padding:23px 28px;margin:15px 0 18px;box-shadow:0 10px 26px #133a7620;display:flex;align-items:center;justify-content:space-between;gap:16px;overflow:hidden}
-      .dk-welcome-title{font-size:25px;font-weight:900}.dk-welcome-sub{margin-top:8px;opacity:.92;font-size:16px;line-height:1.5}
-      .dk-product-art{font-size:48px;white-space:nowrap;filter:drop-shadow(0 5px 4px #0004)}
-      .dk-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;margin:16px 0}
-      .dk-kpi{background:#fff;border:1px solid #e0e8f8;border-radius:20px;padding:16px;box-shadow:0 5px 15px #17396b0c;display:flex;align-items:center;gap:13px;min-width:0}
-      .dk-kpi-icon{width:58px;height:58px;border-radius:15px;display:grid;place-items:center;font-size:26px;flex:none}
-      .dk-kpi-label{color:#53627e;font-size:14px;font-weight:700}.dk-kpi-value{font-size:27px;font-weight:900;line-height:1.3;overflow-wrap:anywhere}.dk-kpi-note{font-size:12px;color:#159447;font-weight:700}
-      .dk-section-heading{display:flex;align-items:center;justify-content:space-between;margin:22px 4px 12px;font-size:19px;font-weight:900}
-      .dk-quick-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
-      .dk-quick{border:0;border-radius:17px;min-height:100px;padding:12px 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font:800 13px 'Noto Sans Telugu','Nirmala UI',sans-serif;cursor:pointer}
-      .dk-quick-icon{font-size:27px}
-      .dk-tasks{background:#fff;border:1px solid #e0e8f8;border-radius:18px;padding:15px 18px;box-shadow:0 5px 15px #17396b0c;margin:18px 0}
-      .dk-task-row{display:flex;align-items:center;gap:11px;padding:12px 3px;border-top:1px solid #edf0f6;font-size:14px}
-      .dk-task-time{margin-left:auto;color:#c62828;font-weight:800;white-space:nowrap}
-      .dk-panel{background:#fff!important;border:1px solid #e1e9f7!important;border-radius:18px!important;padding:20px!important;box-shadow:0 6px 20px #18365e0c!important;margin-top:18px}
-      .dk-shell input,.dk-shell select,.dk-shell textarea{border-color:#d6dfef!important;border-radius:10px!important}
+      .dk-shell{min-height:100vh;background:#eef3ff;color:#122044;display:flex;font-family:'Noto Sans Telugu','Nirmala UI',Gautami,sans-serif}
+      .dk-side{width:252px;flex:0 0 252px;background:linear-gradient(180deg,#08285f,#061d49);color:#fff;padding:20px 14px;box-sizing:border-box;min-height:100vh;position:sticky;top:0;height:100vh;overflow:auto}
+      .dk-brand{font-size:19px;font-weight:800;padding:4px 10px 20px;border-bottom:1px solid #ffffff24}
+      .dk-person{padding:20px 10px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #ffffff24;margin-bottom:14px}
+      .dk-avatar{width:54px;height:54px;border-radius:50%;background:linear-gradient(135deg,#36a3ff,#7c4dff);display:grid;place-items:center;font-weight:800;font-size:20px;border:3px solid #49d69a;flex:none}
+      .dk-nav{width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:12px 13px;border:0;border-radius:10px;margin:4px 0;background:transparent;color:#e8efff;font:600 14px inherit;cursor:pointer}
+      .dk-nav.active{background:linear-gradient(90deg,#0878ff,#2866df);color:#fff;box-shadow:0 6px 16px #001a503d}
+      .dk-main{min-width:0;flex:1}
+      .dk-top{height:68px;background:#fff;border-bottom:1px solid #e2e9f7;display:flex;align-items:center;justify-content:space-between;padding:0 26px;gap:12px}
+      .dk-content{max-width:1500px;margin:auto;padding:24px}
+      .dk-welcome{background:linear-gradient(110deg,#08265f,#1755bc 70%,#7040ce);color:white;border-radius:18px;padding:24px 28px;margin:18px 0;box-shadow:0 10px 26px #133a7620}
+      .dk-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:16px 0}
+      .dk-kpi{background:#fff;border:1px solid #e0e8f8;border-radius:15px;padding:16px;box-shadow:0 5px 15px #17396b0c}
+      .dk-panel{background:#fff!important;border:1px solid #e1e9f7!important;border-radius:16px!important;padding:20px!important;box-shadow:0 6px 20px #18365e0c!important}
+      .dk-shell input,.dk-shell select,.dk-shell textarea{border-color:#d6dfef!important;border-radius:9px!important}
       .dk-shell button{transition:filter .15s,transform .15s}.dk-shell button:hover{filter:brightness(1.04)}
-      .dk-content-tabs{display:none!important}
-      @media(max-width:850px){.dk-content{padding:14px}.dk-nav{justify-content:flex-start}.dk-nav button{flex:0 0 91px}.dk-workbar{padding:10px 14px}}
-      @media(max-width:560px){
-        .dk-top{min-height:66px;padding:8px 12px}.dk-logo{width:44px;height:44px;font-size:19px}.dk-brand-title{font-size:16px}.dk-brand-sub{font-size:10px}.dk-profile-pic{width:42px;height:42px}
-        .dk-workbar{min-height:54px}.dk-workbar strong{font-size:14px}.dk-workbar-right{font-size:12px;gap:7px}.dk-workbar button{padding:8px 10px!important;font-size:12px}
-        .dk-nav{padding:6px 5px;gap:3px}.dk-nav button{flex-basis:76px;min-height:62px;font-size:10px;border-radius:10px}.dk-nav button .dk-nav-icon{font-size:20px}
-        .dk-content{padding:11px}.dk-identity{gap:10px;margin:2px 0 12px}.dk-identity-photo{width:54px;height:54px}.dk-identity-name{font-size:19px}.dk-identity-meta{font-size:11px}.dk-online{padding:7px 9px;font-size:11px}
-        .dk-welcome{padding:16px;border-radius:16px;margin:12px 0}.dk-welcome-title{font-size:19px}.dk-welcome-sub{font-size:12px}.dk-product-art{font-size:32px}
-        .dk-kpis{gap:8px}.dk-kpi{padding:11px;border-radius:15px;gap:8px}.dk-kpi-icon{width:42px;height:42px;font-size:20px;border-radius:12px}.dk-kpi-label{font-size:11px}.dk-kpi-value{font-size:22px}.dk-kpi-note{font-size:10px}
-        .dk-section-heading{font-size:16px;margin:18px 2px 10px}.dk-quick-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.dk-quick{min-height:82px;font-size:11px;border-radius:14px}.dk-quick-icon{font-size:24px}
-        .dk-tasks{padding:12px;border-radius:15px}.dk-task-row{font-size:12px;gap:8px;padding:10px 0}.dk-task-time{font-size:11px}.dk-panel{padding:14px!important}
-      }
+      .dk-mobile-nav{display:none;background:#fff;border-bottom:1px solid #dce5f5;padding:8px 10px;gap:6px;overflow-x:auto;white-space:nowrap;scrollbar-width:thin;position:sticky;top:0;z-index:20}
+      .dk-mobile-nav button{flex:0 0 auto;display:flex;align-items:center;gap:7px;border:0;border-radius:12px;padding:10px 12px;background:#edf3ff;color:#17366f;font:600 13px 'Noto Sans Telugu','Nirmala UI',sans-serif}
+      .dk-mobile-nav button.active{background:linear-gradient(100deg,#0878ff,#2866df);color:#fff;box-shadow:0 4px 12px #1454a633}
+      .dk-mobile-nav::-webkit-scrollbar{height:3px}.dk-mobile-nav::-webkit-scrollbar-thumb{background:#b8c9e8;border-radius:5px}
+      @media(max-width:850px){.dk-side{display:none}.dk-mobile-nav{display:flex}.dk-content-tabs{display:none!important}.dk-content{padding:14px}.dk-top{padding:0 14px}}
+      @media(max-width:560px){.dk-avatar{width:42px;height:42px}.dk-content{padding:10px}.dk-welcome{padding:18px}.dk-top{height:58px}.dk-top> b{font-size:12px}.dk-top button{padding:8px 10px!important}.dk-mobile-nav button{padding:9px 11px;font-size:12px}.dk-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.dk-kpi{padding:13px}.dk-welcome{font-size:14px}.dk-content h2{font-size:20px!important}}
     `}</style>
     <div className="dk-shell">
+      <aside className="dk-side">
+        <div className="dk-brand">🔷 Digi Kart Digitals <span style={{display:'block',fontSize:11,fontWeight:500,opacity:.8}}>Lead & Sales Management</span></div>
+        <div className="dk-person"><div className="dk-avatar">{String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</div><div className="dk-person-meta"><b>{profile?.full_name||'Employee'}</b><div style={{fontSize:12,opacity:.8}}>{profile?.role||'Employee'}</div><div style={{fontSize:11,opacity:.7}}>ID: {profile?.employee_code||'—'}</div></div></div>
+        {[['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Service & Installation',canInstall],['records','▱','My Records',true]].filter(x=>x[3]).map(([key,ic,title])=><button key={key} className={'dk-nav '+(active===key?'active':'')} onClick={()=>setActive(key)}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
+        <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
+      </aside>
       <div className="dk-main">
-        <header className="dk-top">
-          <div className="dk-brand"><div className="dk-logo">DK</div><div><div className="dk-brand-title">Digi Kart Digitals</div><div className="dk-brand-sub">Lead & Sales Management System</div></div></div>
-          <div className="dk-top-actions">
-            <button type="button" className="dk-notification" title="Pending tasks" onClick={()=>setActive(canLeads?'followups':canInstall?'installations':'records')}>🔔<span className="dk-notification-count">{followups.filter(x=>x.status!=='completed').length+installations.filter(x=>x.status!=='completed').length+exchanges.filter(x=>x.status==='pending').length}</span></button>
-            <button type="button" className="dk-profile-pic" title="Upload employee photo" onClick={()=>photoInputRef.current?.click()}>{employeePhoto?<img src={employeePhoto} alt="Employee profile" style={{width:'100%',height:'100%',borderRadius:'50%',objectFit:'cover'}}/>:String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</button>
-            <input ref={photoInputRef} type="file" accept="image/*" style={{display:'none'}} onChange={handleEmployeePhoto}/>
-          </div>
-        </header>
-        <div className="dk-workbar"><strong>EMPLOYEE WORKSPACE</strong><div className="dk-workbar-right"><span>{profile?.full_name||'Employee'} ({profile?.employee_code||'—'})</span><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></div>
-        <nav className="dk-nav" aria-label="Employee navigation">
-          {[
-            ['home','⌂','Home',true],['leads','♙','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],
-            ['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],
-            ['installations','🔧','Service',canInstall],['records','▱','My Records',true]
-          ].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={active===key?'active':''} onClick={()=>setActive(key)}><span className="dk-nav-icon">{ic}</span><span>{title}</span></button>)}
-          <button type="button" onClick={()=>setActive('records')}><span className="dk-nav-icon">▦</span><span>More</span></button>
-        </nav>
+        <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
+        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['leads','⌂','Home',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['records','▱','My Records',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={()=>setActive(key)}><span>{ic}</span><span>{title}</span></button>)}</nav>
         <main className="dk-content">
-          <div className="dk-identity">
-            <button type="button" className="dk-identity-photo" title="Change employee photo" onClick={()=>photoInputRef.current?.click()}>{employeePhoto?<img src={employeePhoto} alt="Employee" style={{width:'100%',height:'100%',borderRadius:'50%',objectFit:'cover'}}/>:String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</button>
-            <div><div className="dk-identity-name">శుభోదయం, {profile?.full_name||'Employee'} 👋</div><div className="dk-identity-meta">{profile?.role||'Sales Executive'} &nbsp; | &nbsp; {profile?.employee_code||'—'} &nbsp; | &nbsp; Main Store</div>{photoMessage&&<div style={{fontSize:11,color:'#16803c'}}>{photoMessage}</div>}</div>
-            <span className="dk-online">● Online</span>
-          </div>
-          {active==='home' && <>
-            <section className="dk-welcome"><div><div className="dk-welcome-title">ఈరోజు మీ లక్ష్యాలను సాధిద్దాం!</div><div className="dk-welcome-sub">Generate Leads · Follow-up · Close Sales · Serve Customers</div></div><div className="dk-product-art" aria-hidden="true">📺 🧊 🧺</div></section>
-            <div className="dk-kpis">
-              <div className="dk-kpi"><div className="dk-kpi-icon" style={{background:'#e5f1ff',color:'#1265d8'}}>♙</div><div><div className="dk-kpi-label">My Leads</div><div className="dk-kpi-value">{leads.length}</div><div className="dk-kpi-note">Your lead records</div></div></div>
-              <div className="dk-kpi"><div className="dk-kpi-icon" style={{background:'#f0eaff',color:'#7138c8'}}>▣</div><div><div className="dk-kpi-label">My Follow-ups</div><div className="dk-kpi-value">{followups.length}</div><div className="dk-kpi-note">{followups.filter(x=>x.status!=='completed').length} due / pending</div></div></div>
-              <div className="dk-kpi"><div className="dk-kpi-icon" style={{background:'#e3faed',color:'#07843e'}}>🛒</div><div><div className="dk-kpi-label">My Sales</div><div className="dk-kpi-value">—</div><div className="dk-kpi-note">Sales summary not loaded</div></div></div>
-              <div className="dk-kpi"><div className="dk-kpi-icon" style={{background:'#fff2d9',color:'#d77a00'}}>🎁</div><div><div className="dk-kpi-label">My Incentive</div><div className="dk-kpi-value">—</div><div className="dk-kpi-note">Admin-approved total not loaded</div></div></div>
-            </div>
-            <div className="dk-section-heading">Quick Actions <span style={{fontSize:12,color:'#60718f'}}>View All →</span></div>
-            <div className="dk-quick-grid">
-              {[
-                ['leads','＋','New Lead','#e5f1ff','#0756c8',canLeads],['followups','▣','Follow-up','#f0eaff','#7138c8',canLeads],
-                ['sales','🛒','Sale Entry','#e3faed','#08783d',canSales],['exchanges','↻','Exchange','#fff2d9','#d56c00',canExchange],
-                ['installations','🔧','Service','#ffe8ef','#d42358',canInstall],['records','▱','My Records','#e5efff','#1642bb',true]
-              ].filter(x=>x[5]).map(([key,ic,title,bg,fg])=><button type="button" className="dk-quick" key={key} style={{background:bg,color:fg}} onClick={()=>setActive(key)}><span className="dk-quick-icon">{ic}</span><span>{title}</span></button>)}
-            </div>
-            <section className="dk-tasks"><div className="dk-section-heading" style={{margin:'0 0 8px'}}>☑ Today's Tasks <span style={{fontSize:12,color:'#60718f'}}>{followups.filter(x=>x.status!=='completed').length+installations.filter(x=>x.status!=='completed').length+exchanges.filter(x=>x.status==='pending').length} Pending</span></div>
-              {followups.filter(x=>x.status!=='completed').slice(0,3).map(f=><div className="dk-task-row" key={`f-${f.id}`}><span>□</span><span>Follow-up: {leads.find(l=>l.id===f.lead_id)?.lead_code||'Customer'}</span><span className="dk-task-time">{new Date(f.scheduled_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</span></div>)}
-              {exchanges.filter(x=>x.status==='pending').slice(0,2).map(x=><div className="dk-task-row" key={`e-${x.id}`}><span>□</span><span>Exchange Follow-up: {x.customer?.full_name||x.old_product_name}</span><span className="dk-task-time">Pending</span></div>)}
-              {installations.filter(x=>x.status!=='completed').slice(0,2).map(x=><div className="dk-task-row" key={`i-${x.id}`}><span>□</span><span>Installation: {x.item?.product_name||x.task_code}</span><span className="dk-task-time">Pending</span></div>)}
-              {!followups.some(x=>x.status!=='completed')&&!exchanges.some(x=>x.status==='pending')&&!installations.some(x=>x.status!=='completed')&&<div className="dk-task-row">ఈరోజుకు Pending Tasks లేవు.</div>}
-            </section>
-          </>}
-          {active!=='home' && <div className="dk-section-heading" style={{marginTop:4}}>{({leads:'New Lead',followups:'Follow-ups',sales:'Sale Entry',exchanges:'Exchange Follow-ups',installations:'Service & Installation',records:'My Records'})[active]||'Employee Workspace'}</div>}
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>శుభోదయం, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{new Date().toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
+          <section className="dk-welcome"><div style={{fontSize:25,fontWeight:800}}>ఈరోజు మీ లక్ష్యాలను సాధిద్దాం!</div><div style={{marginTop:8,opacity:.9}}>Generate Leads · Follow-up · Close Sales · Serve Customers</div></section>
+          <div className="dk-kpis"><div className="dk-kpi"><div style={{color:'#71809b',fontSize:13}}>My Leads</div><b style={{fontSize:27}}>{leads.length}</b></div><div className="dk-kpi"><div style={{color:'#71809b',fontSize:13}}>My Follow-ups</div><b style={{fontSize:27}}>{followups.length}</b></div><div className="dk-kpi"><div style={{color:'#71809b',fontSize:13}}>Pending Installations</div><b style={{fontSize:27}}>{installations.filter(x=>x.status!=='completed').length}</b></div><div className="dk-kpi"><div style={{color:'#71809b',fontSize:13}}>Pending Exchanges</div><b style={{fontSize:27}}>{exchanges.filter(x=>x.status==='pending').length}</b></div></div>
+          <nav className="dk-content-tabs" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>{[['leads','New Lead',canLeads],['followups','Follow-ups',canLeads],['sales','Sale Entry',canSales],['installations','Installations',canInstall],['exchanges','Exchange Follow-ups',canExchange],['records','My Records',true]].filter(([, , allowed])=>allowed).map(([k,t])=><button key={k} onClick={()=>setActive(k)} style={{...btn,background:active===k?'#0b3b89':'#e4ecfb',color:active===k?'white':'#243d68'}}>{t}</button>)}</nav>
       {notice && <div role="status" style={{...panel,background:'#fff8e8',borderColor:'#f0d49b',lineHeight:1.5}}>{notice}</div>}
       {active==='leads' && canLeads && <>
-        <form onSubmit={createLead} style={panel}><h3>కొత్త Lead నమోదు</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>
-          <div>{label('Customer Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm({...leadForm,name:e.target.value})} style={field}/></div>
-          <div>{label('Mobile Number *')}<input required inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={leadForm.mobile} onChange={e=>setLeadForm({...leadForm,mobile:e.target.value.replace(/\D/g,'').slice(0,10)})} style={field}/></div>
-          <div>{label('Address / Area')}<input value={leadForm.address} onChange={e=>setLeadForm({...leadForm,address:e.target.value})} style={field}/></div>
+        <form onSubmit={createLead} style={panel}><h3>కొత్త Lead నమోదు</h3>
+        <div style={{display:'grid',gridTemplateColumns:'minmax(180px,1fr) auto',gap:10,alignItems:'end',marginBottom:14}}>
+          <div>{label('ముందుగా Mobile Number Search చేయండి *')}<input required inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={leadForm.mobile} onChange={e=>{setLeadForm({...leadForm,mobile:e.target.value.replace(/\D/g,'').slice(0,10)});setLeadMobileChecked(false);setLeadCustomerMatch(null);}} style={field} placeholder="10 అంకెల Mobile Number"/></div>
+          <button type="button" disabled={leadMobileSearching || busy} onClick={searchLeadCustomer} style={{...btn,background:'#174b91',minHeight:42}}>{leadMobileSearching?'Searching...':'Search Customer'}</button>
+        </div>
+        {leadMobileChecked && <div style={{padding:12,borderRadius:9,marginBottom:14,background:leadCustomerMatch?'#edf8f1':'#eef5ff',border:`1px solid ${leadCustomerMatch?'#b8dfc5':'#c8d9f2'}`,fontSize:13,lineHeight:1.6}}>{leadCustomerMatch ? <><b>Existing Customer Found</b><div>Name: {leadCustomerMatch.full_name || '—'} · Mobile: {leadCustomerMatch.mobile_number || leadForm.mobile}</div><div>Address: {leadCustomerMatch.address || '—'}</div><div>ఈ Customer IDతో కొత్త Lead అనుసంధానం అవుతుంది.</div></> : <><b>New Customer</b><div>ఈ నంబర్‌తో పాత Customer Record లేదు. కొత్త Customer నమోదు అవుతుంది.</div></>}</div>}
+        <fieldset disabled={!leadMobileChecked || busy} style={{border:0,padding:0,margin:0,minWidth:0,opacity:leadMobileChecked?1:.55}}><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>
+          <div>{label('Customer Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm({...leadForm,name:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
+          <div>{label('Mobile Number')}<input value={leadForm.mobile} readOnly style={field}/></div>
+          <div>{label('Address / Area')}<input value={leadForm.address} onChange={e=>setLeadForm({...leadForm,address:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
           <div>{label('Product Category *')}<select value={leadForm.category} onChange={e=>setLeadForm({...leadForm,category:e.target.value})} style={field}>{['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
           <div>{label('Brand / Model')}<input value={leadForm.brand} onChange={e=>setLeadForm({...leadForm,brand:e.target.value})} style={field}/></div>
           <div>{label('Lead Source *')}<select value={leadForm.source} onChange={e=>setLeadForm({...leadForm,source:e.target.value})} style={field}>{[['field_visit','Field Visit'],['direct_walkin','Direct Walk-in'],['reference','Reference'],['whatsapp','WhatsApp'],['phone_call','Phone Call'],['outside_lead','Outside Lead'],['other','Other']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
@@ -435,7 +389,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div>{label('Approx. Budget')}<input type="number" min="0" value={leadForm.budget} onChange={e=>setLeadForm({...leadForm,budget:e.target.value})} style={field}/></div>
           <div>{label('Priority')}<select value={leadForm.priority} onChange={e=>setLeadForm({...leadForm,priority:e.target.value})} style={field}><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
           <div style={{gridColumn:'1/-1'}}>{label('Requirement / Remarks')}<textarea value={leadForm.details} onChange={e=>setLeadForm({...leadForm,details:e.target.value})} style={{...field,minHeight:70}}/></div>
-        </div><button disabled={busy} style={{...btn,marginTop:14}}>{busy?'Saving...':'Lead Save'}</button></form>
+        </div><button disabled={busy || !leadMobileChecked} style={{...btn,marginTop:14}}>{busy?'Saving...':'Lead Save'}</button></fieldset></form>
         <section style={panel}><h3>నా Leads ({leads.length})</h3>{leads.map(leadCard)}{!leads.length&&<p>Leads లేవు.</p>}</section>
       </>}
       {active==='followups' && <>
