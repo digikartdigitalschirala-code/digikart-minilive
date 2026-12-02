@@ -80,6 +80,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [leadForm, setLeadForm] = useState({name:'', mobile:'', address:'', category:'TV', brand:'', details:'', source:'field_visit', expected:'', budget:'', priority:'medium', remarks:''});
   const [leadMobileChecked, setLeadMobileChecked] = useState(false);
   const [leadCustomerMatch, setLeadCustomerMatch] = useState(null);
+  const [leadCustomerHistory, setLeadCustomerHistory] = useState(null);
   const [leadMobileSearching, setLeadMobileSearching] = useState(false);
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
   const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:''});
@@ -184,27 +185,42 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   async function searchLeadCustomer() {
     const mobile = phoneDigits(leadForm.mobile).slice(-10);
     if (mobile.length !== 10) { setNotice('ముందుగా సరైన 10 అంకెల Mobile Number నమోదు చేయండి.'); return; }
-    setLeadMobileSearching(true); setLeadMobileChecked(false); setLeadCustomerMatch(null); setNotice('');
+    setLeadMobileSearching(true); setLeadMobileChecked(false); setLeadCustomerMatch(null); setLeadCustomerHistory(null); setNotice('');
     try {
-      // Suffix search also matches numbers stored with +91 or formatting characters.
-      const { data, error } = await supabase.from('customers')
+      // Detect duplicate customer rows before using the normalized history RPC.
+      const { data: customerRows, error: customerError } = await supabase.from('customers')
         .select('id,full_name,mobile_number,address')
         .ilike('mobile_number', `%${mobile}`)
         .limit(2);
-      if (error) throw error;
-      if ((data || []).length > 1) throw new Error('ఈ Mobile Number‌కు ఒకటి కంటే ఎక్కువ Customer Records కనిపిస్తున్నాయి. Admin‌తో పరిశీలించండి.');
-      const match = data?.[0] || null;
+      if (customerError) throw customerError;
+      if ((customerRows || []).length > 1) throw new Error('ఈ Mobile Number‌కు ఒకటి కంటే ఎక్కువ Customer Records కనిపిస్తున్నాయి. Admin‌తో పరిశీలించండి.');
+
+      const { data: historyData, error: historyError } = await supabase.rpc('dk_search_customer_lead_history', {
+        p_mobile_number: mobile
+      });
+      if (historyError) throw historyError;
+      if (!historyData || typeof historyData !== 'object') throw new Error('Customer History వివరాలు సరైన రూపంలో రాలేదు.');
+
+      const row = customerRows?.[0] || null;
+      const match = historyData.found ? {
+        id: historyData.customer_id || row?.id || null,
+        full_name: historyData.customer_name || row?.full_name || '',
+        mobile_number: historyData.mobile_number || row?.mobile_number || mobile,
+        address: historyData.address || row?.address || ''
+      } : null;
+
       setLeadCustomerMatch(match);
+      setLeadCustomerHistory(historyData);
       setLeadMobileChecked(true);
       if (match) {
         setLeadForm(current => ({...current, name: match.full_name || current.name, address: match.address || current.address, mobile}));
-        setNotice(`పాత Customer దొరికారు: ${match.full_name || 'పేరు లేదు'}. అదే Customer‌కు కొత్త Lead నమోదు చేయవచ్చు.`);
+        setNotice(`పాత Customer దొరికారు: ${match.full_name || 'పేరు లేదు'}. Lead History పరిశీలించి సరైన Category ఎంచుకోండి.`);
       } else {
         setLeadForm(current => ({...current, mobile}));
         setNotice('ఈ నంబర్‌తో Customer Record లేదు. కొత్త Customer + Lead నమోదు చేయవచ్చు.');
       }
     } catch (err) {
-      setNotice('Mobile Search కాలేదు: ' + (err.message || 'Unknown error'));
+      setNotice('Mobile / Lead History Search కాలేదు: ' + (err.message || 'Unknown error'));
     } finally { setLeadMobileSearching(false); }
   }
 
@@ -230,7 +246,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       setLeadForm({name:'',mobile:'',address:'',category:'TV',brand:'',details:'',source:'field_visit',expected:'',budget:'',priority:'medium',remarks:''});
       setLeadMobileChecked(false); setLeadCustomerMatch(null);
       setNotice(`Lead ${data?.lead_code || ''} విజయవంతంగా నమోదు అయింది.${data?.customer_reused ? ' పాత Customer Recordనే ఉపయోగించాం.' : ' కొత్త Customer Record సృష్టించాం.'}`); await loadData();
-    } catch(err) { setNotice('Lead సేవ్ కాలేదు: '+(err.message||'Unknown error')); }
+    } catch(err) {
+      const message = err.message || 'Unknown error';
+      if (message.includes('DUPLICATE_LEAD')) setNotice('ఈ Mobile Number + Product Categoryకు ఇప్పటికే Active Lead ఉంది. క్రింది Customer Lead Historyలో పాత Lead‌ను చూడండి.');
+      else if (message.includes('ADMIN_APPROVAL_REQUIRED')) setNotice('ఈ Customer Lead‌ను మళ్లీ ప్రారంభించడానికి Admin Approval అవసరం. పాత Leadపై Request Reopen ఉపయోగించండి.');
+      else setNotice('Lead సేవ్ కాలేదు: ' + message);
+    }
     finally { setBusy(false); }
   }
 
@@ -401,10 +422,36 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       {active==='leads' && canLeads && <>
         <form onSubmit={createLead} style={panel}><h3>కొత్త Lead నమోదు</h3>
         <div style={{display:'grid',gridTemplateColumns:'minmax(180px,1fr) auto',gap:10,alignItems:'end',marginBottom:14}}>
-          <div>{label('ముందుగా Mobile Number Search చేయండి *')}<input required inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={leadForm.mobile} onChange={e=>{setLeadForm({...leadForm,mobile:e.target.value.replace(/\D/g,'').slice(0,10)});setLeadMobileChecked(false);setLeadCustomerMatch(null);}} style={field} placeholder="10 అంకెల Mobile Number"/></div>
+          <div>{label('ముందుగా Mobile Number Search చేయండి *')}<input required inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={leadForm.mobile} onChange={e=>{setLeadForm({...leadForm,mobile:e.target.value.replace(/\D/g,'').slice(0,10)});setLeadMobileChecked(false);setLeadCustomerMatch(null);setLeadCustomerHistory(null);}} style={field} placeholder="10 అంకెల Mobile Number"/></div>
           <button type="button" disabled={leadMobileSearching || busy} onClick={searchLeadCustomer} style={{...btn,background:'#174b91',minHeight:42}}>{leadMobileSearching?'Searching...':'Search Customer'}</button>
         </div>
         {leadMobileChecked && <div style={{padding:12,borderRadius:9,marginBottom:14,background:leadCustomerMatch?'#edf8f1':'#eef5ff',border:`1px solid ${leadCustomerMatch?'#b8dfc5':'#c8d9f2'}`,fontSize:13,lineHeight:1.6}}>{leadCustomerMatch ? <><b>Existing Customer Found</b><div>Name: {leadCustomerMatch.full_name || '—'} · Mobile: {leadCustomerMatch.mobile_number || leadForm.mobile}</div><div>Address: {leadCustomerMatch.address || '—'}</div><div>ఈ Customer IDతో కొత్త Lead అనుసంధానం అవుతుంది.</div></> : <><b>New Customer</b><div>ఈ నంబర్‌తో పాత Customer Record లేదు. కొత్త Customer నమోదు అవుతుంది.</div></>}</div>}
+        {leadMobileChecked && leadCustomerMatch && <section style={{border:'1px solid #cbd8ec',borderRadius:10,padding:13,marginBottom:14,background:'#f8faff'}}>
+          <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+            <b>Customer Lead History ({(leadCustomerHistory?.leads || []).length})</b>
+            <span style={{fontSize:11,color:'#526581'}}>Database History · Read Only</span>
+          </div>
+          {(leadCustomerHistory?.leads || []).length ? (leadCustomerHistory.leads).map((item,index) => <article key={item.lead_id || index} style={{background:'#fff',border:'1px solid #e1e8f2',borderRadius:8,padding:10,marginTop:9}}>
+            <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
+              <b>{item.lead_code || 'Lead'} · {item.product_category || '—'}</b>
+              <b style={{fontSize:12,color:['converted','closed','sold'].includes(String(item.status||'').toLowerCase()) ? '#16803c' : String(item.status||'').toLowerCase()==='not_interested' ? '#b54708' : '#1756a9'}}>{String(item.status || '—').replaceAll('_',' ').toUpperCase()}</b>
+            </div>
+            <div style={{fontSize:12,lineHeight:1.7,color:'#475467',marginTop:5}}>
+              <div>Lead Owner: {item.lead_owner_name || '—'}</div>
+              <div>Created: {item.created_at ? new Date(item.created_at).toLocaleString('en-IN') : '—'}{item.closed_at ? ` · Closed: ${new Date(item.closed_at).toLocaleString('en-IN')}` : ''}</div>
+              <div>Sale Completed: {item.has_completed_sale ? 'Yes' : 'No'}{item.reopen_cycle_type ? ` · Reopen Cycle: ${item.reopen_cycle_type}` : ''}</div>
+              {item.brand_model && <div>Brand / Model: {item.brand_model}</div>}
+              {item.requirement_details && <div>Requirement: {item.requirement_details}</div>}
+            </div>
+            {(item.followups || []).length > 0 && <details style={{marginTop:7}}>
+              <summary style={{cursor:'pointer',fontSize:12,fontWeight:700}}>Follow-up History ({item.followups.length})</summary>
+              {item.followups.map((f,followIndex)=><div key={followIndex} style={{fontSize:12,lineHeight:1.6,padding:'6px 0',borderTop:'1px solid #edf0f4'}}>
+                {f.scheduled_at ? new Date(f.scheduled_at).toLocaleString('en-IN') : '—'} · {f.status || '—'} · {f.customer_response || f.notes || '—'}
+              </div>)}
+            </details>}
+          </article>) : <p style={{fontSize:13,color:'#667085',marginBottom:0}}>ఈ Customer‌కు పాత Lead History లేదు.</p>}
+          <p style={{fontSize:12,color:'#667085',margin:'10px 0 0'}}>గమనిక: ఒకే Product Categoryలో ఇప్పటికే పరిష్కారం కాని Lead ఉంటే కొత్త Leadను Database అడ్డుకుంటుంది. Not Interested Lead అయితే Admin-approved Reopen అవసరం.</p>
+        </section>}
         <fieldset disabled={!leadMobileChecked || busy} style={{border:0,padding:0,margin:0,minWidth:0,opacity:leadMobileChecked?1:.55}}><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>
           <div>{label('Customer Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm({...leadForm,name:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
           <div>{label('Mobile Number')}<input value={leadForm.mobile} readOnly style={field}/></div>
