@@ -298,11 +298,40 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const label = (s) => <label style={{display:'block',fontSize:13,fontWeight:700,marginBottom:6,color:'#344054'}}>{s}</label>;
   return <>
     {font_tags}
-    <div style={{minHeight:'100vh',background:'#f3f6fb',fontFamily:'Noto Sans Telugu, Nirmala UI, Gautami, sans-serif',color:'#14213d'}}>
-    <header style={{background:'#0b285d',color:'#fff',padding:'15px 20px',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}><div><b>Digi Kart Digitals</b><div style={{fontSize:12,opacity:.8}}>Employee Mini Live · {profile?.full_name}</div></div><button onClick={onLogout} style={{padding:'9px 13px',border:0,borderRadius:8}}>Logout</button></header>
-    <main style={{maxWidth:1100,margin:'auto',padding:18}}>
-      <h2 style={{margin:'8px 0 16px'}}>Employee Workspace</h2>
-      <nav style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>{[['leads','New Lead',canLeads],['followups','Follow-ups',canLeads],['sales','Sale Entry',canSales],['installations','Installations',canInstall],['exchanges','Exchange Follow-ups',canExchange],['records','My Records',true]].filter(([, , allowed])=>allowed).map(([k,t])=><button key={k} onClick={()=>setActive(k)} style={{...btn,background:active===k?'#0b285d':'#e4eaf3',color:active===k?'white':'#24344d'}}>{t}</button>)}</nav>
+    <style>{`
+      .dk-shell{min-height:100vh;background:#eef3ff;color:#122044;display:flex;font-family:'Noto Sans Telugu','Nirmala UI',Gautami,sans-serif}
+      .dk-side{width:252px;flex:0 0 252px;background:linear-gradient(180deg,#08285f,#061d49);color:#fff;padding:20px 14px;box-sizing:border-box;min-height:100vh;position:sticky;top:0;height:100vh;overflow:auto}
+      .dk-brand{font-size:19px;font-weight:800;padding:4px 10px 20px;border-bottom:1px solid #ffffff24}
+      .dk-person{padding:20px 10px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #ffffff24;margin-bottom:14px}
+      .dk-avatar{width:54px;height:54px;border-radius:50%;background:linear-gradient(135deg,#36a3ff,#7c4dff);display:grid;place-items:center;font-weight:800;font-size:20px;border:3px solid #49d69a;flex:none}
+      .dk-nav{width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:12px 13px;border:0;border-radius:10px;margin:4px 0;background:transparent;color:#e8efff;font:600 14px inherit;cursor:pointer}
+      .dk-nav.active{background:linear-gradient(90deg,#0878ff,#2866df);color:#fff;box-shadow:0 6px 16px #001a503d}
+      .dk-main{min-width:0;flex:1}
+      .dk-top{height:68px;background:#fff;border-bottom:1px solid #e2e9f7;display:flex;align-items:center;justify-content:space-between;padding:0 26px;gap:12px}
+      .dk-content{max-width:1500px;margin:auto;padding:24px}
+      .dk-welcome{background:linear-gradient(110deg,#08265f,#1755bc 70%,#7040ce);color:white;border-radius:18px;padding:24px 28px;margin:18px 0;box-shadow:0 10px 26px #133a7620}
+      .dk-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:16px 0}
+      .dk-kpi{background:#fff;border:1px solid #e0e8f8;border-radius:15px;padding:16px;box-shadow:0 5px 15px #17396b0c}
+      .dk-panel{background:#fff!important;border:1px solid #e1e9f7!important;border-radius:16px!important;padding:20px!important;box-shadow:0 6px 20px #18365e0c!important}
+      .dk-shell input,.dk-shell select,.dk-shell textarea{border-color:#d6dfef!important;border-radius:9px!important}
+      .dk-shell button{transition:filter .15s,transform .15s}.dk-shell button:hover{filter:brightness(1.04)}
+      @media(max-width:850px){.dk-side{width:76px;flex-basis:76px;padding:14px 8px}.dk-brand span,.dk-person .dk-person-meta,.dk-nav .dk-nav-label{display:none}.dk-person{justify-content:center;padding:16px 0}.dk-nav{justify-content:center;padding:13px 5px;font-size:0}.dk-content{padding:14px}.dk-top{padding:0 14px}}
+      @media(max-width:560px){.dk-side{width:60px;flex-basis:60px}.dk-avatar{width:42px;height:42px}.dk-content{padding:10px}.dk-welcome{padding:18px}.dk-top{height:58px}}
+    `}</style>
+    <div className="dk-shell">
+      <aside className="dk-side">
+        <div className="dk-brand">🔷 Digi Kart Digitals <span style={{display:'block',fontSize:11,fontWeight:500,opacity:.8}}>Lead & Sales Management</span></div>
+        <div className="dk-person"><div className="dk-avatar">{String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</div><div className="dk-person-meta"><b>{profile?.full_name||'Employee'}</b><div style={{fontSize:12,opacity:.8}}>{profile?.role||'Employee'}</div><div style={{fontSize:11,opacity:.7}}>ID: {profile?.employee_code||'—'}</div></div></div>
+        {[['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Service & Installation',canInstall],['records','▱','My Records',true]].filter(x=>x[3]).map(([key,ic,title])=><button key={key} className={'dk-nav '+(active===key?'active':'')} onClick={()=>setActive(key)}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
+        <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
+      </aside>
+      <div className="dk-main">
+        <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
+        <main className="dk-content">
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>శుభోదయం, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{new Date().toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
+          <section className="dk-welcome"><div style={{fontSize:25,fontWeight:800}}>ఈరోజు మీ లక్ష్యాలను సాధిద్దాం!</div><div style={{marginTop:8,opacity:.9}}>Generate Leads · Follow-up · Close Sales · Serve Customers</div></section>
+          <div className="dk-kpis"><div className="dk-kpi"><div style={{color:'#71809b',fontSize:13}}>My Leads</div><b style={{fontSize:27}}>{leads.length}</b></div><div className="dk-kpi"><div style={{color:'#71809b',fontSize:13}}>My Follow-ups</div><b style={{fontSize:27}}>{followups.length}</b></div><div className="dk-kpi"><div style={{color:'#71809b',fontSize:13}}>Pending Installations</div><b style={{fontSize:27}}>{installations.filter(x=>x.status!=='completed').length}</b></div><div className="dk-kpi"><div style={{color:'#71809b',fontSize:13}}>Pending Exchanges</div><b style={{fontSize:27}}>{exchanges.filter(x=>x.status==='pending').length}</b></div></div>
+          <nav style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>{[['leads','New Lead',canLeads],['followups','Follow-ups',canLeads],['sales','Sale Entry',canSales],['installations','Installations',canInstall],['exchanges','Exchange Follow-ups',canExchange],['records','My Records',true]].filter(([, , allowed])=>allowed).map(([k,t])=><button key={k} onClick={()=>setActive(k)} style={{...btn,background:active===k?'#0b3b89':'#e4ecfb',color:active===k?'white':'#243d68'}}>{t}</button>)}</nav>
       {notice && <div role="status" style={{...panel,background:'#fff8e8',borderColor:'#f0d49b',lineHeight:1.5}}>{notice}</div>}
       {active==='leads' && canLeads && <>
         <form onSubmit={createLead} style={panel}><h3>కొత్త Lead నమోదు</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>
@@ -352,7 +381,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <section style={panel}><h3>నా Follow-up Records ({followups.length})</h3>{followups.map(f=>{const lead=leads.find(x=>x.id===f.lead_id);const customer=lead?customerFor(lead):{};const phone=customer.mobile_number||'';return <div key={f.id} style={{padding:'10px 0',borderBottom:'1px solid #edf0f4'}}><b>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</b><div style={{fontSize:13,margin:'5px 0'}}>{new Date(f.scheduled_at).toLocaleString('en-IN')} · {f.status} · {f.followup_notes||f.customer_response||'—'}</div>{phone&&<div style={{display:'flex',gap:8}}><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></div>}</div>})}{!followups.length&&<p>Follow-ups లేవు.</p>}</section>
       </>}
       {busy && <p style={{color:'#667085'}}>దయచేసి వేచి ఉండండి…</p>}
-    </main>
+          </main>
+      </div>
     </div>
   </>;
 }
