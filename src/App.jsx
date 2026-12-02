@@ -102,18 +102,24 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     if (!employeeId) return;
     setBusy(true); setNotice('');
     const [l, f, contactResult, i, exchangeResult] = await Promise.all([
-      (canLeads || canSales) ? supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source').order('created_at',{ascending:false}).limit(150) : Promise.resolve({data:[],error:null}),
+      (canLeads || canSales) ? supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source,customer:customers(id,full_name,mobile_number,address)').order('created_at',{ascending:false}).limit(150) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,item:sale_items(product_name,brand,model,detail:sale_installation_details(installation_address,customer_contact_number))').order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
       canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(full_name,mobile_number),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null})
     ]);
-    let customerMap = {};
+    // Use the customer row joined through the lead foreign key as a fallback.
+    let customerMap = Object.fromEntries((l.data || [])
+      .filter(x => x.customer_id && x.customer)
+      .map(x => [x.customer_id, Array.isArray(x.customer) ? (x.customer[0] || {}) : x.customer]));
     const customerIds = [...new Set((l.data || []).map(x => x.customer_id).filter(Boolean))];
     if (customerIds.length) {
       const c = await supabase.from('customers').select('id,full_name,mobile_number,address').in('id', customerIds);
-      if (c.error) setNotice('Customer వివరాలు చదవడంలో సమస్య: ' + c.error.message);
-      else customerMap = Object.fromEntries((c.data || []).map(x => [x.id, x]));
+      if (c.error) {
+        setNotice('Customer వివరాలు చదవడంలో సమస్య: ' + c.error.message);
+      } else {
+        customerMap = { ...customerMap, ...Object.fromEntries((c.data || []).map(x => [x.id, x])) };
+      }
     }
     const errors = [l.error,f.error,i.error,exchangeResult.error].filter(Boolean);
     if (errors.length) setNotice('డేటాబేస్ చదవడంలో సమస్య: '+errors.map(x=>x.message).join(' | '));
@@ -122,7 +128,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }
   useEffect(() => { loadData(); }, [employeeId]);
 
-  function customerFor(lead) { return customersById[lead?.customer_id] || {}; }
+  function customerFor(lead) {
+    const joined = Array.isArray(lead?.customer) ? (lead.customer[0] || {}) : (lead?.customer || {});
+    return customersById[lead?.customer_id] || joined;
+  }
   function phoneDigits(value) { return String(value || '').replace(/\D/g, ''); }
   function whatsappHref(value) {
     let number = phoneDigits(value);
@@ -394,7 +403,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       </>}
       {active==='followups' && <>
         <form onSubmit={createFollowup} style={panel}><h3>Follow-up Schedule నమోదు</h3><p style={{fontSize:13,color:'#667085'}}>ఇది భవిష్యత్ Follow-up సమయాన్ని మాత్రమే నమోదు చేస్తుంది. నిజంగా చేసిన Call / WhatsApp Attempt‌ను Lead Cardలో వేరుగా Save చేయండి.</p><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:12}}><div>{label('Lead *')}<select required value={followForm.lead_id} onChange={e=>setFollowForm({...followForm,lead_id:e.target.value})} style={field}><option value="">Lead ఎంచుకోండి</option>{leads.map(l=><option value={l.id}>{l.lead_code} · {l.product_category}</option>)}</select></div><div>{label('Follow-up Date & Time *')}<input required type="datetime-local" value={followForm.scheduled_at} onChange={e=>setFollowForm({...followForm,scheduled_at:e.target.value})} style={field}/></div><div>{label('Customer Response')}<input value={followForm.response} onChange={e=>setFollowForm({...followForm,response:e.target.value})} style={field}/></div><div>{label('Notes')}<input value={followForm.notes} onChange={e=>setFollowForm({...followForm,notes:e.target.value})} style={field}/></div></div><button disabled={busy} style={{...btn,marginTop:14}}>Follow-up Save</button></form>
-        <section style={panel}><h3>Follow-up History</h3>{followups.map(f=>{const lead=leads.find(x=>x.id===f.lead_id);const customer=lead?customerFor(lead):{};const phone=customer.mobile_number||'';return <div key={f.id} style={{padding:'10px 0',borderBottom:'1px solid #edf0f4'}}><b>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</b><div style={{fontSize:13,margin:'5px 0'}}>{new Date(f.scheduled_at).toLocaleString('en-IN')} · {f.status} · {f.followup_notes||f.customer_response||'—'}</div><div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}{f.status!=='completed'&&<button type="button" disabled={busy} onClick={()=>updateFollowupStatus(f.id,'completed')} style={{...btn,padding:'7px 10px'}}>Completed</button>}</div></div>})}{!followups.length&&<p>Follow-ups లేవు.</p>}</section>
+        <section style={panel}><h3>Follow-up History</h3>{followups.map(f=>{const lead=leads.find(x=>x.id===f.lead_id);const customer=lead?customerFor(lead):{};const phone=customer.mobile_number||'';return <div key={f.id} style={{padding:'10px 0',borderBottom:'1px solid #edf0f4'}}><b>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</b><div style={{fontSize:13,margin:'5px 0'}}>📞 Mobile: {phone || 'Mobile number unavailable'}<br/>{new Date(f.scheduled_at).toLocaleString('en-IN')} · {f.status} · {f.followup_notes||f.customer_response||'—'}</div><div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>{phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}{f.status!=='completed'&&<button type="button" disabled={busy} onClick={()=>updateFollowupStatus(f.id,'completed')} style={{...btn,padding:'7px 10px'}}>Completed</button>}</div></div>})}{!followups.length&&<p>Follow-ups లేవు.</p>}</section>
       </>}
       {active==='sales' && canSales && <form onSubmit={createSale} style={panel}>
         <h3>Sale Entry – Multiple Products</h3>
