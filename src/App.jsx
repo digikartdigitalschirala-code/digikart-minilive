@@ -60,29 +60,33 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [contactAttempts, setContactAttempts] = useState([]);
   const [attemptDrafts, setAttemptDrafts] = useState({});
   const [installations, setInstallations] = useState([]);
+  const [exchanges, setExchanges] = useState([]);
+  const [exchangeFollowupDrafts, setExchangeFollowupDrafts] = useState({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [leadForm, setLeadForm] = useState({name:'', mobile:'', address:'', category:'TV', brand:'', details:'', source:'field_visit', expected:'', budget:'', priority:'medium', remarks:''});
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
-  const [saleForm, setSaleForm] = useState({lead_id:'', category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', service:false, installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:''});
+  const [saleForm, setSaleForm] = useState({lead_id:'', category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:''});
   const employeeId = profile?.id;
   const canLeads = permissions?.['leads.view_assigned'] || permissions?.['leads.manage'];
   const canSales = permissions?.['sales.create_closing'] === true || permissions?.['sales.manage'] === true || permissions?.['employees.manage'] === true;
   const canInstall = permissions?.['installation.manage'] === true || permissions?.['employees.manage'] === true;
+  const canExchange = canSales || permissions?.['reports.view_permitted'] === true;
 
   useEffect(() => {
-    const allowedTabs = [canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, 'records'].filter(Boolean);
+    const allowedTabs = [canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'records'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
   }, [canLeads, canSales, canInstall, active]);
 
   async function loadData() {
     if (!employeeId) return;
     setBusy(true); setNotice('');
-    const [l, f, contactResult, i] = await Promise.all([
+    const [l, f, contactResult, i, exchangeResult] = await Promise.all([
       (canLeads || canSales) ? supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source').order('created_at',{ascending:false}).limit(150) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
-      canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,item:sale_items(product_name,brand,model,detail:sale_installation_details(installation_address,customer_contact_number))').order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[],error:null})
+      canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,item:sale_items(product_name,brand,model,detail:sale_installation_details(installation_address,customer_contact_number))').order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
+      canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(full_name,mobile_number),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null})
     ]);
     let customerMap = {};
     const customerIds = [...new Set((l.data || []).map(x => x.customer_id).filter(Boolean))];
@@ -91,10 +95,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       if (c.error) setNotice('Customer à°µà°¿à°µà°°à°¾à°²à± à°šà°¦à°µà°¡à°‚à°²à±‹ à°¸à°®à°¸à±à°¯: ' + c.error.message);
       else customerMap = Object.fromEntries((c.data || []).map(x => [x.id, x]));
     }
-    const errors = [l.error,f.error,i.error].filter(Boolean);
+    const errors = [l.error,f.error,i.error,exchangeResult.error].filter(Boolean);
     if (errors.length) setNotice('à°¡à±‡à°Ÿà°¾à°¬à±‡à°¸à± à°šà°¦à°µà°¡à°‚à°²à±‹ à°¸à°®à°¸à±à°¯: '+errors.map(x=>x.message).join(' | '));
     if (canLeads && contactResult.error) setNotice('Contact Attempts à°ªà°Ÿà±à°Ÿà°¿à°• à°šà°¦à°µà°²à±‡à°•à°ªà±‹à°¯à°¾à°‚. Demoà°²à±‹ V4 SQL à°…à°®à°²à±ˆà°‚à°¦à±‹ à°šà±‚à°¡à°¾à°²à°¿: ' + contactResult.error.message);
-    setLeads(l.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInstallations(i.data || []); setBusy(false);
+    setLeads(l.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setBusy(false);
   }
   useEffect(() => { loadData(); }, [employeeId]);
 
@@ -135,7 +139,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     try {
       const { data, error } = await supabase.rpc('dk_create_lead', {
         p_customer_name: leadForm.name.trim(),
-        p_mobile_number: leadForm.mobile.trim() || null,
+        p_mobile_number: leadForm.mobile.trim(),
         p_address: leadForm.address.trim() || null,
         p_product_category: leadForm.category,
         p_brand_model: leadForm.brand.trim() || null,
@@ -199,11 +203,41 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     setBusy(false);
   }
 
+  async function claimExchange(exchangeId) {
+    setBusy(true); setNotice('');
+    const { error } = await supabase.rpc('dk_claim_exchange_task', { p_exchange_id: exchangeId, p_notes: null });
+    if (error) setNotice('Exchange Task Claim కాలేదు: ' + error.message);
+    else setNotice('Exchange Follow-up మీకు కేటాయించబడింది.');
+    await loadData(); setBusy(false);
+  }
+
+  async function addExchangeFollowup(exchangeId) {
+    const draft = exchangeFollowupDrafts[exchangeId] || {};
+    if (!String(draft.notes || '').trim()) { setNotice('Follow-up Remarks నమోదు చేయండి.'); return; }
+    setBusy(true); setNotice('');
+    const { error } = await supabase.rpc('dk_add_exchange_followup', { p_exchange_id: exchangeId, p_notes: draft.notes.trim(), p_next_followup_at: draft.next_at ? new Date(draft.next_at).toISOString() : null });
+    if (error) setNotice('Exchange Follow-up Save కాలేదు: ' + error.message);
+    else { setNotice('Exchange Follow-up నమోదు అయింది.'); setExchangeFollowupDrafts(v => ({...v, [exchangeId]: {notes:'',next_at:''}})); }
+    await loadData(); setBusy(false);
+  }
+
+  async function markExchangeReceived(exchangeId) {
+    if (!window.confirm('పాత Product అందిందని నిర్ధారిస్తున్నారా?')) return;
+    setBusy(true); setNotice('');
+    const { error } = await supabase.rpc('dk_mark_exchange_received', { p_exchange_id: exchangeId, p_remarks: null });
+    if (error) setNotice('Received Status మార్చలేకపోయాం: ' + error.message);
+    else setNotice('పాత Product Receivedగా నమోదు అయింది.');
+    await loadData(); setBusy(false);
+  }
+
   async function createSale(e) {
     e.preventDefault(); setBusy(true); setNotice('');
     try {
       const chosenLead = leads.find(x => x.id === saleForm.lead_id);
       if (!chosenLead) throw new Error('à°¦à°¯à°šà±‡à°¸à°¿ à°¸à°°à±ˆà°¨ Lead à°Žà°‚à°šà±à°•à±‹à°‚à°¡à°¿.');
+      if (saleForm.exchange && (!saleForm.old_product_name.trim() || !saleForm.old_brand_model.trim() || !saleForm.old_condition.trim() || !saleForm.old_description.trim())) {
+        throw new Error('Exchange Yes అయితే పాత Product పేరు, Brand/Model, Condition, Description తప్పనిసరి.');
+      }
       if (saleForm.installation && (!saleForm.installation_address.trim() || !saleForm.contact.trim())) {
         throw new Error('Installation à°•à±‹à°¸à°‚ à°ªà±‚à°°à±à°¤à°¿ Address à°®à°°à°¿à°¯à± Customer Contact Number à°¤à°ªà±à°ªà°¨à°¿à°¸à°°à°¿.');
       }
@@ -215,17 +249,24 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         p_model: saleForm.model.trim() || null,
         p_quantity: Number(saleForm.quantity),
         p_unit_price: Number(saleForm.unit_price),
-        p_service_call_required: saleForm.service,
+        p_service_call_required: false,
         p_installation_required: saleForm.installation,
         p_serial_number: saleForm.serial.trim() || null,
         p_order_reference: saleForm.order_ref.trim() || null,
         p_customer_contact_number: saleForm.contact.trim() || null,
         p_installation_address: saleForm.installation_address.trim() || null,
-        p_remarks: saleForm.remarks.trim() || null
+        p_remarks: saleForm.remarks.trim() || null,
+        p_exchange_required: saleForm.exchange,
+        p_old_product_name: saleForm.exchange ? saleForm.old_product_name.trim() : null,
+        p_old_brand_model: saleForm.exchange ? saleForm.old_brand_model.trim() : null,
+        p_old_product_condition: saleForm.exchange ? saleForm.old_condition.trim() : null,
+        p_old_product_description: saleForm.exchange ? saleForm.old_description.trim() : null,
+        p_old_product_received: saleForm.exchange ? saleForm.old_received : false,
+        p_exchange_followup_due_at: saleForm.exchange && !saleForm.old_received && saleForm.exchange_due_at ? new Date(saleForm.exchange_due_at).toISOString() : null
       });
       if (error) throw error;
-      setNotice(`Sale ${data?.sale_code || ''} à°¨à°®à±‹à°¦à± à°…à°¯à°¿à°‚à°¦à°¿. ${data?.installation_task_created ? 'Installation Task à°¸à±ƒà°·à±à°Ÿà°¿à°‚à°šà°¬à°¡à°¿à°‚à°¦à°¿. ' : ''}${data?.service_task_created ? 'Service Task à°¸à±ƒà°·à±à°Ÿà°¿à°‚à°šà°¬à°¡à°¿à°‚à°¦à°¿. ' : ''}${data?.incentive_created ? 'Incentive 70:30 à°²à±†à°•à±à°• pending approvalà°²à±‹ à°‰à°‚à°¦à°¿.' : 'à°ˆ Productâ€Œà°•à± à°ªà±à°°à°¸à±à°¤à±à°¤à°‚ active incentive rate à°²à±‡à°•à°ªà±‹à°µà°šà±à°šà±; Admin rate à°¤à°¨à°¿à°–à±€ à°šà±‡à°¯à°¾à°²à°¿.'}`);
-      setSaleForm({lead_id:'',category:'TV',product:'',brand:'',model:'',quantity:1,unit_price:'',service:false,installation:false,serial:'',order_ref:'',contact:'',installation_address:'',remarks:''});
+      setNotice(`Sale ${data?.sale_code || ''} à°¨à°®à±‹à°¦à± à°…à°¯à°¿à°‚à°¦à°¿. ${data?.installation_task_created ? 'Installation Task à°¸à±ƒà°·à±à°Ÿà°¿à°‚à°šà°¬à°¡à°¿à°‚à°¦à°¿. ' : ''}${data?.service_task_created ? 'Service Task à°¸à±ƒà°·à±à°Ÿà°¿à°‚à°šà°¬à°¡à°¿à°‚à°¦à°¿. ' : ''}${data?.exchange_status === 'pending' ? 'Exchange Collection Pending Follow-up సృష్టించబడింది. ' : data?.exchange_status === 'received' ? 'Old Product Receivedగా నమోదు అయింది. ' : ''}${data?.incentive_created ? 'Incentive 70:30 à°²à±†à°•à±à°• pending approvalà°²à±‹ à°‰à°‚à°¦à°¿.' : 'à°ˆ Productâ€Œà°•à± à°ªà±à°°à°¸à±à°¤à±à°¤à°‚ active incentive rate à°²à±‡à°•à°ªà±‹à°µà°šà±à°šà±; Admin rate à°¤à°¨à°¿à°–à±€ à°šà±‡à°¯à°¾à°²à°¿.'}`);
+      setSaleForm({lead_id:'',category:'TV',product:'',brand:'',model:'',quantity:1,unit_price:'',installation:false,serial:'',order_ref:'',contact:'',installation_address:'',remarks:'',exchange:false,old_product_name:'',old_brand_model:'',old_condition:'',old_description:'',old_received:false,exchange_due_at:''});
       await loadData();
     } catch(err) {
       setNotice('Sale à°¸à±‡à°µà± à°•à°¾à°²à±‡à°¦à±: '+(err.message||'Unknown error'));
@@ -240,12 +281,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     <header style={{background:'#0b285d',color:'#fff',padding:'15px 20px',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}><div><b>Digi Kart Digitals</b><div style={{fontSize:12,opacity:.8}}>Employee Mini Live Â· {profile?.full_name}</div></div><button onClick={onLogout} style={{padding:'9px 13px',border:0,borderRadius:8}}>Logout</button></header>
     <main style={{maxWidth:1100,margin:'auto',padding:18}}>
       <h2 style={{margin:'8px 0 16px'}}>Employee Workspace</h2>
-      <nav style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>{[['leads','New Lead',canLeads],['followups','Follow-ups',canLeads],['sales','Sale Entry',canSales],['installations','Installations',canInstall],['records','My Records',true]].filter(([, , allowed])=>allowed).map(([k,t])=><button key={k} onClick={()=>setActive(k)} style={{...btn,background:active===k?'#0b285d':'#e4eaf3',color:active===k?'white':'#24344d'}}>{t}</button>)}</nav>
+      <nav style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>{[['leads','New Lead',canLeads],['followups','Follow-ups',canLeads],['sales','Sale Entry',canSales],['installations','Installations',canInstall],['exchanges','Exchange Follow-ups',canExchange],['records','My Records',true]].filter(([, , allowed])=>allowed).map(([k,t])=><button key={k} onClick={()=>setActive(k)} style={{...btn,background:active===k?'#0b285d':'#e4eaf3',color:active===k?'white':'#24344d'}}>{t}</button>)}</nav>
       {notice && <div role="status" style={{...panel,background:'#fff8e8',borderColor:'#f0d49b',lineHeight:1.5}}>{notice}</div>}
       {active==='leads' && canLeads && <>
         <form onSubmit={createLead} style={panel}><h3>à°•à±Šà°¤à±à°¤ Lead à°¨à°®à±‹à°¦à±</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>
           <div>{label('Customer Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm({...leadForm,name:e.target.value})} style={field}/></div>
-          <div>{label('Mobile Number')}<input value={leadForm.mobile} onChange={e=>setLeadForm({...leadForm,mobile:e.target.value})} style={field}/></div>
+          <div>{label('Mobile Number *')}<input required inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={leadForm.mobile} onChange={e=>setLeadForm({...leadForm,mobile:e.target.value.replace(/\D/g,'').slice(0,10)})} style={field}/></div>
           <div>{label('Address / Area')}<input value={leadForm.address} onChange={e=>setLeadForm({...leadForm,address:e.target.value})} style={field}/></div>
           <div>{label('Product Category *')}<select value={leadForm.category} onChange={e=>setLeadForm({...leadForm,category:e.target.value})} style={field}>{['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
           <div>{label('Brand / Model')}<input value={leadForm.brand} onChange={e=>setLeadForm({...leadForm,brand:e.target.value})} style={field}/></div>
@@ -261,8 +302,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <form onSubmit={createFollowup} style={panel}><h3>Follow-up Schedule à°¨à°®à±‹à°¦à±</h3><p style={{fontSize:13,color:'#667085'}}>à°‡à°¦à°¿ à°­à°µà°¿à°·à±à°¯à°¤à± Follow-up à°¸à°®à°¯à°¾à°¨à±à°¨à°¿ à°®à°¾à°¤à±à°°à°®à±‡ à°¨à°®à±‹à°¦à± à°šà±‡à°¸à±à°¤à±à°‚à°¦à°¿. à°¨à°¿à°œà°‚à°—à°¾ à°šà±‡à°¸à°¿à°¨ Call / WhatsApp Attemptâ€Œà°¨à± Lead Cardà°²à±‹ à°µà±‡à°°à±à°—à°¾ Save à°šà±‡à°¯à°‚à°¡à°¿.</p><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:12}}><div>{label('Lead *')}<select required value={followForm.lead_id} onChange={e=>setFollowForm({...followForm,lead_id:e.target.value})} style={field}><option value="">Lead à°Žà°‚à°šà±à°•à±‹à°‚à°¡à°¿</option>{leads.map(l=><option value={l.id}>{l.lead_code} Â· {l.product_category}</option>)}</select></div><div>{label('Follow-up Date & Time *')}<input required type="datetime-local" value={followForm.scheduled_at} onChange={e=>setFollowForm({...followForm,scheduled_at:e.target.value})} style={field}/></div><div>{label('Customer Response')}<input value={followForm.response} onChange={e=>setFollowForm({...followForm,response:e.target.value})} style={field}/></div><div>{label('Notes')}<input value={followForm.notes} onChange={e=>setFollowForm({...followForm,notes:e.target.value})} style={field}/></div></div><button disabled={busy} style={{...btn,marginTop:14}}>Follow-up Save</button></form>
         <section style={panel}><h3>Follow-up History</h3>{followups.map(f=>{const lead=leads.find(x=>x.id===f.lead_id);const customer=lead?customerFor(lead):{};const phone=customer.mobile_number||'';return <div key={f.id} style={{padding:'10px 0',borderBottom:'1px solid #edf0f4'}}><b>{customer.full_name||'Customer'} Â· {lead?.lead_code||'Lead'}</b><div style={{fontSize:13,margin:'5px 0'}}>{new Date(f.scheduled_at).toLocaleString('en-IN')} Â· {f.status} Â· {f.followup_notes||f.customer_response||'â€”'}</div><div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}{f.status!=='completed'&&<button type="button" disabled={busy} onClick={()=>updateFollowupStatus(f.id,'completed')} style={{...btn,padding:'7px 10px'}}>Completed</button>}</div></div>})}{!followups.length&&<p>Follow-ups à°²à±‡à°µà±.</p>}</section>
       </>}
-      {active==='sales' && canSales && <form onSubmit={createSale} style={panel}><h3>Sale Entry</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}><div>{label('Converted Lead *')}<select required value={saleForm.lead_id} onChange={e=>setSaleForm({...saleForm,lead_id:e.target.value})} style={field}><option value="">Lead à°Žà°‚à°šà±à°•à±‹à°‚à°¡à°¿</option>{leads.map(l=><option value={l.id}>{l.lead_code} Â· {l.product_category}</option>)}</select></div><div>{label('Category *')}<input required value={saleForm.category} onChange={e=>setSaleForm({...saleForm,category:e.target.value})} style={field}/></div><div>{label('Product Name *')}<input required value={saleForm.product} onChange={e=>setSaleForm({...saleForm,product:e.target.value})} style={field}/></div><div>{label('Brand')}<input value={saleForm.brand} onChange={e=>setSaleForm({...saleForm,brand:e.target.value})} style={field}/></div><div>{label('Model')}<input value={saleForm.model} onChange={e=>setSaleForm({...saleForm,model:e.target.value})} style={field}/></div><div>{label('Quantity *')}<input type="number" min="1" required value={saleForm.quantity} onChange={e=>setSaleForm({...saleForm,quantity:e.target.value})} style={field}/></div><div>{label('Unit Price *')}<input type="number" min="0" step="0.01" required value={saleForm.unit_price} onChange={e=>setSaleForm({...saleForm,unit_price:e.target.value})} style={field}/></div></div><div style={{display:'flex',gap:18,flexWrap:'wrap',margin:'16px 0'}}><label><input type="checkbox" checked={saleForm.service} onChange={e=>setSaleForm({...saleForm,service:e.target.checked})}/> Service Call Required</label><label><input type="checkbox" checked={saleForm.installation} onChange={e=>setSaleForm({...saleForm,installation:e.target.checked})}/> Installation Required</label></div>{(saleForm.service||saleForm.installation)&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}><div>{label('Serial Number')}<input value={saleForm.serial} onChange={e=>setSaleForm({...saleForm,serial:e.target.value})} style={field}/></div><div>{label('Order Reference')}<input value={saleForm.order_ref} onChange={e=>setSaleForm({...saleForm,order_ref:e.target.value})} style={field}/></div><div>{label(saleForm.installation ? 'Customer Contact *' : 'Customer Contact')}<input required={saleForm.installation} value={saleForm.contact} onChange={e=>setSaleForm({...saleForm,contact:e.target.value})} style={field}/></div>{saleForm.installation && <div style={{gridColumn:'1/-1'}}>{label('Installation Address *')}<textarea required value={saleForm.installation_address} onChange={e=>setSaleForm({...saleForm,installation_address:e.target.value})} style={{...field,minHeight:65}}/></div>}<div>{label('Remarks')}<input value={saleForm.remarks} onChange={e=>setSaleForm({...saleForm,remarks:e.target.value})} style={field}/></div></div>}<button disabled={busy} style={{...btn,marginTop:14}}>Sale Save</button></form>}
+      {active==='sales' && canSales && <form onSubmit={createSale} style={panel}><h3>Sale Entry</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}><div>{label('Converted Lead *')}<select required value={saleForm.lead_id} onChange={e=>setSaleForm({...saleForm,lead_id:e.target.value})} style={field}><option value="">Lead ఎంచుకోండి</option>{leads.map(l=><option key={l.id} value={l.id}>{l.lead_code} · {l.product_category}</option>)}</select></div><div>{label('Category *')}<input required value={saleForm.category} onChange={e=>setSaleForm({...saleForm,category:e.target.value})} style={field}/></div><div>{label('Product Name *')}<input required value={saleForm.product} onChange={e=>setSaleForm({...saleForm,product:e.target.value})} style={field}/></div><div>{label('Brand')}<input value={saleForm.brand} onChange={e=>setSaleForm({...saleForm,brand:e.target.value})} style={field}/></div><div>{label('Model')}<input value={saleForm.model} onChange={e=>setSaleForm({...saleForm,model:e.target.value})} style={field}/></div><div>{label('Quantity *')}<input type="number" min="1" required value={saleForm.quantity} onChange={e=>setSaleForm({...saleForm,quantity:e.target.value})} style={field}/></div><div>{label('Unit Price *')}<input type="number" min="0" step="0.01" required value={saleForm.unit_price} onChange={e=>setSaleForm({...saleForm,unit_price:e.target.value})} style={field}/></div></div>
+        <div style={{display:'flex',gap:18,flexWrap:'wrap',margin:'16px 0'}}><label><input type="checkbox" checked={saleForm.installation} onChange={e=>setSaleForm({...saleForm,installation:e.target.checked})}/> Installation Required</label><label><input type="checkbox" checked={saleForm.exchange} onChange={e=>setSaleForm({...saleForm,exchange:e.target.checked,old_received:false})}/> Old Product Exchange?</label></div>
+        {saleForm.installation && <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12,marginBottom:14}}><div>{label('Serial Number')}<input value={saleForm.serial} onChange={e=>setSaleForm({...saleForm,serial:e.target.value})} style={field}/></div><div>{label('Order Reference')}<input value={saleForm.order_ref} onChange={e=>setSaleForm({...saleForm,order_ref:e.target.value})} style={field}/></div><div>{label('Customer Contact *')}<input required={saleForm.installation} value={saleForm.contact} onChange={e=>setSaleForm({...saleForm,contact:e.target.value})} style={field}/></div><div style={{gridColumn:'1/-1'}}>{label('Installation Address *')}<textarea required value={saleForm.installation_address} onChange={e=>setSaleForm({...saleForm,installation_address:e.target.value})} style={{...field,minHeight:65}}/></div><div>{label('Remarks')}<input value={saleForm.remarks} onChange={e=>setSaleForm({...saleForm,remarks:e.target.value})} style={field}/></div></div>}
+        {saleForm.exchange && <section style={{background:'#fff9ed',border:'1px solid #f1d6a8',borderRadius:10,padding:14,marginBottom:14}}><h4 style={{margin:'0 0 10px'}}>Old Product Exchange Details</h4><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}><div>{label('Old Product Name *')}<input required value={saleForm.old_product_name} onChange={e=>setSaleForm({...saleForm,old_product_name:e.target.value})} style={field}/></div><div>{label('Brand / Model *')}<input required value={saleForm.old_brand_model} onChange={e=>setSaleForm({...saleForm,old_brand_model:e.target.value})} style={field}/></div><div>{label('Product Condition *')}<select required value={saleForm.old_condition} onChange={e=>setSaleForm({...saleForm,old_condition:e.target.value})} style={field}><option value="">Condition ఎంచుకోండి</option><option value="working">Working</option><option value="minor_issue">Minor Issue</option><option value="not_working">Not Working</option><option value="damaged">Damaged</option><option value="other">Other</option></select></div><div style={{gridColumn:'1/-1'}}>{label('Description / Remarks *')}<textarea required value={saleForm.old_description} onChange={e=>setSaleForm({...saleForm,old_description:e.target.value})} style={{...field,minHeight:65}}/></div></div><div style={{marginTop:12,padding:10,background:'#fff',borderRadius:8}}><label><input type="checkbox" checked={saleForm.old_received} onChange={e=>setSaleForm({...saleForm,old_received:e.target.checked})}/> Old Product Received at Sale Time</label><p style={{fontSize:12,color:'#667085',margin:'6px 0 0'}}>Tick చేయకపోతే Sale Save అయిన వెంటనే Exchange Pending Follow-upలో చేరుతుంది.</p>{!saleForm.old_received && <div style={{marginTop:10}}>{label('Follow-up Due Date (optional)')}<input type="datetime-local" value={saleForm.exchange_due_at} onChange={e=>setSaleForm({...saleForm,exchange_due_at:e.target.value})} style={field}/></div>}</div></section>}
+        <button disabled={busy} style={{...btn,marginTop:14}}>{busy?'Saving...':'Sale Save'}</button></form>}
       {active==='installations' && canInstall && <section style={panel}><h3>Pending Installation Tasks ({installations.length})</h3>{installations.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #edf0f4',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><b>{t.task_code}</b><div style={{fontSize:13,color:'#344054'}}>{t.item?.product_name || 'Installation' } {t.item?.brand || ''} {t.item?.model || ''}</div><div style={{fontSize:13,color:'#667085'}}>Status: {t.status} Â· Created: {new Date(t.created_at).toLocaleString()}</div>{t.item?.detail?.[0]?.installation_address && <div style={{fontSize:12,color:'#475467'}}>Address: {t.item.detail[0].installation_address}</div>}{t.item?.detail?.[0]?.customer_contact_number && <div style={{fontSize:12,color:'#475467'}}>Contact: {t.item.detail[0].customer_contact_number}</div>}</div>{t.status==='pending' && <button disabled={busy} onClick={()=>claimInstallation(t.id)} style={btn}>Claim Task</button>}{t.status==='in_progress' && <span style={{fontSize:12,color:'#475467'}}>{t.current_assignee_id===employeeId?'à°®à±€à°°à± Claim à°šà±‡à°¶à°¾à°°à±':'à°‡à°ªà±à°ªà°Ÿà°¿à°•à±‡ Claim à°…à°¯à°¿à°‚à°¦à°¿'}</span>}</div>)}{!installations.length&&<p>Pending Installation Tasks à°²à±‡à°µà±.</p>}</section>}
+      {active==='exchanges' && canExchange && <section style={panel}><h3>Exchange Collection Follow-ups</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:10,marginBottom:14}}>{[['Total',exchanges.length],['Pending',exchanges.filter(x=>x.status==='pending').length],['Received',exchanges.filter(x=>x.status==='received').length],['Overdue',exchanges.filter(x=>x.status==='pending' && x.followup_due_at && new Date(x.followup_due_at)<new Date()).length]].map(([k,v])=><div key={k} style={{background:'#f5f7fb',padding:12,borderRadius:9}}><div style={{fontSize:12,color:'#667085'}}>{k}</div><b style={{fontSize:22}}>{v}</b></div>)}</div>{exchanges.map(x=>{const draft=exchangeFollowupDrafts[x.id]||{notes:'',next_at:''};return <article key={x.id} style={{borderTop:'1px solid #e5eaf2',padding:'13px 0'}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{x.exchange_code} · {x.customer?.full_name||'Customer'} · {x.sale?.sale_code||'Sale'}</b><b style={{color:x.status==='received'?'#16803c':'#b54708'}}>{x.status==='received'?'RECEIVED':'PENDING'}</b></div><div style={{fontSize:13,lineHeight:1.7,marginTop:6}}>Mobile: {x.customer?.mobile_number||'—'}<br/>Old Product: {x.old_product_name} · {x.old_brand_model}<br/>Condition: {x.old_product_condition}<br/>Description: {x.old_product_description}<br/>Follow-up Due: {x.followup_due_at?new Date(x.followup_due_at).toLocaleString('en-IN'):'Not set'}{x.received_at?` · Received: ${new Date(x.received_at).toLocaleString('en-IN')}`:''}</div>{x.status==='pending' && <><div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:8}}>{x.current_assignee_id===employeeId?<b style={{fontSize:12,color:'#067647'}}>Claimed by you</b>:<button disabled={busy} onClick={()=>claimExchange(x.id)} style={btn}>Claim Follow-up</button>}<button disabled={busy} onClick={()=>markExchangeReceived(x.id)} style={{...btn,background:'#16803c'}}>Mark Received</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:8,marginTop:10}}><input placeholder="Follow-up remarks *" value={draft.notes} onChange={e=>setExchangeFollowupDrafts(v=>({...v,[x.id]:{...draft,notes:e.target.value}}))} style={field}/><input type="datetime-local" value={draft.next_at} onChange={e=>setExchangeFollowupDrafts(v=>({...v,[x.id]:{...draft,next_at:e.target.value}}))} style={field}/><button disabled={busy} onClick={()=>addExchangeFollowup(x.id)} style={btn}>Save Follow-up</button></div></>}</article>})}{!exchanges.length&&<p>Exchange Records లేవు.</p>}</section>}
       {active==='records' && <>
         <section style={panel}><h3>My Records</h3><p>Leads: {leads.length} Â· Follow-ups: {followups.length}</p><button onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'Refresh Records'}</button></section>
         <section style={panel}><h3>à°¨à°¾ Lead Records ({leads.length})</h3>{leads.map(leadCard)}{!leads.length&&<p>à°®à±€à°•à± à°¸à°‚à°¬à°‚à°§à°¿à°‚à°šà°¿à°¨ Leads à°²à±‡à°µà±.</p>}</section>
