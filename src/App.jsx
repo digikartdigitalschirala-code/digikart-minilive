@@ -81,6 +81,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [leadMobileChecked, setLeadMobileChecked] = useState(false);
   const [leadCustomerMatch, setLeadCustomerMatch] = useState(null);
   const [leadCustomerHistory, setLeadCustomerHistory] = useState(null);
+  const [customerPopupOpen, setCustomerPopupOpen] = useState(false);
+  const [customerPhotoFile, setCustomerPhotoFile] = useState(null);
+  const [customerPhotoPreview, setCustomerPhotoPreview] = useState('');
+  const [customerPhotoUploading, setCustomerPhotoUploading] = useState(false);
   const [leadMobileSearching, setLeadMobileSearching] = useState(false);
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
   const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:''});
@@ -189,7 +193,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     try {
       // Detect duplicate customer rows before using the normalized history RPC.
       const { data: customerRows, error: customerError } = await supabase.from('customers')
-        .select('id,full_name,mobile_number,address')
+        .select('id,full_name,mobile_number,address,photo_path')
         .ilike('mobile_number', `%${mobile}`)
         .limit(2);
       if (customerError) throw customerError;
@@ -206,11 +210,18 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         id: historyData.customer_id || row?.id || null,
         full_name: historyData.customer_name || row?.full_name || '',
         mobile_number: historyData.mobile_number || row?.mobile_number || mobile,
-        address: historyData.address || row?.address || ''
+        address: historyData.address || row?.address || '',
+        photo_path: row?.photo_path || ''
       } : null;
 
       setLeadCustomerMatch(match);
       setLeadCustomerHistory(historyData);
+      setCustomerPhotoFile(null);
+      if (match?.photo_path) {
+        const { data: signedPhoto } = await supabase.storage.from('customer-photos').createSignedUrl(match.photo_path, 3600);
+        setCustomerPhotoPreview(signedPhoto?.signedUrl || '');
+      } else setCustomerPhotoPreview('');
+      setCustomerPopupOpen(true);
       setLeadMobileChecked(true);
       if (match) {
         setLeadForm(current => ({...current, name: match.full_name || current.name, address: match.address || current.address, mobile}));
@@ -222,6 +233,34 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     } catch (err) {
       setNotice('Mobile / Lead History Search కాలేదు: ' + (err.message || 'Unknown error'));
     } finally { setLeadMobileSearching(false); }
+  }
+
+  async function uploadCustomerPhoto() {
+    if (!leadCustomerMatch?.id) {
+      setNotice('ముందుగా Customer Record సృష్టించాలి. కొత్త Customer కోసం Lead Save చేసిన తర్వాత Mobile Search చేసి Photo Upload చేయండి.');
+      return;
+    }
+    if (!customerPhotoFile) { setNotice('ముందుగా Customer Photo ఎంచుకోండి.'); return; }
+    if (!customerPhotoFile.type.startsWith('image/')) { setNotice('JPG, PNG లేదా WEBP Image మాత్రమే ఎంచుకోండి.'); return; }
+    if (customerPhotoFile.size > 5 * 1024 * 1024) { setNotice('Photo 5 MB కంటే తక్కువగా ఉండాలి.'); return; }
+    setCustomerPhotoUploading(true); setNotice('');
+    try {
+      const ext = (customerPhotoFile.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+      const path = `${leadCustomerMatch.id}/${Date.now()}.${ext}`;
+      const { error: uploadError } = await supabase.storage.from('customer-photos').upload(path, customerPhotoFile, { upsert: true, contentType: customerPhotoFile.type });
+      if (uploadError) throw uploadError;
+      const { data: publicData } = supabase.storage.from('customer-photos').createSignedUrl(path, 3600);
+      const photoUrl = publicData?.signedUrl;
+      if (!photoUrl) throw new Error('Photo URL పొందలేకపోయాం.');
+      const { error: updateError } = await supabase.from('customers').update({ photo_path: path }).eq('id', leadCustomerMatch.id);
+      if (updateError) throw updateError;
+      setLeadCustomerMatch(current => ({ ...current, photo_path: path }));
+      setCustomerPhotoPreview(photoUrl);
+      setCustomerPhotoFile(null);
+      setNotice('Customer Photo విజయవంతంగా Upload అయింది.');
+    } catch (err) {
+      setNotice('Photo Upload కాలేదు: ' + (err.message || 'Unknown error') + ' · ముందుగా Customer Photo SQL Migration అమలు చేయండి.');
+    } finally { setCustomerPhotoUploading(false); }
   }
 
   async function createLead(e) {
@@ -244,7 +283,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       });
       if (error) throw error;
       setLeadForm({name:'',mobile:'',address:'',category:'TV',brand:'',details:'',source:'field_visit',expected:'',budget:'',priority:'medium',remarks:''});
-      setLeadMobileChecked(false); setLeadCustomerMatch(null);
+      setLeadMobileChecked(false); setLeadCustomerMatch(null); setLeadCustomerHistory(null); setCustomerPopupOpen(false); setCustomerPhotoFile(null); setCustomerPhotoPreview('');
       setNotice(`Lead ${data?.lead_code || ''} విజయవంతంగా నమోదు అయింది.${data?.customer_reused ? ' పాత Customer Recordనే ఉపయోగించాం.' : ' కొత్త Customer Record సృష్టించాం.'}`); await loadData();
     } catch(err) {
       const message = err.message || 'Unknown error';
@@ -425,33 +464,59 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div>{label('ముందుగా Mobile Number Search చేయండి *')}<input required inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={leadForm.mobile} onChange={e=>{setLeadForm({...leadForm,mobile:e.target.value.replace(/\D/g,'').slice(0,10)});setLeadMobileChecked(false);setLeadCustomerMatch(null);setLeadCustomerHistory(null);}} style={field} placeholder="10 అంకెల Mobile Number"/></div>
           <button type="button" disabled={leadMobileSearching || busy} onClick={searchLeadCustomer} style={{...btn,background:'#174b91',minHeight:42}}>{leadMobileSearching?'Searching...':'Search Customer'}</button>
         </div>
-        {leadMobileChecked && <div style={{padding:12,borderRadius:9,marginBottom:14,background:leadCustomerMatch?'#edf8f1':'#eef5ff',border:`1px solid ${leadCustomerMatch?'#b8dfc5':'#c8d9f2'}`,fontSize:13,lineHeight:1.6}}>{leadCustomerMatch ? <><b>Existing Customer Found</b><div>Name: {leadCustomerMatch.full_name || '—'} · Mobile: {leadCustomerMatch.mobile_number || leadForm.mobile}</div><div>Address: {leadCustomerMatch.address || '—'}</div><div>ఈ Customer IDతో కొత్త Lead అనుసంధానం అవుతుంది.</div></> : <><b>New Customer</b><div>ఈ నంబర్‌తో పాత Customer Record లేదు. కొత్త Customer నమోదు అవుతుంది.</div></>}</div>}
-        {leadMobileChecked && leadCustomerMatch && <section style={{border:'1px solid #cbd8ec',borderRadius:10,padding:13,marginBottom:14,background:'#f8faff'}}>
-          <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap',alignItems:'center'}}>
-            <b>Customer Lead History ({(leadCustomerHistory?.leads || []).length})</b>
-            <span style={{fontSize:11,color:'#526581'}}>Database History · Read Only</span>
+        {leadMobileChecked && <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap',padding:13,borderRadius:12,marginBottom:14,background:leadCustomerMatch?'#edf8f1':'#eef5ff',border:`1px solid ${leadCustomerMatch?'#b8dfc5':'#c8d9f2'}`}}>
+          <div style={{display:'flex',alignItems:'center',gap:12}}>
+            {customerPhotoPreview ? <img src={customerPhotoPreview} alt="Customer" style={{width:54,height:54,borderRadius:'50%',objectFit:'cover',border:'2px solid #d7b66d'}}/> : <div style={{width:54,height:54,borderRadius:'50%',background:'#102d61',color:'#f4d58a',display:'grid',placeItems:'center',fontSize:22,fontWeight:800}}>👤</div>}
+            <div><b>{leadCustomerMatch ? 'Existing Customer Found' : 'New Customer'}</b><div style={{fontSize:13}}>{leadCustomerMatch?.full_name || leadForm.name || 'కొత్త Customer'} · {leadForm.mobile}</div><div style={{fontSize:12,color:'#667085'}}>{leadCustomerMatch?.address || 'Customer details నమోదు చేయండి'}</div></div>
           </div>
-          {(leadCustomerHistory?.leads || []).length ? (leadCustomerHistory.leads).map((item,index) => <article key={item.lead_id || index} style={{background:'#fff',border:'1px solid #e1e8f2',borderRadius:8,padding:10,marginTop:9}}>
-            <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
-              <b>{item.lead_code || 'Lead'} · {item.product_category || '—'}</b>
-              <b style={{fontSize:12,color:['converted','closed','sold'].includes(String(item.status||'').toLowerCase()) ? '#16803c' : String(item.status||'').toLowerCase()==='not_interested' ? '#b54708' : '#1756a9'}}>{String(item.status || '—').replaceAll('_',' ').toUpperCase()}</b>
+          <button type="button" onClick={()=>setCustomerPopupOpen(true)} style={{...btn,background:'#102d61',color:'#fff'}}>View Customer 360°</button>
+        </div>}
+        {customerPopupOpen && leadMobileChecked && <div role="dialog" aria-modal="true" aria-label="Customer 360 profile" onClick={()=>setCustomerPopupOpen(false)} style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(5,16,39,.76)',backdropFilter:'blur(7px)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+          <section onClick={e=>e.stopPropagation()} style={{width:'min(980px,100%)',maxHeight:'92vh',overflowY:'auto',borderRadius:22,background:'linear-gradient(145deg,#fff 0%,#f4f7ff 60%,#fffaf0 100%)',boxShadow:'0 24px 80px #0008',border:'1px solid #d7b66d'}}>
+            <header style={{padding:'18px 22px',background:'linear-gradient(110deg,#071d49,#123d83 68%,#1b5598)',color:'#fff',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}>
+              <div><div style={{fontSize:11,letterSpacing:2,color:'#f2d48c',fontWeight:800}}>DIGI KART DIGITALS · CUSTOMER 360°</div><div style={{fontSize:22,fontWeight:800,marginTop:4}}>Customer Profile</div><div style={{fontSize:12,opacity:.8}}>Customer History · Leads · Follow-ups</div></div>
+              <button type="button" onClick={()=>setCustomerPopupOpen(false)} aria-label="Close" style={{border:'1px solid #ffffff55',background:'#ffffff18',color:'#fff',borderRadius:10,width:40,height:40,fontSize:22,cursor:'pointer'}}>×</button>
+            </header>
+            <div style={{padding:20}}>
+              <div style={{display:'grid',gridTemplateColumns:'minmax(220px, .8fr) minmax(280px, 2fr)',gap:18}}>
+                <div style={{background:'#fff',border:'1px solid #e4e8f0',borderRadius:16,padding:16,textAlign:'center'}}>
+                  {customerPhotoPreview ? <img src={customerPhotoPreview} alt="Customer profile" style={{width:124,height:124,borderRadius:'50%',objectFit:'cover',border:'4px solid #f0d58e',boxShadow:'0 5px 20px #102d6120'}}/> : <div style={{width:124,height:124,borderRadius:'50%',margin:'0 auto',display:'grid',placeItems:'center',fontSize:48,background:'linear-gradient(135deg,#102d61,#2670c9)',color:'#f5d991'}}>👤</div>}
+                  <div style={{fontWeight:800,fontSize:18,color:'#102d61',marginTop:12}}>{leadCustomerMatch?.full_name || leadForm.name || 'New Customer'}</div>
+                  <div style={{fontSize:13,color:'#64748b',marginTop:4}}>{leadForm.mobile}</div>
+                  <div style={{fontSize:12,color:'#64748b',marginTop:5}}>{leadCustomerMatch?.address || leadForm.address || 'Address not added'}</div>
+                  <div style={{marginTop:16,textAlign:'left',paddingTop:14,borderTop:'1px solid #edf0f5'}}>
+                    <label style={{fontSize:12,fontWeight:800,color:'#344767'}}>Customer Photo Upload</label>
+                    <input type="file" accept="image/*" onChange={e=>{const f=e.target.files?.[0];setCustomerPhotoFile(f||null);setCustomerPhotoPreview(f?URL.createObjectURL(f):(customerPhotoPreview || ''));}} style={{display:'block',width:'100%',fontSize:12,marginTop:8}}/>
+                    <button type="button" disabled={customerPhotoUploading || !customerPhotoFile || !leadCustomerMatch?.id} onClick={uploadCustomerPhoto} style={{...btn,width:'100%',marginTop:9,background:'#c59a42',color:'#14213d'}}>{customerPhotoUploading?'Uploading...':'Upload Photo'}</button>
+                    {!leadCustomerMatch?.id && <div style={{fontSize:11,color:'#8a5a12',marginTop:7}}>కొత్త Customer Photoను Lead Save చేసిన తర్వాత మళ్లీ Search చేసి Upload చేయండి.</div>}
+                  </div>
+                </div>
+                <div style={{display:'flex',flexDirection:'column',gap:12}}>
+                  <div style={{background:'#fff',border:'1px solid #e4e8f0',borderRadius:16,padding:16}}>
+                    <div style={{fontWeight:800,color:'#102d61',marginBottom:10}}>Customer Information</div>
+                    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:10,fontSize:13}}>
+                      <div><div style={{color:'#7a8495'}}>Customer Name</div><b>{leadCustomerMatch?.full_name || leadForm.name || '—'}</b></div>
+                      <div><div style={{color:'#7a8495'}}>Mobile Number</div><b>{leadForm.mobile}</b></div>
+                      <div style={{gridColumn:'1/-1'}}><div style={{color:'#7a8495'}}>Address / Area</div><b>{leadCustomerMatch?.address || leadForm.address || '—'}</b></div>
+                    </div>
+                  </div>
+                  <div style={{background:'#fff',border:'1px solid #e4e8f0',borderRadius:16,padding:16}}>
+                    <div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center',flexWrap:'wrap'}}><b style={{color:'#102d61'}}>Lead & Follow-up Timeline</b><span style={{fontSize:11,color:'#8a6a2a'}}>READ ONLY HISTORY</span></div>
+                    {(leadCustomerHistory?.leads || []).length ? leadCustomerHistory.leads.map((item,index)=><article key={item.lead_id||index} style={{marginTop:10,padding:12,borderRadius:12,border:'1px solid #e6eaf1',background:'#f9fbff'}}>
+                      <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><b>{item.lead_code || 'Lead'} · {item.product_category || '—'}</b><span style={{fontSize:11,fontWeight:800,color:['converted','closed','sold'].includes(String(item.status||'').toLowerCase())?'#16803c':'#1756a9'}}>{String(item.status||'—').replaceAll('_',' ').toUpperCase()}</span></div>
+                      <div style={{fontSize:12,lineHeight:1.7,color:'#526078',marginTop:5}}>Lead Owner: {item.lead_owner_name||'—'}<br/>Created: {item.created_at?new Date(item.created_at).toLocaleString('en-IN'):'—'}{item.closed_at?` · Closed: ${new Date(item.closed_at).toLocaleString('en-IN')}`:''}<br/>Sale Completed: {item.has_completed_sale?'Yes':'No'}{item.reopen_cycle_type?` · Reopen Cycle: ${item.reopen_cycle_type}`:''}{item.brand_model?` · ${item.brand_model}`:''}</div>
+                      {(item.followups||[]).length>0 && <details style={{marginTop:7}}><summary style={{cursor:'pointer',fontSize:12,fontWeight:700}}>Follow-ups ({item.followups.length})</summary>{item.followups.map((f,fi)=><div key={fi} style={{fontSize:12,padding:'6px 0',borderTop:'1px solid #edf0f4'}}>{f.scheduled_at?new Date(f.scheduled_at).toLocaleString('en-IN'):'—'} · {f.status||'—'} · {f.customer_response||f.notes||'—'}</div>)}</details>}
+                    </article>) : <div style={{padding:14,marginTop:10,borderRadius:10,background:'#f6f8fc',fontSize:13,color:'#667085'}}>ఈ Customer‌కు పాత Lead History లేదు.</div>}
+                  </div>
+                  <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:8}}>
+                    {['Purchases','Finance','Service & Installations'].map(t=><div key={t} style={{borderRadius:11,padding:12,background:'#eef3fb',textAlign:'center',fontSize:12,fontWeight:800,color:'#526078'}}>{t}<div style={{fontSize:10,fontWeight:500,marginTop:4}}>ఈ డేటా ఈ స్క్రీన్‌కు ఇంకా అనుసంధానం కాలేదు</div></div>)}
+                  </div>
+                </div>
+              </div>
             </div>
-            <div style={{fontSize:12,lineHeight:1.7,color:'#475467',marginTop:5}}>
-              <div>Lead Owner: {item.lead_owner_name || '—'}</div>
-              <div>Created: {item.created_at ? new Date(item.created_at).toLocaleString('en-IN') : '—'}{item.closed_at ? ` · Closed: ${new Date(item.closed_at).toLocaleString('en-IN')}` : ''}</div>
-              <div>Sale Completed: {item.has_completed_sale ? 'Yes' : 'No'}{item.reopen_cycle_type ? ` · Reopen Cycle: ${item.reopen_cycle_type}` : ''}</div>
-              {item.brand_model && <div>Brand / Model: {item.brand_model}</div>}
-              {item.requirement_details && <div>Requirement: {item.requirement_details}</div>}
-            </div>
-            {(item.followups || []).length > 0 && <details style={{marginTop:7}}>
-              <summary style={{cursor:'pointer',fontSize:12,fontWeight:700}}>Follow-up History ({item.followups.length})</summary>
-              {item.followups.map((f,followIndex)=><div key={followIndex} style={{fontSize:12,lineHeight:1.6,padding:'6px 0',borderTop:'1px solid #edf0f4'}}>
-                {f.scheduled_at ? new Date(f.scheduled_at).toLocaleString('en-IN') : '—'} · {f.status || '—'} · {f.customer_response || f.notes || '—'}
-              </div>)}
-            </details>}
-          </article>) : <p style={{fontSize:13,color:'#667085',marginBottom:0}}>ఈ Customer‌కు పాత Lead History లేదు.</p>}
-          <p style={{fontSize:12,color:'#667085',margin:'10px 0 0'}}>గమనిక: ఒకే Product Categoryలో ఇప్పటికే పరిష్కారం కాని Lead ఉంటే కొత్త Leadను Database అడ్డుకుంటుంది. Not Interested Lead అయితే Admin-approved Reopen అవసరం.</p>
-        </section>}
+            <footer style={{padding:'12px 20px',borderTop:'1px solid #e8ebf2',display:'flex',justifyContent:'flex-end'}}><button type="button" onClick={()=>setCustomerPopupOpen(false)} style={{...btn,background:'#102d61'}}>Close Profile</button></footer>
+          </section>
+        </div>}
         <fieldset disabled={!leadMobileChecked || busy} style={{border:0,padding:0,margin:0,minWidth:0,opacity:leadMobileChecked?1:.55}}><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>
           <div>{label('Customer Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm({...leadForm,name:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
           <div>{label('Mobile Number')}<input value={leadForm.mobile} readOnly style={field}/></div>
