@@ -174,10 +174,10 @@
       status: document.getElementById('empStatus').value
     };
 
-    if(payload.password.length < 8){
-      showMessage('Password కనీసం 8 అక్షరాలు ఉండాలి.', true);
-      return;
-    }
+    if (!payload.roles.length) {
+  showMessage('కనీసం ఒక Role ఎంచుకోండి.', true);
+  return;
+}
 
     activeRequestId = (window.crypto && crypto.randomUUID)
       ? crypto.randomUUID()
