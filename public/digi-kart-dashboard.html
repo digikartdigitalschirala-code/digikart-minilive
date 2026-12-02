@@ -168,7 +168,7 @@
       name: document.getElementById('empName').value.trim(),
       mobileNumber: document.getElementById('empMobile').value.trim(),
       designation: document.getElementById('empDesignation').value.trim(),
-      role: document.getElementById('empRole').value,
+      role: document.querySelector('input[name="empRole"]:checked')?.value || '', roles: Array.from(document.querySelectorAll('input[name="empRole"]:checked')).map(el => el.value),
       monthlySalary: document.getElementById('empSalary').value,
       password: document.getElementById('empPassword').value,
       status: document.getElementById('empStatus').value
