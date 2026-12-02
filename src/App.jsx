@@ -67,6 +67,7 @@ function EmployeeHome({ profile, permissions, rolePending, permissionWarning, on
 function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [active, setActive] = useState('leads');
   const [leads, setLeads] = useState([]);
+  const [reopenRequests, setReopenRequests] = useState([]);
   const [customersById, setCustomersById] = useState({});
   const [followups, setFollowups] = useState([]);
   const [contactAttempts, setContactAttempts] = useState([]);
@@ -101,12 +102,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   async function loadData() {
     if (!employeeId) return;
     setBusy(true); setNotice('');
-    const [l, f, contactResult, i, exchangeResult] = await Promise.all([
+    const [l, f, contactResult, i, exchangeResult, reopenResult] = await Promise.all([
       (canLeads || canSales) ? supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source,customer:customers(id,full_name,mobile_number,address)').order('created_at',{ascending:false}).limit(150) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,item:sale_items(product_name,brand,model,detail:sale_installation_details(installation_address,customer_contact_number))').order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
-      canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(full_name,mobile_number),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null})
+      canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(full_name,mobile_number),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
+      supabase.from('lead_reopen_requests').select('id,lead_id,status,requester_relation,new_cycle_lead_id,created_at').eq('requester_employee_id', employeeId).order('created_at',{ascending:false}).limit(100)
     ]);
     // Use the customer row joined through the lead foreign key as a fallback.
     let customerMap = Object.fromEntries((l.data || [])
@@ -121,10 +123,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         customerMap = { ...customerMap, ...Object.fromEntries((c.data || []).map(x => [x.id, x])) };
       }
     }
-    const errors = [l.error,f.error,i.error,exchangeResult.error].filter(Boolean);
+    const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error].filter(Boolean);
     if (errors.length) setNotice('డేటాబేస్ చదవడంలో సమస్య: '+errors.map(x=>x.message).join(' | '));
     if (canLeads && contactResult.error) setNotice('Contact Attempts పట్టిక చదవలేకపోయాం. Demoలో V4 SQL అమలైందో చూడాలి: ' + contactResult.error.message);
-    setLeads(l.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setBusy(false);
+    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setBusy(false);
   }
   useEffect(() => { loadData(); }, [employeeId]);
 
@@ -142,6 +144,22 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   function leadContactAttempts(leadId) { return contactAttempts.filter(x => x.lead_id === leadId); }
   function attemptDraft(leadId) { return attemptDrafts[leadId] || { method: 'call', result: '', notes: '' }; }
   function updateAttemptDraft(leadId, patch) { setAttemptDrafts(current => ({ ...current, [leadId]: { ...attemptDraft(leadId), ...patch } })); }
+  async function requestLeadReopen(lead) {
+    const reason = window.prompt('ఈ పాత Lead‌ను మళ్లీ ప్రారంభించడానికి కారణం నమోదు చేయండి:');
+    if (reason === null) return;
+    if (!reason.trim()) { setNotice('Reopen కారణం తప్పనిసరి.'); return; }
+    setBusy(true); setNotice('');
+    try {
+      const { data, error } = await supabase.rpc('dk_request_lead_reopen', { p_lead_id: lead.id, p_reason: reason.trim() });
+      if (error) throw error;
+      setNotice(`Reopen Request పంపబడింది. Request ID: ${data?.request_id || '—'} · Admin Approval కోసం వేచి ఉండండి.`);
+      await loadData();
+    } catch (err) { setNotice('Reopen Request పంపలేకపోయాం: ' + (err.message || 'Unknown error')); }
+    finally { setBusy(false); }
+  }
+
+  function leadReopenRequest(leadId) { return reopenRequests.find(r => r.lead_id === leadId && r.status === 'pending'); }
+
   function leadCard(lead) {
     const customer = customerFor(lead);
     const phone = customer.mobile_number || '';
@@ -156,7 +174,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     return <article key={lead.id} style={{border:'1px solid #e5eaf2',borderRadius:12,padding:14,marginTop:10,background:'#fff'}}>
       <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{customer.full_name || 'Customer పేరు లేదు'} · {lead.lead_code}</b><span style={{fontSize:12,fontWeight:700,color:lead.priority==='high'?'#b42318':'#475467'}}>{String(lead.priority || 'medium').toUpperCase()} · {lead.status || 'new'}</span></div>
       <div style={{marginTop:7,fontSize:14,lineHeight:1.7}}><div>📞 {phone || 'Mobile number లేదు'}</div><div>📍 {customer.address || 'Address ఇవ్వలేదు'}</div><div>Product: {lead.product_category || '—'} {lead.product_brand_model ? `· ${lead.product_brand_model}` : ''}</div><div>Created: {lead.created_at ? new Date(lead.created_at).toLocaleString('en-IN') : '—'} · Actual contact attempts: {attempts}</div><div>Protected period: {ageHours < 168 ? `${Math.ceil(168-ageHours)} గంటలు మిగిలి ఉన్నాయి` : '168 గంటలు పూర్తయ్యాయి'} </div>{lead.requirement_details && <div>Requirement: {lead.requirement_details}</div>}{lead.employee_remarks && <div>Remarks: {lead.employee_remarks}</div>}</div>
-      <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}>{phone && <><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}</div>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}>{phone && <><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}{['converted','closed','sold'].includes(String(lead.status||'').toLowerCase()) && (leadReopenRequest(lead.id) ? <span style={{...btn,background:'#fff4d6',color:'#8a5a00'}}>Reopen Approval Pending</span> : <button type="button" disabled={busy} onClick={()=>requestLeadReopen(lead)} style={{...btn,background:'#6b46c1'}}>Request Reopen</button>)}</div>
       <div style={{marginTop:12,padding:12,background:'#f7f9fc',borderRadius:9}}><b>నిజమైన Call / WhatsApp Attempt నమోదు</b><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:9,marginTop:9}}><div>{label('Contact Type')}<select value={draft.method} onChange={e=>updateAttemptDraft(lead.id,{method:e.target.value,result:''})} style={field}><option value='call'>Phone Call</option><option value='whatsapp'>WhatsApp</option></select></div><div>{label('Customer Result')}<select required value={draft.result} onChange={e=>updateAttemptDraft(lead.id,{result:e.target.value})} style={field}><option value=''>Result ఎంచుకోండి</option>{resultOptions.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div><div>{label('Notes')}<input value={draft.notes} onChange={e=>updateAttemptDraft(lead.id,{notes:e.target.value})} style={field} placeholder='మాట్లాడిన వివరాలు'/></div></div><button type='button' disabled={busy || !draft.result} onClick={()=>createContactAttempt(lead.id)} style={{...btn,marginTop:10}}>Save Contact Attempt</button></div>
       {actualAttempts.length>0 && <details style={{marginTop:10}}><summary>Actual Contact History ({actualAttempts.length})</summary>{actualAttempts.map(a=><div key={a.id} style={{padding:'7px 0',borderBottom:'1px solid #edf0f4',fontSize:13}}>{new Date(a.attempted_at).toLocaleString('en-IN')} · {a.contact_method==='call'?'Phone Call':'WhatsApp'} · {a.contact_result.replaceAll('_',' ')} · {a.notes || ''}</div>)}</details>}
       {history.length>0 && <details style={{marginTop:10}}><summary>Scheduled Follow-up History ({history.length})</summary>{history.map(h=><div key={h.id} style={{padding:'7px 0',borderBottom:'1px solid #edf0f4',fontSize:13}}>{new Date(h.scheduled_at).toLocaleString('en-IN')} · {h.status} · {h.customer_response || ''} · {h.followup_notes || ''}</div>)}</details>}
@@ -529,7 +547,34 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      if (request.type !== "DK_CREATE_EMPLOYEE") return;
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST'];
+      if (!supported.includes(request.type)) return;
+
+      if (!session || !profileState.admin) {
+        const resultType = request.type + '_RESULT';
+        dashboardFrame.current?.contentWindow?.postMessage({ type: resultType, requestId: request.requestId, success: false, error: 'Admin అనుమతి అవసరం. మళ్లీ Admin Login చేయండి.' }, window.location.origin);
+        return;
+      }
+
+      if (request.type === 'DK_LIST_REOPEN_REQUESTS') {
+        try {
+          const { data, error } = await supabase.from('lead_reopen_requests').select('id,lead_id,requester_employee_id,requester_relation,reason,status,created_at').eq('status','pending').order('created_at',{ascending:true});
+          if (error) throw error;
+          dashboardFrame.current?.contentWindow?.postMessage({ type: 'DK_LIST_REOPEN_REQUESTS_RESULT', requestId: request.requestId, success: true, data: data || [] }, window.location.origin);
+        } catch (error) { dashboardFrame.current?.contentWindow?.postMessage({ type: 'DK_LIST_REOPEN_REQUESTS_RESULT', requestId: request.requestId, success: false, error: error.message || 'Load failed' }, window.location.origin); }
+        return;
+      }
+
+      if (request.type === 'DK_DECIDE_REOPEN_REQUEST') {
+        try {
+          const { data, error } = await supabase.rpc('dk_decide_lead_reopen', { p_request_id: request.payload?.requestId, p_decision: request.payload?.decision, p_decision_reason: request.payload?.reason || null });
+          if (error) throw error;
+          dashboardFrame.current?.contentWindow?.postMessage({ type: 'DK_DECIDE_REOPEN_REQUEST_RESULT', requestId: request.requestId, success: true, data }, window.location.origin);
+        } catch (error) { dashboardFrame.current?.contentWindow?.postMessage({ type: 'DK_DECIDE_REOPEN_REQUEST_RESULT', requestId: request.requestId, success: false, error: error.message || 'Decision failed' }, window.location.origin); }
+        return;
+      }
+
+      if (request.type !== 'DK_CREATE_EMPLOYEE') return;
 
       if (!session || !profileState.admin) {
         dashboardFrame.current?.contentWindow?.postMessage({ type: "DK_CREATE_EMPLOYEE_RESULT", requestId: request.requestId, success: false, error: "Admin అనుమతి అవసరం. మళ్లీ Admin Login చేయండి." }, window.location.origin);
