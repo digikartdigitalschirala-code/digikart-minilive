@@ -80,7 +80,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [adminQueries, setAdminQueries] = useState([]);
   const [querySubject, setQuerySubject] = useState('');
   const [queryMessage, setQueryMessage] = useState('');
-  const [leadForm, setLeadForm] = useState({name:'', mobile:'', address:'', category:'TV', brand:'', details:'', source:'field_visit', expected:'', budget:'', priority:'medium', remarks:''});
+  const [leadForm, setLeadForm] = useState({name:'', mobile:'', address:'', category:'TV', brand:'', details:'', source:'field_visit', expected:'', expectedTime:'', budget:'', priority:'medium', remarks:''});
   const [leadMobileChecked, setLeadMobileChecked] = useState(false);
   const [leadCustomerMatch, setLeadCustomerMatch] = useState(null);
   const [leadCustomerHistory, setLeadCustomerHistory] = useState(null);
@@ -91,6 +91,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [customerPhotoStatus, setCustomerPhotoStatus] = useState('');
   const [leadMobileSearching, setLeadMobileSearching] = useState(false);
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
+  const [rescheduleDrafts, setRescheduleDrafts] = useState({});
   const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:''});
   const [saleLeadId, setSaleLeadId] = useState('');
   const [saleItems, setSaleItems] = useState([emptySaleItem()]);
@@ -413,6 +414,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   async function createLead(e) {
     e.preventDefault();
     if (!leadMobileChecked) { setNotice('ముందుగా Mobile Number Search చేయండి.'); return; }
+    if (leadForm.expected && !leadForm.expectedTime) { setNotice('Expected Purchase Date ఇచ్చినప్పుడు Time కూడా తప్పనిసరిగా ఎంచుకోండి.'); return; }
     setBusy(true); setNotice('');
     try {
       const { data, error } = await supabase.rpc('dk_create_lead', {
@@ -429,9 +431,28 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         p_employee_remarks: leadForm.remarks.trim() || null
       });
       if (error) throw error;
-      setLeadForm({name:'',mobile:'',address:'',category:'TV',brand:'',details:'',source:'field_visit',expected:'',budget:'',priority:'medium',remarks:''});
+      let autoFollowupMessage = '';
+      if (leadForm.expected && leadForm.expectedTime) {
+        const newLeadId = data?.lead_id || data?.id || data?.lead?.id;
+        if (newLeadId) {
+          const scheduledAt = new Date(`${leadForm.expected}T${leadForm.expectedTime}:00`);
+          const { error: followupError } = await supabase.from('lead_followups').insert({
+            lead_id: newLeadId,
+            scheduled_at: scheduledAt.toISOString(),
+            task_assignee_id: employeeId,
+            created_by: employeeId,
+            followup_notes: 'Auto-created from Expected Purchase Date & Time during Lead registration.',
+            status: 'pending'
+          });
+          if (followupError) autoFollowupMessage = ` కానీ Follow-up Schedule సృష్టించలేదు: ${followupError.message}`;
+          else autoFollowupMessage = ' Follow-up కూడా ఆటోమేటిక్‌గా Schedule అయింది.';
+        } else {
+          autoFollowupMessage = ' Lead Save అయింది, కానీ RPC responseలో Lead ID రాలేదు కాబట్టి Follow-up ఆటోమేటిక్‌గా సృష్టించలేదు. Duplicate/తప్పు Record రాకుండా నిలిపాం.';
+        }
+      }
+      setLeadForm({name:'',mobile:'',address:'',category:'TV',brand:'',details:'',source:'field_visit',expected:'',expectedTime:'',budget:'',priority:'medium',remarks:''});
       setLeadMobileChecked(false); setLeadCustomerMatch(null); setLeadCustomerHistory(null); closeCustomer360(); setCustomerPhotoFile(null); setCustomerPhotoPreview('');
-      setNotice(`Lead ${data?.lead_code || ''} విజయవంతంగా నమోదు అయింది.${data?.customer_reused ? ' పాత Customer Recordనే ఉపయోగించాం.' : ' కొత్త Customer Record సృష్టించాం.'}`); await loadData();
+      setNotice(`Lead ${data?.lead_code || ''} విజయవంతంగా నమోదు అయింది.${data?.customer_reused ? ' పాత Customer Recordనే ఉపయోగించాం.' : ' కొత్త Customer Record సృష్టించాం.'}${autoFollowupMessage}`); await loadData();
     } catch(err) {
       const message = err.message || 'Unknown error';
       if (message.includes('DUPLICATE_LEAD')) setNotice('ఈ Mobile Number + Product Categoryకు ఇప్పటికే Active Lead ఉంది. క్రింది Customer Lead Historyలో పాత Lead‌ను చూడండి.');
@@ -483,6 +504,34 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     } catch (err) {
       setNotice('Contact Attempt సేవ్ కాలేదు: ' + (err.message || 'Unknown error'));
     } finally { setBusy(false); }
+  }
+
+  function followupBucket(item) {
+    if (item.status === 'completed') return 'completed';
+    const when = new Date(item.scheduled_at).getTime();
+    if (!Number.isFinite(when)) return 'upcoming';
+    const now = Date.now();
+    const todayStart = new Date(); todayStart.setHours(0,0,0,0);
+    const tomorrowStart = new Date(todayStart); tomorrowStart.setDate(tomorrowStart.getDate()+1);
+    if (when < now) return 'overdue';
+    if (when >= todayStart.getTime() && when < tomorrowStart.getTime()) return 'today';
+    return 'upcoming';
+  }
+  async function rescheduleFollowup(item) {
+    const value = rescheduleDrafts[item.id];
+    if (!value) { setNotice('కొత్త Follow-up Date & Time ఎంచుకోండి.'); return; }
+    const parsed = new Date(value);
+    if (!Number.isFinite(parsed.getTime())) { setNotice('సరైన Date & Time ఎంచుకోండి.'); return; }
+    setBusy(true); setNotice('');
+    const { error } = await supabase.from('lead_followups').update({
+      scheduled_at: parsed.toISOString(),
+      status: 'pending',
+      completed_at: null,
+      task_assignee_id: employeeId
+    }).eq('id', item.id);
+    if (error) setNotice('Reschedule చేయలేకపోయాం: ' + error.message);
+    else { setNotice('Follow-up కొత్త తేదీ మరియు సమయానికి Reschedule అయింది.'); setRescheduleDrafts(v=>({...v,[item.id]:''})); }
+    await loadData(); setBusy(false);
   }
 
   async function createFollowup(e) {
@@ -654,16 +703,83 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div>{label('Product Category *')}<select value={leadForm.category} onChange={e=>setLeadForm({...leadForm,category:e.target.value})} style={field}>{['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
           <div>{label('Brand / Model')}<input value={leadForm.brand} onChange={e=>setLeadForm({...leadForm,brand:e.target.value})} style={field}/></div>
           <div>{label('Lead Source *')}<select value={leadForm.source} onChange={e=>setLeadForm({...leadForm,source:e.target.value})} style={field}>{[['field_visit','Field Visit'],['direct_walkin','Direct Walk-in'],['reference','Reference'],['whatsapp','WhatsApp'],['phone_call','Phone Call'],['outside_lead','Outside Lead'],['other','Other']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
-          <div>{label('Expected Purchase Date')}<input type="date" value={leadForm.expected} onChange={e=>setLeadForm({...leadForm,expected:e.target.value})} style={field}/></div>
+          <div>{label('Expected Purchase Date')}<input type="date" value={leadForm.expected} onChange={e=>setLeadForm({...leadForm,expected:e.target.value,expectedTime:e.target.value?leadForm.expectedTime:''})} style={field}/></div>
+          <div>{label('Expected Purchase Time')}<input type="time" value={leadForm.expectedTime} onChange={e=>setLeadForm({...leadForm,expectedTime:e.target.value})} style={field} disabled={!leadForm.expected} required={!!leadForm.expected}/><small style={{color:'#667085'}}>Date ఎంచుకున్నప్పుడు Time కూడా ఇవ్వండి.</small></div>
           <div>{label('Approx. Budget')}<input type="number" min="0" value={leadForm.budget} onChange={e=>setLeadForm({...leadForm,budget:e.target.value})} style={field}/></div>
           <div>{label('Priority')}<select value={leadForm.priority} onChange={e=>setLeadForm({...leadForm,priority:e.target.value})} style={field}><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
           <div style={{gridColumn:'1/-1'}}>{label('Requirement / Remarks')}<textarea value={leadForm.details} onChange={e=>setLeadForm({...leadForm,details:e.target.value})} style={{...field,minHeight:70}}/></div>
         </div><button disabled={busy || !leadMobileChecked} style={{...btn,marginTop:14}}>{busy?'Saving...':'Lead Save'}</button></fieldset></form>
       </>}
-      {active==='followups' && <>
-        <form onSubmit={createFollowup} style={panel}><h3>Follow-up Schedule నమోదు</h3><p style={{fontSize:13,color:'#667085'}}>ఇది భవిష్యత్ Follow-up సమయాన్ని మాత్రమే నమోదు చేస్తుంది. నిజంగా చేసిన Call / WhatsApp Attempt‌ను Lead Cardలో వేరుగా Save చేయండి.</p><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:12}}><div>{label('Lead *')}<select required value={followForm.lead_id} onChange={e=>setFollowForm({...followForm,lead_id:e.target.value})} style={field}><option value="">Lead ఎంచుకోండి</option>{leads.map(l=><option value={l.id}>{l.lead_code} · {l.product_category}</option>)}</select></div><div>{label('Follow-up Date & Time *')}<input required type="datetime-local" value={followForm.scheduled_at} onChange={e=>setFollowForm({...followForm,scheduled_at:e.target.value})} style={field}/></div><div>{label('Customer Response')}<input value={followForm.response} onChange={e=>setFollowForm({...followForm,response:e.target.value})} style={field}/></div><div>{label('Notes')}<input value={followForm.notes} onChange={e=>setFollowForm({...followForm,notes:e.target.value})} style={field}/></div></div><button disabled={busy} style={{...btn,marginTop:14}}>Follow-up Save</button></form>
-        <section style={panel}><h3>Follow-up History</h3>{followups.map(f=>{const lead=leads.find(x=>x.id===f.lead_id);const customer=lead?customerFor(lead):{};const phone=customer.mobile_number||'';return <div key={f.id} style={{padding:'10px 0',borderBottom:'1px solid #edf0f4'}}><b>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</b><div style={{fontSize:13,margin:'5px 0'}}>📞 Mobile: {phone || 'Mobile number unavailable'}<br/>{new Date(f.scheduled_at).toLocaleString('en-IN')} · {f.status} · {f.followup_notes||f.customer_response||'—'}</div><div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>{phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}{f.status!=='completed'&&<button type="button" disabled={busy} onClick={()=>updateFollowupStatus(f.id,'completed')} style={{...btn,padding:'7px 10px'}}>Completed</button>}</div></div>})}{!followups.length&&<p>Follow-ups లేవు.</p>}</section>
-      </>}
+      {active==='followups' && (() => {
+        const buckets = {
+          overdue: followups.filter(f=>followupBucket(f)==='overdue'),
+          today: followups.filter(f=>followupBucket(f)==='today'),
+          upcoming: followups.filter(f=>followupBucket(f)==='upcoming'),
+          completed: followups.filter(f=>followupBucket(f)==='completed')
+        };
+        const ordered = [...buckets.overdue,...buckets.today,...buckets.upcoming,...buckets.completed];
+        const renderFollowup = f => {
+          const lead = leads.find(x=>x.id===f.lead_id);
+          const customer = lead ? customerFor(lead) : {};
+          const phone = customer.mobile_number || '';
+          const bucket = followupBucket(f);
+          const overdue = bucket==='overdue';
+          const accent = overdue ? '#b42318' : bucket==='today' ? '#b7791f' : bucket==='completed' ? '#16803c' : '#24539a';
+          const draft = rescheduleDrafts[f.id] || '';
+          return <article key={f.id} style={{background:'#fff',border:`1px solid ${overdue?'#f2b8b8':'#e1e8f2'}`,borderLeft:`5px solid ${accent}`,borderRadius:15,padding:15,marginTop:11,boxShadow:overdue?'0 5px 20px #b4231818':'0 3px 12px #102d610a'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:10,flexWrap:'wrap'}}>
+              <div><div style={{fontWeight:850,fontSize:16,color:'#142d58'}}>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</div><div style={{fontSize:13,color:'#667085',marginTop:4}}>{lead?.product_category||'Product'} · {phone||'Mobile unavailable'}</div></div>
+              <span className={overdue?'dk-overdue-pulse':''} style={{fontSize:11,fontWeight:900,letterSpacing:.5,color:overdue?'#fff':accent,background:overdue?'#b42318':bucket==='today'?'#fff4db':bucket==='completed'?'#e8f7ee':'#edf3ff',padding:'7px 10px',borderRadius:999}}>{overdue?'● OVERDUE':bucket==='today'?'TODAY':bucket==='completed'?'COMPLETED':'UPCOMING'}</span>
+            </div>
+            <div style={{display:'flex',gap:12,flexWrap:'wrap',fontSize:13,color:'#475467',marginTop:10}}>
+              <span>🗓 {new Date(f.scheduled_at).toLocaleDateString('en-IN')}</span><b style={{color:accent}}>⏰ {new Date(f.scheduled_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</b>
+              {overdue&&<b style={{color:'#b42318'}}>Time Missed · Action Required</b>}
+            </div>
+            {(f.followup_notes||f.customer_response)&&<div style={{fontSize:13,color:'#667085',marginTop:8,whiteSpace:'pre-wrap'}}>{f.customer_response||''}{f.followup_notes?` · ${f.followup_notes}`:''}</div>}
+            <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12,alignItems:'center'}}>
+              {phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}
+              {f.status!=='completed'&&<button type="button" disabled={busy} onClick={()=>updateFollowupStatus(f.id,'completed')} style={{...btn,background:'#176b43'}}>Mark Completed</button>}
+            </div>
+            {f.status!=='completed'&&<div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:11,alignItems:'center',paddingTop:10,borderTop:'1px solid #edf0f4'}}>
+              <input type="datetime-local" value={draft} onChange={e=>setRescheduleDrafts(v=>({...v,[f.id]:e.target.value}))} style={{...field,maxWidth:260}} aria-label="Reschedule date and time"/>
+              <button type="button" disabled={busy||!draft} onClick={()=>rescheduleFollowup(f)} style={{...btn,background:'#244f91'}}>Reschedule</button>
+            </div>}
+          </article>;
+        };
+        return <section style={{...panel,padding:18,background:'linear-gradient(145deg,#f7faff,#eef3fb)',border:'1px solid #dbe5f3',borderRadius:20}}>
+          <style>{`@keyframes dkPulseUrgent{0%,100%{opacity:1;box-shadow:0 0 0 0 #b4231840}50%{opacity:.62;box-shadow:0 0 0 5px #b4231800}}.dk-overdue-pulse{animation:dkPulseUrgent 1.25s infinite}@media(prefers-reduced-motion:reduce){.dk-overdue-pulse{animation:none}}`}</style>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap',marginBottom:15}}>
+            <div><div style={{fontSize:11,fontWeight:900,letterSpacing:1.6,color:'#5473a6'}}>DIGI KART DIGITALS · SALES TEAM</div><h2 style={{margin:'4px 0',color:'#102d61'}}>Follow-up Control Center</h2><div style={{fontSize:13,color:'#667085'}}>ప్రతి Customer Follow-upను సమయానికి పూర్తి చేయండి</div></div>
+            <button type="button" onClick={loadData} disabled={busy} style={{...btn,background:'#102d61'}}>↻ Refresh</button>
+          </div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10}}>
+            {[['TODAY',buckets.today.length,'ఈరోజు చేయాల్సినవి','#173d75','#eef4ff'],['OVERDUE',buckets.overdue.length,'సమయం దాటినవి','#8f2630','#fff0f0'],['UPCOMING',buckets.upcoming.length,'రాబోయే Follow-ups','#24539a','#edf4ff'],['COMPLETED',buckets.completed.length,'పూర్తి చేసినవి','#176b43','#eaf8f0']].map(([title,count,sub,bg,light])=><div key={title} style={{background:bg,color:'#fff',padding:15,borderRadius:15,boxShadow:'0 5px 16px #102d6115'}}><div style={{fontSize:11,fontWeight:900,letterSpacing:1}}>{title}</div><div style={{fontSize:30,fontWeight:900,lineHeight:1.25,marginTop:5}}>{count}</div><div style={{fontSize:11,opacity:.88}}>{sub}</div></div>)}
+          </div>
+          <div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'17px 0 8px'}}>
+            {Object.entries({overdue:'🔴 Overdue',today:'🟠 Today',upcoming:'🔵 Upcoming',completed:'🟢 Completed'}).map(([key,title])=><button key={key} type="button" onClick={()=>document.getElementById(`dk-followup-${key}`)?.scrollIntoView({behavior:'smooth',block:'start'})} style={{...btn,background:'#fff',color:'#24416d',border:'1px solid #dce5f2'}}>{title} ({buckets[key].length})</button>)}
+          </div>
+          {[
+            ['overdue','🔴 URGENT · OVERDUE FOLLOW-UPS',buckets.overdue],
+            ['today','🟠 TODAY’S FOLLOW-UPS',buckets.today],
+            ['upcoming','🔵 UPCOMING FOLLOW-UPS',buckets.upcoming],
+            ['completed','🟢 COMPLETED HISTORY',buckets.completed]
+          ].map(([key,title,items])=><section id={`dk-followup-${key}`} key={key} style={{marginTop:18,scrollMarginTop:18}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><h3 style={{margin:0,color:key==='overdue'?'#a12626':'#17366f',fontSize:15}}>{title}</h3><b style={{fontSize:13,color:'#667085'}}>{items.length}</b></div>
+            {items.map(renderFollowup)}
+            {!items.length&&<div style={{marginTop:9,padding:16,borderRadius:12,background:'#fff',border:'1px dashed #d5deeb',color:'#7b8799',fontSize:13}}>ఈ విభాగంలో Follow-ups లేవు.</div>}
+          </section>)}
+          <div style={{marginTop:20,padding:14,borderRadius:13,background:'#fff',border:'1px solid #dce5f2'}}>
+            <b style={{color:'#17366f'}}>+ Manual Follow-up Schedule</b>
+            <form onSubmit={createFollowup} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:10,marginTop:10}}>
+              <select required value={followForm.lead_id} onChange={e=>setFollowForm({...followForm,lead_id:e.target.value})} style={field}><option value="">Lead ఎంచుకోండి</option>{leads.map(l=><option key={l.id} value={l.id}>{l.lead_code} · {customerFor(l)?.full_name||l.product_category}</option>)}</select>
+              <input required type="datetime-local" value={followForm.scheduled_at} onChange={e=>setFollowForm({...followForm,scheduled_at:e.target.value})} style={field}/>
+              <input value={followForm.response} onChange={e=>setFollowForm({...followForm,response:e.target.value})} style={field} placeholder="Customer Response (optional)"/>
+              <input value={followForm.notes} onChange={e=>setFollowForm({...followForm,notes:e.target.value})} style={field} placeholder="Notes (optional)"/>
+              <button disabled={busy} style={{...btn,background:'#173d75'}}>Save Follow-up</button>
+            </form>
+          </div>
+        </section>;
+      })()}
       {active==='sales' && canSales && <form onSubmit={createSale} style={panel}>
         <h3>Sale Entry – Multiple Products</h3>
         <div style={{marginBottom:14}}>{label('Converted Lead *')}<select required value={saleLeadId} onChange={e=>setSaleLeadId(e.target.value)} style={field}><option value="">Lead ఎంచుకోండి</option>{leads.map(l=><option key={l.id} value={l.id}>{l.lead_code} · {l.product_category}</option>)}</select></div>
