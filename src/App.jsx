@@ -8,6 +8,16 @@ const ADMIN_EMAIL = "dkadmin1@digikart.local";
 const font_tags = (
   <>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnectimport { useEffect, useState, useRef } from "react";
+import { supabase } from "./supabase";
+import "./App.css";
+
+const ADMIN_AUTH_ID = "bcc12aef-2827-471c-a0fe-4bab52377ec1";
+const ADMIN_EMAIL = "dkadmin1@digikart.local";
+
+const font_tags = (
+  <>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <style>{`html, body, button, input, select, textarea { font-family: 'Noto Sans Telugu', 'Nirmala UI', 'Gautami', sans-serif !important; }`}</style>
@@ -85,6 +95,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [leadCustomerMatch, setLeadCustomerMatch] = useState(null);
   const [leadCustomerHistory, setLeadCustomerHistory] = useState(null);
   const [customerPopupOpen, setCustomerPopupOpen] = useState(false);
+  const [customerPopupReturnTab, setCustomerPopupReturnTab] = useState('myleads');
   const [customerPhotoFile, setCustomerPhotoFile] = useState(null);
   const [customerPhotoPreview, setCustomerPhotoPreview] = useState('');
   const [customerPhotoUploading, setCustomerPhotoUploading] = useState(false);
@@ -180,7 +191,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
   function leadReopenRequest(leadId) { return reopenRequests.find(r => r.lead_id === leadId && r.status === 'pending'); }
 
+  function closeCustomer360() {
+    setCustomerPopupOpen(false);
+    if (customerPopupReturnTab && customerPopupReturnTab !== 'leads') {
+      setActive(customerPopupReturnTab);
+    }
+  }
+
   async function openCustomer360FromLead(lead) {
+    setCustomerPopupReturnTab(active === 'myleads' ? 'myleads' : active);
+    if (active !== 'leads') setActive('leads');
     let customer = customerFor(lead) || {};
     const customerId = customer.id || lead?.customer_id || null;
     let mobile = customer.mobile_number || '';
@@ -426,7 +446,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       });
       if (error) throw error;
       setLeadForm({name:'',mobile:'',address:'',category:'TV',brand:'',details:'',source:'field_visit',expected:'',budget:'',priority:'medium',remarks:''});
-      setLeadMobileChecked(false); setLeadCustomerMatch(null); setLeadCustomerHistory(null); setCustomerPopupOpen(false); setCustomerPhotoFile(null); setCustomerPhotoPreview('');
+      setLeadMobileChecked(false); setLeadCustomerMatch(null); setLeadCustomerHistory(null); closeCustomer360(); setCustomerPhotoFile(null); setCustomerPhotoPreview('');
       setNotice(`Lead ${data?.lead_code || ''} విజయవంతంగా నమోదు అయింది.${data?.customer_reused ? ' పాత Customer Recordనే ఉపయోగించాం.' : ' కొత్త Customer Record సృష్టించాం.'}`); await loadData();
     } catch(err) {
       const message = err.message || 'Unknown error';
@@ -642,7 +662,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           </div>
           <button type="button" onClick={()=>setCustomerPopupOpen(true)} style={{...btn,background:'#102d61',color:'#fff'}}>View Customer 360°</button>
         </div>}
-        {customerPopupOpen && <div role="dialog" aria-modal="true" aria-label="Customer 360 profile" onClick={()=>setCustomerPopupOpen(false)} style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(5,16,39,.76)',backdropFilter:'blur(7px)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+        {customerPopupOpen && <div role="dialog" aria-modal="true" aria-label="Customer 360 profile" onClick={()=>closeCustomer360()} style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(5,16,39,.76)',backdropFilter:'blur(7px)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
           <section className="dk-c360-modal" onClick={e=>e.stopPropagation()} style={{width:'min(980px, calc(100vw - 24px))',maxWidth:'calc(100vw - 24px)',maxHeight:'calc(100dvh - 24px)',overflowY:'auto',overflowX:'hidden',borderRadius:22,background:'linear-gradient(145deg,#fff 0%,#f4f7ff 60%,#fffaf0 100%)',boxShadow:'0 24px 80px #0008',border:'1px solid #d7b66d',boxSizing:'border-box'}}>
             <style>{`
               .dk-c360-modal, .dk-c360-modal * { box-sizing: border-box; }
@@ -664,7 +684,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             `}</style>
             <header style={{padding:'18px 22px',background:'linear-gradient(110deg,#071d49,#123d83 68%,#1b5598)',color:'#fff',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}>
               <div><div style={{fontSize:11,letterSpacing:2,color:'#f2d48c',fontWeight:800}}>DIGI KART DIGITALS · CUSTOMER 360°</div><div style={{fontSize:22,fontWeight:800,marginTop:4}}>Customer Profile</div><div style={{fontSize:12,opacity:.8}}>Customer History · Leads · Follow-ups</div></div>
-              <button type="button" onClick={()=>setCustomerPopupOpen(false)} aria-label="Close" style={{border:'1px solid #ffffff55',background:'#ffffff18',color:'#fff',borderRadius:10,width:40,height:40,fontSize:22,cursor:'pointer'}}>×</button>
+              <button type="button" onClick={()=>closeCustomer360()} aria-label="Close" style={{border:'1px solid #ffffff55',background:'#ffffff18',color:'#fff',borderRadius:10,width:40,height:40,fontSize:22,cursor:'pointer'}}>×</button>
             </header>
             <div style={{padding:20}}>
               <div className="dk-c360-grid">
@@ -704,7 +724,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                 </div>
               </div>
             </div>
-            <footer style={{padding:'12px 20px',borderTop:'1px solid #e8ebf2',display:'flex',justifyContent:'flex-end'}}><button type="button" onClick={()=>setCustomerPopupOpen(false)} style={{...btn,background:'#102d61'}}>Close Profile</button></footer>
+            <footer style={{padding:'12px 20px',borderTop:'1px solid #e8ebf2',display:'flex',justifyContent:'flex-end'}}><button type="button" onClick={()=>closeCustomer360()} style={{...btn,background:'#102d61'}}>Close Profile</button></footer>
           </section>
         </div>}
         <fieldset disabled={!leadMobileChecked || busy} style={{border:0,padding:0,margin:0,minWidth:0,opacity:leadMobileChecked?1:.55}}><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>
