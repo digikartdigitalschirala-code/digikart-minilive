@@ -176,6 +176,42 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
   function leadReopenRequest(leadId) { return reopenRequests.find(r => r.lead_id === leadId && r.status === 'pending'); }
 
+  async function openCustomer360FromLead(lead) {
+    const customer = customerFor(lead);
+    const mobile = customer.mobile_number || '';
+    if (!customer.id || !mobile) {
+      setNotice('ఈ Lead‌కు Customer ID లేదా Mobile Number అందుబాటులో లేదు.');
+      return;
+    }
+    setLeadForm(current => ({
+      ...current,
+      name: customer.full_name || '',
+      mobile,
+      address: customer.address || ''
+    }));
+    setLeadCustomerMatch({
+      id: customer.id,
+      full_name: customer.full_name || '',
+      mobile_number: mobile,
+      address: customer.address || '',
+      photo_path: customer.photo_path || ''
+    });
+    setLeadMobileChecked(true);
+    setCustomerPhotoFile(null);
+    setCustomerPhotoStatus('');
+    setCustomerPhotoPreview(customer.photo_signed_url || '');
+    setLeadCustomerHistory(null);
+    setCustomerPopupOpen(true);
+    try {
+      const { data, error } = await supabase.rpc('dk_search_customer_lead_history', { p_mobile_number: mobile });
+      if (error) throw error;
+      setLeadCustomerHistory(data || null);
+    } catch (err) {
+      setLeadCustomerHistory(null);
+      setNotice('Customer 360° తెరుచుకుంది, కానీ Lead History చదవలేకపోయాం: ' + (err.message || 'Unknown error'));
+    }
+  }
+
   function leadCard(lead) {
     const customer = customerFor(lead);
     const phone = customer.mobile_number || '';
@@ -192,9 +228,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     return <article key={lead.id} style={{border:'1px solid #e2e8f0',borderRadius:18,padding:18,marginTop:14,background:'linear-gradient(145deg,#ffffff 0%,#f9fbff 100%)',boxShadow:'0 5px 18px rgba(15,35,75,.06)',minWidth:0}}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:14,flexWrap:'wrap'}}>
         <div style={{display:'flex',alignItems:'center',gap:13,minWidth:0,flex:'1 1 280px'}}>
-          {customer.photo_signed_url ? <img src={customer.photo_signed_url} alt="Customer" loading="lazy" style={{width:64,height:64,flex:'0 0 64px',borderRadius:18,objectFit:'cover',border:'2px solid #d7b66d',background:'#eef3fb'}}/> : <div aria-label="No customer photo" style={{width:64,height:64,flex:'0 0 64px',borderRadius:18,display:'grid',placeItems:'center',background:'linear-gradient(145deg,#102d61,#2467b8)',color:'#f4d58a',fontSize:28}}>👤</div>}
+          <button type="button" onClick={()=>openCustomer360FromLead(lead)} title="Open Customer 360°" style={{padding:0,border:0,background:'transparent',cursor:'pointer',borderRadius:18,flex:'0 0 64px'}}>{customer.photo_signed_url ? <img src={customer.photo_signed_url} alt="Open customer profile" loading="lazy" style={{width:64,height:64,display:'block',borderRadius:18,objectFit:'cover',border:'2px solid #d7b66d',background:'#eef3fb'}}/> : <div aria-label="No customer photo" style={{width:64,height:64,borderRadius:18,display:'grid',placeItems:'center',background:'linear-gradient(145deg,#102d61,#2467b8)',color:'#f4d58a',fontSize:28}}>👤</div>}</button>
           <div style={{minWidth:0}}>
-            <div style={{fontSize:17,fontWeight:850,color:'#102d61',overflowWrap:'anywhere'}}>{customer.full_name || 'Customer పేరు లేదు'}</div>
+            <button type="button" onClick={()=>openCustomer360FromLead(lead)} style={{display:'block',padding:0,border:0,background:'transparent',textAlign:'left',fontSize:17,fontWeight:850,color:'#102d61',overflowWrap:'anywhere',cursor:'pointer',textDecoration:'underline',textDecorationColor:'#c6a45b',textUnderlineOffset:3}} title="View Customer 360°">{customer.full_name || 'Customer పేరు లేదు'}</button>
             <div style={{fontSize:12,color:'#64748b',marginTop:4}}>{lead.lead_code}</div>
             <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:7}}>
               <span style={{fontSize:11,fontWeight:800,textTransform:'uppercase',padding:'4px 8px',borderRadius:20,background:'#eaf1ff',color:'#24539a'}}>{status}</span>
@@ -534,7 +570,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           </div>
           <button type="button" onClick={()=>setCustomerPopupOpen(true)} style={{...btn,background:'#102d61',color:'#fff'}}>View Customer 360°</button>
         </div>}
-        {customerPopupOpen && leadMobileChecked && <div role="dialog" aria-modal="true" aria-label="Customer 360 profile" onClick={()=>setCustomerPopupOpen(false)} style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(5,16,39,.76)',backdropFilter:'blur(7px)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+        {customerPopupOpen && <div role="dialog" aria-modal="true" aria-label="Customer 360 profile" onClick={()=>setCustomerPopupOpen(false)} style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(5,16,39,.76)',backdropFilter:'blur(7px)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
           <section className="dk-c360-modal" onClick={e=>e.stopPropagation()} style={{width:'min(980px, calc(100vw - 24px))',maxWidth:'calc(100vw - 24px)',maxHeight:'calc(100dvh - 24px)',overflowY:'auto',overflowX:'hidden',borderRadius:22,background:'linear-gradient(145deg,#fff 0%,#f4f7ff 60%,#fffaf0 100%)',boxShadow:'0 24px 80px #0008',border:'1px solid #d7b66d',boxSizing:'border-box'}}>
             <style>{`
               .dk-c360-modal, .dk-c360-modal * { box-sizing: border-box; }
