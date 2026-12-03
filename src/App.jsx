@@ -109,7 +109,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     if (!employeeId) return;
     setBusy(true); setNotice('');
     const [l, f, contactResult, i, exchangeResult, reopenResult] = await Promise.all([
-      (canLeads || canSales) ? supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source,customer:customers(id,full_name,mobile_number,address)').order('created_at',{ascending:false}).limit(150) : Promise.resolve({data:[],error:null}),
+      (canLeads || canSales) ? supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source,customer:customers(id,full_name,mobile_number,address,photo_path)').order('created_at',{ascending:false}).limit(150) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,item:sale_items(product_name,brand,model,detail:sale_installation_details(installation_address,customer_contact_number))').order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
@@ -122,13 +122,23 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       .map(x => [x.customer_id, Array.isArray(x.customer) ? (x.customer[0] || {}) : x.customer]));
     const customerIds = [...new Set((l.data || []).map(x => x.customer_id).filter(Boolean))];
     if (customerIds.length) {
-      const c = await supabase.from('customers').select('id,full_name,mobile_number,address').in('id', customerIds);
+      const c = await supabase.from('customers').select('id,full_name,mobile_number,address,photo_path').in('id', customerIds);
       if (c.error) {
         setNotice('Customer వివరాలు చదవడంలో సమస్య: ' + c.error.message);
       } else {
         customerMap = { ...customerMap, ...Object.fromEntries((c.data || []).map(x => [x.id, x])) };
       }
     }
+    // Resolve private customer-photo paths into short-lived signed URLs for Lead cards.
+    const photoPaths = [...new Set(Object.values(customerMap).map(x => x?.photo_path).filter(Boolean))];
+    const signedPhotoByPath = {};
+    await Promise.all(photoPaths.map(async path => {
+      const { data, error } = await supabase.storage.from('customer-photos').createSignedUrl(path, 3600);
+      if (!error && data?.signedUrl) signedPhotoByPath[path] = data.signedUrl;
+    }));
+    customerMap = Object.fromEntries(Object.entries(customerMap).map(([id, customer]) => [
+      id, { ...customer, photo_signed_url: customer?.photo_path ? (signedPhotoByPath[customer.photo_path] || '') : '' }
+    ]));
     const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error].filter(Boolean);
     if (errors.length) setNotice('డేటాబేస్ చదవడంలో సమస్య: '+errors.map(x=>x.message).join(' | '));
     if (canLeads && contactResult.error) setNotice('Contact Attempts పట్టిక చదవలేకపోయాం. Demoలో V4 SQL అమలైందో చూడాలి: ' + contactResult.error.message);
@@ -178,7 +188,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       ? [['connected','Connected'],['not_answered','Not Answered'],['busy','Busy'],['switched_off','Switched Off'],['call_later','Customer Asked to Call Later'],['not_interested','Not Interested']]
       : [['whatsapp_replied','WhatsApp Replied'],['no_reply','No Reply']];
     return <article key={lead.id} style={{border:'1px solid #e5eaf2',borderRadius:12,padding:14,marginTop:10,background:'#fff'}}>
-      <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{customer.full_name || 'Customer పేరు లేదు'} · {lead.lead_code}</b><span style={{fontSize:12,fontWeight:700,color:lead.priority==='high'?'#b42318':'#475467'}}>{String(lead.priority || 'medium').toUpperCase()} · {lead.status || 'new'}</span></div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><div style={{display:'flex',alignItems:'center',gap:10,minWidth:0}}>{customer.photo_signed_url ? <img src={customer.photo_signed_url} alt="Customer" loading="lazy" style={{width:42,height:42,flex:'0 0 42px',borderRadius:'50%',objectFit:'cover',border:'2px solid #d7b66d'}}/> : <div aria-label="No customer photo" style={{width:42,height:42,flex:'0 0 42px',borderRadius:'50%',display:'grid',placeItems:'center',background:'#102d61',color:'#f4d58a',fontSize:19}}>👤</div>}<div style={{minWidth:0}}><b>{customer.full_name || 'Customer పేరు లేదు'} · {lead.lead_code}</b></div></div><span style={{fontSize:12,fontWeight:700,color:lead.priority==='high'?'#b42318':'#475467'}}>{String(lead.priority || 'medium').toUpperCase()} · {lead.status || 'new'}</span></div>
       <div style={{marginTop:7,fontSize:14,lineHeight:1.7}}><div>📞 {phone || 'Mobile number లేదు'}</div><div>📍 {customer.address || 'Address ఇవ్వలేదు'}</div><div>Product: {lead.product_category || '—'} {lead.product_brand_model ? `· ${lead.product_brand_model}` : ''}</div><div>Created: {lead.created_at ? new Date(lead.created_at).toLocaleString('en-IN') : '—'} · Actual contact attempts: {attempts}</div><div>Protected period: {ageHours < 168 ? `${Math.ceil(168-ageHours)} గంటలు మిగిలి ఉన్నాయి` : '168 గంటలు పూర్తయ్యాయి'} </div>{lead.requirement_details && <div>Requirement: {lead.requirement_details}</div>}{lead.employee_remarks && <div>Remarks: {lead.employee_remarks}</div>}</div>
       <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}>{phone && <><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}{['converted','closed','sold'].includes(String(lead.status||'').toLowerCase()) && (leadReopenRequest(lead.id) ? <span style={{...btn,background:'#fff4d6',color:'#8a5a00'}}>Reopen Approval Pending</span> : <button type="button" disabled={busy} onClick={()=>requestLeadReopen(lead)} style={{...btn,background:'#6b46c1'}}>Request Reopen</button>)}</div>
       <div style={{marginTop:12,padding:12,background:'#f7f9fc',borderRadius:9}}><b>నిజమైన Call / WhatsApp Attempt నమోదు</b><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:9,marginTop:9}}><div>{label('Contact Type')}<select value={draft.method} onChange={e=>updateAttemptDraft(lead.id,{method:e.target.value,result:''})} style={field}><option value='call'>Phone Call</option><option value='whatsapp'>WhatsApp</option></select></div><div>{label('Customer Result')}<select required value={draft.result} onChange={e=>updateAttemptDraft(lead.id,{result:e.target.value})} style={field}><option value=''>Result ఎంచుకోండి</option>{resultOptions.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div><div>{label('Notes')}<input value={draft.notes} onChange={e=>updateAttemptDraft(lead.id,{notes:e.target.value})} style={field} placeholder='మాట్లాడిన వివరాలు'/></div></div><button type='button' disabled={busy || !draft.result} onClick={()=>createContactAttempt(lead.id)} style={{...btn,marginTop:10}}>Save Contact Attempt</button></div>
