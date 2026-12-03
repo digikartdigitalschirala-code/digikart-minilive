@@ -8,16 +8,6 @@ const ADMIN_EMAIL = "dkadmin1@digikart.local";
 const font_tags = (
   <>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnectimport { useEffect, useState, useRef } from "react";
-import { supabase } from "./supabase";
-import "./App.css";
-
-const ADMIN_AUTH_ID = "bcc12aef-2827-471c-a0fe-4bab52377ec1";
-const ADMIN_EMAIL = "dkadmin1@digikart.local";
-
-const font_tags = (
-  <>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <style>{`html, body, button, input, select, textarea { font-family: 'Noto Sans Telugu', 'Nirmala UI', 'Gautami', sans-serif !important; }`}</style>
@@ -95,7 +85,6 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [leadCustomerMatch, setLeadCustomerMatch] = useState(null);
   const [leadCustomerHistory, setLeadCustomerHistory] = useState(null);
   const [customerPopupOpen, setCustomerPopupOpen] = useState(false);
-  const [customerPopupReturnTab, setCustomerPopupReturnTab] = useState('myleads');
   const [customerPhotoFile, setCustomerPhotoFile] = useState(null);
   const [customerPhotoPreview, setCustomerPhotoPreview] = useState('');
   const [customerPhotoUploading, setCustomerPhotoUploading] = useState(false);
@@ -193,14 +182,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
   function closeCustomer360() {
     setCustomerPopupOpen(false);
-    if (customerPopupReturnTab && customerPopupReturnTab !== 'leads') {
-      setActive(customerPopupReturnTab);
-    }
   }
 
   async function openCustomer360FromLead(lead) {
-    setCustomerPopupReturnTab(active === 'myleads' ? 'myleads' : active);
-    if (active !== 'leads') setActive('leads');
     let customer = customerFor(lead) || {};
     const customerId = customer.id || lead?.customer_id || null;
     let mobile = customer.mobile_number || '';
@@ -662,71 +646,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           </div>
           <button type="button" onClick={()=>setCustomerPopupOpen(true)} style={{...btn,background:'#102d61',color:'#fff'}}>View Customer 360°</button>
         </div>}
-        {customerPopupOpen && <div role="dialog" aria-modal="true" aria-label="Customer 360 profile" onClick={()=>closeCustomer360()} style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(5,16,39,.76)',backdropFilter:'blur(7px)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
-          <section className="dk-c360-modal" onClick={e=>e.stopPropagation()} style={{width:'min(980px, calc(100vw - 24px))',maxWidth:'calc(100vw - 24px)',maxHeight:'calc(100dvh - 24px)',overflowY:'auto',overflowX:'hidden',borderRadius:22,background:'linear-gradient(145deg,#fff 0%,#f4f7ff 60%,#fffaf0 100%)',boxShadow:'0 24px 80px #0008',border:'1px solid #d7b66d',boxSizing:'border-box'}}>
-            <style>{`
-              .dk-c360-modal, .dk-c360-modal * { box-sizing: border-box; }
-              .dk-c360-grid { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,2fr); gap:18px; }
-              .dk-c360-grid > * { min-width:0; }
-              .dk-c360-info-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; }
-              .dk-c360-history-card { overflow-wrap:anywhere; word-break:break-word; }
-              @media (max-width:700px) {
-                .dk-c360-modal { width:calc(100vw - 16px)!important; max-width:calc(100vw - 16px)!important; max-height:calc(100dvh - 16px)!important; border-radius:16px!important; }
-                .dk-c360-modal header { padding:14px 15px!important; }
-                .dk-c360-modal header div[style*="font-size: 22px"] { font-size:19px!important; }
-                .dk-c360-modal > div { padding:12px!important; }
-                .dk-c360-grid { grid-template-columns:minmax(0,1fr)!important; gap:12px!important; }
-                .dk-c360-grid > div { width:100%; }
-                .dk-c360-info-grid { grid-template-columns:minmax(0,1fr)!important; }
-                .dk-c360-modal article { padding:10px!important; }
-                .dk-c360-modal button { max-width:100%; }
-              }
-            `}</style>
-            <header style={{padding:'18px 22px',background:'linear-gradient(110deg,#071d49,#123d83 68%,#1b5598)',color:'#fff',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}>
-              <div><div style={{fontSize:11,letterSpacing:2,color:'#f2d48c',fontWeight:800}}>DIGI KART DIGITALS · CUSTOMER 360°</div><div style={{fontSize:22,fontWeight:800,marginTop:4}}>Customer Profile</div><div style={{fontSize:12,opacity:.8}}>Customer History · Leads · Follow-ups</div></div>
-              <button type="button" onClick={()=>closeCustomer360()} aria-label="Close" style={{border:'1px solid #ffffff55',background:'#ffffff18',color:'#fff',borderRadius:10,width:40,height:40,fontSize:22,cursor:'pointer'}}>×</button>
-            </header>
-            <div style={{padding:20}}>
-              <div className="dk-c360-grid">
-                <div style={{background:'#fff',border:'1px solid #e4e8f0',borderRadius:16,padding:16,textAlign:'center'}}>
-                  {customerPhotoPreview ? <img src={customerPhotoPreview} alt="Customer profile" style={{width:124,height:124,borderRadius:'50%',objectFit:'cover',border:'4px solid #f0d58e',boxShadow:'0 5px 20px #102d6120'}}/> : <div style={{width:124,height:124,borderRadius:'50%',margin:'0 auto',display:'grid',placeItems:'center',fontSize:48,background:'linear-gradient(135deg,#102d61,#2670c9)',color:'#f5d991'}}>👤</div>}
-                  <div style={{fontWeight:800,fontSize:18,color:'#102d61',marginTop:12}}>{leadCustomerMatch?.full_name || leadForm.name || 'New Customer'}</div>
-                  <div style={{fontSize:13,color:'#64748b',marginTop:4}}>{leadForm.mobile}</div>
-                  <div style={{fontSize:12,color:'#64748b',marginTop:5}}>{leadCustomerMatch?.address || leadForm.address || 'Address not added'}</div>
-                  <div style={{marginTop:16,textAlign:'left',paddingTop:14,borderTop:'1px solid #edf0f5'}}>
-                    <label style={{fontSize:12,fontWeight:800,color:'#344767'}}>Customer Photo Upload</label>
-                    <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{const f=e.target.files?.[0];setCustomerPhotoFile(f||null);setCustomerPhotoStatus(f ? `ఎంచుకున్న Photo: ${f.name} · Save చేయడానికి Upload Photo నొక్కండి.` : '');if(f)setCustomerPhotoPreview(URL.createObjectURL(f));}} style={{display:'block',width:'100%',fontSize:12,marginTop:8}}/>
-                    {customerPhotoStatus && <div role="status" aria-live="polite" style={{marginTop:9,padding:10,borderRadius:9,background:customerPhotoStatus.startsWith('✓')?'#e9f8ee':customerPhotoStatus.startsWith('✕')?'#fff0f0':'#eef5ff',color:customerPhotoStatus.startsWith('✓')?'#176b36':customerPhotoStatus.startsWith('✕')?'#a12626':'#174a83',fontSize:12,fontWeight:700,lineHeight:1.5,overflowWrap:'anywhere'}}>{customerPhotoStatus}</div>}
-                    <button type="button" disabled={customerPhotoUploading || !customerPhotoFile || !leadCustomerMatch?.id} onClick={uploadCustomerPhoto} style={{...btn,width:'100%',marginTop:9,background:'#c59a42',color:'#14213d'}}>{customerPhotoUploading?'Uploading...':'Upload Photo'}</button>
-                    {!leadCustomerMatch?.id && <div style={{fontSize:11,color:'#8a5a12',marginTop:7}}>కొత్త Customer Photoను Lead Save చేసిన తర్వాత మళ్లీ Search చేసి Upload చేయండి.</div>}
-                  </div>
-                </div>
-                <div style={{display:'flex',flexDirection:'column',gap:12}}>
-                  <div style={{background:'#fff',border:'1px solid #e4e8f0',borderRadius:16,padding:16}}>
-                    <div style={{fontWeight:800,color:'#102d61',marginBottom:10}}>Customer Information</div>
-                    <div className="dk-c360-info-grid" style={{fontSize:13}}>
-                      <div><div style={{color:'#7a8495'}}>Customer Name</div><b>{leadCustomerMatch?.full_name || leadForm.name || '—'}</b></div>
-                      <div><div style={{color:'#7a8495'}}>Mobile Number</div><b>{leadForm.mobile}</b></div>
-                      <div style={{gridColumn:'1/-1'}}><div style={{color:'#7a8495'}}>Address / Area</div><b>{leadCustomerMatch?.address || leadForm.address || '—'}</b></div>
-                    </div>
-                  </div>
-                  <div style={{background:'#fff',border:'1px solid #e4e8f0',borderRadius:16,padding:16}}>
-                    <div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center',flexWrap:'wrap'}}><b style={{color:'#102d61'}}>Lead & Follow-up Timeline</b><span style={{fontSize:11,color:'#8a6a2a'}}>READ ONLY HISTORY</span></div>
-                    {(leadCustomerHistory?.leads || []).length ? leadCustomerHistory.leads.map((item,index)=><article className="dk-c360-history-card" key={item.lead_id||index} style={{marginTop:10,padding:12,borderRadius:12,border:'1px solid #e6eaf1',background:'#f9fbff'}}>
-                      <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><b>{item.lead_code || 'Lead'} · {item.product_category || '—'}</b><span style={{fontSize:11,fontWeight:800,color:['converted','closed','sold'].includes(String(item.status||'').toLowerCase())?'#16803c':'#1756a9'}}>{String(item.status||'—').replaceAll('_',' ').toUpperCase()}</span></div>
-                      <div style={{fontSize:12,lineHeight:1.7,color:'#526078',marginTop:5}}>Lead Owner: {item.lead_owner_name||'—'}<br/>Created: {item.created_at?new Date(item.created_at).toLocaleString('en-IN'):'—'}{item.closed_at?` · Closed: ${new Date(item.closed_at).toLocaleString('en-IN')}`:''}<br/>Sale Completed: {item.has_completed_sale?'Yes':'No'}{item.reopen_cycle_type?` · Reopen Cycle: ${item.reopen_cycle_type}`:''}{item.brand_model?` · ${item.brand_model}`:''}</div>
-                      {(item.followups||[]).length>0 && <details style={{marginTop:7}}><summary style={{cursor:'pointer',fontSize:12,fontWeight:700}}>Follow-ups ({item.followups.length})</summary>{item.followups.map((f,fi)=><div key={fi} style={{fontSize:12,padding:'6px 0',borderTop:'1px solid #edf0f4'}}>{f.scheduled_at?new Date(f.scheduled_at).toLocaleString('en-IN'):'—'} · {f.status||'—'} · {f.customer_response||f.notes||'—'}</div>)}</details>}
-                    </article>) : <div style={{padding:14,marginTop:10,borderRadius:10,background:'#f6f8fc',fontSize:13,color:'#667085'}}>ఈ Customer‌కు పాత Lead History లేదు.</div>}
-                  </div>
-                  <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:8}}>
-                    {['Purchases','Finance','Service & Installations'].map(t=><div key={t} style={{borderRadius:11,padding:12,background:'#eef3fb',textAlign:'center',fontSize:12,fontWeight:800,color:'#526078'}}>{t}<div style={{fontSize:10,fontWeight:500,marginTop:4}}>ఈ డేటా ఈ స్క్రీన్‌కు ఇంకా అనుసంధానం కాలేదు</div></div>)}
-                  </div>
-                </div>
-              </div>
-            </div>
-            <footer style={{padding:'12px 20px',borderTop:'1px solid #e8ebf2',display:'flex',justifyContent:'flex-end'}}><button type="button" onClick={()=>closeCustomer360()} style={{...btn,background:'#102d61'}}>Close Profile</button></footer>
-          </section>
-        </div>}
+        
         <fieldset disabled={!leadMobileChecked || busy} style={{border:0,padding:0,margin:0,minWidth:0,opacity:leadMobileChecked?1:.55}}><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>
           <div>{label('Customer Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm({...leadForm,name:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
           <div>{label('Mobile Number')}<input value={leadForm.mobile} readOnly style={field}/></div>
@@ -802,6 +722,71 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       </section>}
       {busy && <p style={{color:'#667085'}}>దయచేసి వేచి ఉండండి…</p>}
           </main>
+      {customerPopupOpen && <div role="dialog" aria-modal="true" aria-label="Customer 360 profile" onClick={()=>closeCustomer360()} style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(5,16,39,.76)',backdropFilter:'blur(7px)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+          <section className="dk-c360-modal" onClick={e=>e.stopPropagation()} style={{width:'min(980px, calc(100vw - 24px))',maxWidth:'calc(100vw - 24px)',maxHeight:'calc(100dvh - 24px)',overflowY:'auto',overflowX:'hidden',borderRadius:22,background:'linear-gradient(145deg,#fff 0%,#f4f7ff 60%,#fffaf0 100%)',boxShadow:'0 24px 80px #0008',border:'1px solid #d7b66d',boxSizing:'border-box'}}>
+            <style>{`
+              .dk-c360-modal, .dk-c360-modal * { box-sizing: border-box; }
+              .dk-c360-grid { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,2fr); gap:18px; }
+              .dk-c360-grid > * { min-width:0; }
+              .dk-c360-info-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; }
+              .dk-c360-history-card { overflow-wrap:anywhere; word-break:break-word; }
+              @media (max-width:700px) {
+                .dk-c360-modal { width:calc(100vw - 16px)!important; max-width:calc(100vw - 16px)!important; max-height:calc(100dvh - 16px)!important; border-radius:16px!important; }
+                .dk-c360-modal header { padding:14px 15px!important; }
+                .dk-c360-modal header div[style*="font-size: 22px"] { font-size:19px!important; }
+                .dk-c360-modal > div { padding:12px!important; }
+                .dk-c360-grid { grid-template-columns:minmax(0,1fr)!important; gap:12px!important; }
+                .dk-c360-grid > div { width:100%; }
+                .dk-c360-info-grid { grid-template-columns:minmax(0,1fr)!important; }
+                .dk-c360-modal article { padding:10px!important; }
+                .dk-c360-modal button { max-width:100%; }
+              }
+            `}</style>
+            <header style={{padding:'18px 22px',background:'linear-gradient(110deg,#071d49,#123d83 68%,#1b5598)',color:'#fff',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}>
+              <div><div style={{fontSize:11,letterSpacing:2,color:'#f2d48c',fontWeight:800}}>DIGI KART DIGITALS · CUSTOMER 360°</div><div style={{fontSize:22,fontWeight:800,marginTop:4}}>Customer Profile</div><div style={{fontSize:12,opacity:.8}}>Customer History · Leads · Follow-ups</div></div>
+              <button type="button" onClick={()=>closeCustomer360()} aria-label="Close" style={{border:'1px solid #ffffff55',background:'#ffffff18',color:'#fff',borderRadius:10,width:40,height:40,fontSize:22,cursor:'pointer'}}>×</button>
+            </header>
+            <div style={{padding:20}}>
+              <div className="dk-c360-grid">
+                <div style={{background:'#fff',border:'1px solid #e4e8f0',borderRadius:16,padding:16,textAlign:'center'}}>
+                  {customerPhotoPreview ? <img src={customerPhotoPreview} alt="Customer profile" style={{width:124,height:124,borderRadius:'50%',objectFit:'cover',border:'4px solid #f0d58e',boxShadow:'0 5px 20px #102d6120'}}/> : <div style={{width:124,height:124,borderRadius:'50%',margin:'0 auto',display:'grid',placeItems:'center',fontSize:48,background:'linear-gradient(135deg,#102d61,#2670c9)',color:'#f5d991'}}>👤</div>}
+                  <div style={{fontWeight:800,fontSize:18,color:'#102d61',marginTop:12}}>{leadCustomerMatch?.full_name || leadForm.name || 'New Customer'}</div>
+                  <div style={{fontSize:13,color:'#64748b',marginTop:4}}>{leadForm.mobile}</div>
+                  <div style={{fontSize:12,color:'#64748b',marginTop:5}}>{leadCustomerMatch?.address || leadForm.address || 'Address not added'}</div>
+                  <div style={{marginTop:16,textAlign:'left',paddingTop:14,borderTop:'1px solid #edf0f5'}}>
+                    <label style={{fontSize:12,fontWeight:800,color:'#344767'}}>Customer Photo Upload</label>
+                    <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{const f=e.target.files?.[0];setCustomerPhotoFile(f||null);setCustomerPhotoStatus(f ? `ఎంచుకున్న Photo: ${f.name} · Save చేయడానికి Upload Photo నొక్కండి.` : '');if(f)setCustomerPhotoPreview(URL.createObjectURL(f));}} style={{display:'block',width:'100%',fontSize:12,marginTop:8}}/>
+                    {customerPhotoStatus && <div role="status" aria-live="polite" style={{marginTop:9,padding:10,borderRadius:9,background:customerPhotoStatus.startsWith('✓')?'#e9f8ee':customerPhotoStatus.startsWith('✕')?'#fff0f0':'#eef5ff',color:customerPhotoStatus.startsWith('✓')?'#176b36':customerPhotoStatus.startsWith('✕')?'#a12626':'#174a83',fontSize:12,fontWeight:700,lineHeight:1.5,overflowWrap:'anywhere'}}>{customerPhotoStatus}</div>}
+                    <button type="button" disabled={customerPhotoUploading || !customerPhotoFile || !leadCustomerMatch?.id} onClick={uploadCustomerPhoto} style={{...btn,width:'100%',marginTop:9,background:'#c59a42',color:'#14213d'}}>{customerPhotoUploading?'Uploading...':'Upload Photo'}</button>
+                    {!leadCustomerMatch?.id && <div style={{fontSize:11,color:'#8a5a12',marginTop:7}}>కొత్త Customer Photoను Lead Save చేసిన తర్వాత మళ్లీ Search చేసి Upload చేయండి.</div>}
+                  </div>
+                </div>
+                <div style={{display:'flex',flexDirection:'column',gap:12}}>
+                  <div style={{background:'#fff',border:'1px solid #e4e8f0',borderRadius:16,padding:16}}>
+                    <div style={{fontWeight:800,color:'#102d61',marginBottom:10}}>Customer Information</div>
+                    <div className="dk-c360-info-grid" style={{fontSize:13}}>
+                      <div><div style={{color:'#7a8495'}}>Customer Name</div><b>{leadCustomerMatch?.full_name || leadForm.name || '—'}</b></div>
+                      <div><div style={{color:'#7a8495'}}>Mobile Number</div><b>{leadForm.mobile}</b></div>
+                      <div style={{gridColumn:'1/-1'}}><div style={{color:'#7a8495'}}>Address / Area</div><b>{leadCustomerMatch?.address || leadForm.address || '—'}</b></div>
+                    </div>
+                  </div>
+                  <div style={{background:'#fff',border:'1px solid #e4e8f0',borderRadius:16,padding:16}}>
+                    <div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center',flexWrap:'wrap'}}><b style={{color:'#102d61'}}>Lead & Follow-up Timeline</b><span style={{fontSize:11,color:'#8a6a2a'}}>READ ONLY HISTORY</span></div>
+                    {(leadCustomerHistory?.leads || []).length ? leadCustomerHistory.leads.map((item,index)=><article className="dk-c360-history-card" key={item.lead_id||index} style={{marginTop:10,padding:12,borderRadius:12,border:'1px solid #e6eaf1',background:'#f9fbff'}}>
+                      <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><b>{item.lead_code || 'Lead'} · {item.product_category || '—'}</b><span style={{fontSize:11,fontWeight:800,color:['converted','closed','sold'].includes(String(item.status||'').toLowerCase())?'#16803c':'#1756a9'}}>{String(item.status||'—').replaceAll('_',' ').toUpperCase()}</span></div>
+                      <div style={{fontSize:12,lineHeight:1.7,color:'#526078',marginTop:5}}>Lead Owner: {item.lead_owner_name||'—'}<br/>Created: {item.created_at?new Date(item.created_at).toLocaleString('en-IN'):'—'}{item.closed_at?` · Closed: ${new Date(item.closed_at).toLocaleString('en-IN')}`:''}<br/>Sale Completed: {item.has_completed_sale?'Yes':'No'}{item.reopen_cycle_type?` · Reopen Cycle: ${item.reopen_cycle_type}`:''}{item.brand_model?` · ${item.brand_model}`:''}</div>
+                      {(item.followups||[]).length>0 && <details style={{marginTop:7}}><summary style={{cursor:'pointer',fontSize:12,fontWeight:700}}>Follow-ups ({item.followups.length})</summary>{item.followups.map((f,fi)=><div key={fi} style={{fontSize:12,padding:'6px 0',borderTop:'1px solid #edf0f4'}}>{f.scheduled_at?new Date(f.scheduled_at).toLocaleString('en-IN'):'—'} · {f.status||'—'} · {f.customer_response||f.notes||'—'}</div>)}</details>}
+                    </article>) : <div style={{padding:14,marginTop:10,borderRadius:10,background:'#f6f8fc',fontSize:13,color:'#667085'}}>ఈ Customer‌కు పాత Lead History లేదు.</div>}
+                  </div>
+                  <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:8}}>
+                    {['Purchases','Finance','Service & Installations'].map(t=><div key={t} style={{borderRadius:11,padding:12,background:'#eef3fb',textAlign:'center',fontSize:12,fontWeight:800,color:'#526078'}}>{t}<div style={{fontSize:10,fontWeight:500,marginTop:4}}>ఈ డేటా ఈ స్క్రీన్‌కు ఇంకా అనుసంధానం కాలేదు</div></div>)}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <footer style={{padding:'12px 20px',borderTop:'1px solid #e8ebf2',display:'flex',justifyContent:'flex-end'}}><button type="button" onClick={()=>closeCustomer360()} style={{...btn,background:'#102d61'}}>Close Profile</button></footer>
+          </section>
+        </div>}
       </div>
     </div>
   </>;
