@@ -5,6 +5,14 @@ import "./App.css";
 const ADMIN_AUTH_ID = "bcc12aef-2827-471c-a0fe-4bab52377ec1";
 const ADMIN_EMAIL = "dkadmin1@digikart.local";
 
+function getTimeBasedGreeting() {
+  const hour = new Date().getHours();
+  if (hour >= 4 && hour < 12) return "శుభోదయం";
+  if (hour >= 12 && hour < 17) return "శుభ మధ్యాహ్నం";
+  if (hour >= 17 && hour < 21) return "శుభ సాయంత్రం";
+  return "శుభరాత్రి";
+}
+
 const font_tags = (
   <>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -44,7 +52,7 @@ function EmployeeHome({ profile, permissions, rolePending, permissionWarning, on
       <main style={{ maxWidth: 1050, margin: "0 auto", padding: "28px 18px" }}>
         <section style={{ background: "white", borderRadius: 16, padding: 22, boxShadow: "0 4px 18px #10265312", marginBottom: 20 }}>
           <div style={{ color: "#e87518", fontWeight: 700, fontSize: 12, letterSpacing: 1 }}>EMPLOYEE DASHBOARD</div>
-          <h1 style={{ margin: "8px 0", fontSize: 25 }}>శుభోదయం, {name} 👋</h1>
+          <h1 style={{ margin: "8px 0", fontSize: 25 }}>{getTimeBasedGreeting()}, {name} 👋</h1>
           <p style={{ margin: 0, color: "#667085" }}>Employee ID: {profile?.employee_code || "—"} &nbsp; | &nbsp; Role: {role}</p>
         </section>
         {rolePending && <div style={{ background: "#fff7e6", border: "1px solid #f3d49b", color: "#80520a", borderRadius: 12, padding: 14, marginBottom: 18, lineHeight: 1.6 }}><b>గమనిక:</b> మీ Employee Account గుర్తించబడింది. కానీ మీకు ఇంకా Role Permissions కేటాయించలేదు. Admin‌ను సంప్రదించండి. భద్రత కోసం అనుమతి లేని Modules చూపించబడవు.</div>}
@@ -92,6 +100,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [leadMobileSearching, setLeadMobileSearching] = useState(false);
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
   const [rescheduleDrafts, setRescheduleDrafts] = useState({});
+  const [selectedFollowupReport, setSelectedFollowupReport] = useState('all');
   const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:''});
   const [saleLeadId, setSaleLeadId] = useState('');
   const [saleItems, setSaleItems] = useState([emptySaleItem()]);
@@ -700,7 +709,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
         <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['leads','⌂','Home',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['myleads','▤','My Leads',canLeads],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={()=>setActive(key)}><span>{ic}</span><span>{title}</span></button>)}</nav>
         <main className="dk-content">
-          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>శుభోదయం, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{new Date().toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>{getTimeBasedGreeting()}, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{new Date().toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
           <section className="dk-welcome"><div style={{fontSize:25,fontWeight:800}}>ఈరోజు మీ లక్ష్యాలను సాధిద్దాం!</div><div style={{marginTop:8,opacity:.9}}>Generate Leads · Follow-up · Close Sales · Serve Customers</div></section>
           <div className="dk-kpis">
             <button type="button" className="dk-kpi" onClick={()=>setActive('myleads')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open My Leads"><div style={{color:'#71809b',fontSize:13}}>My Leads</div><b style={{fontSize:27}}>{myOwnLeads.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW RECORDS ↗</div></button>
@@ -782,7 +791,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <button type="button" onClick={loadData} disabled={busy} style={{...btn,background:'#102d61'}}>↻ Refresh</button>
           </div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10}}>
-            {[['TODAY',totals.today,'ఈరోజు చేయాల్సినవి','#173d75','#eef4ff'],['OVERDUE',totals.overdue,'సమయం దాటినవి','#8f2630','#fff0f0'],['UPCOMING',totals.upcoming,'రాబోయే Follow-ups','#24539a','#edf4ff'],['COMPLETED',totals.completed,'పూర్తి చేసినవి','#176b43','#eaf8f0']].map(([title,count,sub,bg,light])=><div key={title} style={{background:bg,color:'#fff',padding:15,borderRadius:15,boxShadow:'0 5px 16px #102d6115'}}><div style={{fontSize:11,fontWeight:900,letterSpacing:1}}>{title}</div><div style={{fontSize:30,fontWeight:900,lineHeight:1.25,marginTop:5}}>{count}</div><div style={{fontSize:11,opacity:.88}}>{sub}</div></div>)}
+            {[['today','TODAY',totals.today,'ఈరోజు చేయాల్సినవి','#173d75'],['overdue','OVERDUE',totals.overdue,'సమయం దాటినవి','#8f2630'],['upcoming','UPCOMING',totals.upcoming,'రాబోయే Follow-ups','#24539a'],['completed','COMPLETED',totals.completed,'పూర్తి చేసినవి','#176b43']].map(([key,title,count,sub,bg])=><button type="button" key={title} onClick={()=>setSelectedFollowupReport(key)} aria-pressed={selectedFollowupReport===key} style={{background:bg,color:'#fff',padding:15,borderRadius:15,border:selectedFollowupReport===key?'3px solid #f5c542':'2px solid transparent',boxShadow:'0 5px 16px #102d6115',cursor:'pointer',textAlign:'center'}}><div style={{fontSize:11,fontWeight:900,letterSpacing:1}}>{title}</div><div style={{fontSize:30,fontWeight:900,lineHeight:1.25,marginTop:5}}>{count}</div><div style={{fontSize:11,opacity:.88}}>{sub}</div></button>)}
+          </div>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',marginTop:10}}>
+            <b style={{fontSize:13,color:'#17366f'}}>{selectedFollowupReport==='all'?'అన్ని Follow-ups':selectedFollowupReport==='today'?'Today Follow-ups':selectedFollowupReport==='overdue'?'Overdue Follow-ups':selectedFollowupReport==='upcoming'?'Upcoming Follow-ups':'Completed Follow-ups'}</b>
+            {selectedFollowupReport!=='all'&&<button type="button" onClick={()=>setSelectedFollowupReport('all')} style={{...btn,background:'#e8eef8',color:'#17366f'}}>Show All Follow-ups</button>}
           </div>
           {[
             ['own','MY OWN LEAD FOLLOW-UPS',buckets.own],
@@ -794,7 +807,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               ['today','🟠 TODAY’S FOLLOW-UPS',groupBuckets.today],
               ['upcoming','🔵 UPCOMING FOLLOW-UPS',groupBuckets.upcoming],
               ['completed','🟢 COMPLETED HISTORY',groupBuckets.completed]
-            ].map(([key,title,items])=><section id={`dk-followup-${group}-${key}`} key={key} style={{marginTop:18,scrollMarginTop:18}}>
+            ].filter(([key])=>selectedFollowupReport==='all'||key===selectedFollowupReport).map(([key,title,items])=><section id={`dk-followup-${group}-${key}`} key={key} style={{marginTop:18,scrollMarginTop:18}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><h3 style={{margin:0,color:key==='overdue'?'#a12626':'#17366f',fontSize:15}}>{title}</h3><b style={{fontSize:13,color:'#667085'}}>{items.length}</b></div>
             {items.map(renderFollowup)}
             {!items.length&&<div style={{marginTop:9,padding:16,borderRadius:12,background:'#fff',border:'1px dashed #d5deeb',color:'#7b8799',fontSize:13}}>ఈ విభాగంలో Follow-ups లేవు.</div>}
