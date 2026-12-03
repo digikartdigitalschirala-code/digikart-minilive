@@ -77,6 +77,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [exchangeFollowupDrafts, setExchangeFollowupDrafts] = useState({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [adminQueries, setAdminQueries] = useState([]);
+  const [querySubject, setQuerySubject] = useState('');
+  const [queryMessage, setQueryMessage] = useState('');
   const [leadForm, setLeadForm] = useState({name:'', mobile:'', address:'', category:'TV', brand:'', details:'', source:'field_visit', expected:'', budget:'', priority:'medium', remarks:''});
   const [leadMobileChecked, setLeadMobileChecked] = useState(false);
   const [leadCustomerMatch, setLeadCustomerMatch] = useState(null);
@@ -108,13 +111,14 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   async function loadData() {
     if (!employeeId) return;
     setBusy(true); setNotice('');
-    const [l, f, contactResult, i, exchangeResult, reopenResult] = await Promise.all([
+    const [l, f, contactResult, i, exchangeResult, reopenResult, queryResult] = await Promise.all([
       (canLeads || canSales) ? supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source,customer:customers(id,full_name,mobile_number,address,photo_path)').order('created_at',{ascending:false}).limit(150) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,item:sale_items(product_name,brand,model,detail:sale_installation_details(installation_address,customer_contact_number))').order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
       canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(full_name,mobile_number),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
-      supabase.from('lead_reopen_requests').select('id,lead_id,status,requester_relation,new_cycle_lead_id,created_at').eq('requester_employee_id', employeeId).order('created_at',{ascending:false}).limit(100)
+      supabase.from('lead_reopen_requests').select('id,lead_id,status,requester_relation,new_cycle_lead_id,created_at').eq('requester_employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
+      supabase.from('employee_admin_queries').select('id,subject,message,status,admin_reply,created_at,replied_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(100)
     ]);
     // Use the customer row joined through the lead foreign key as a fallback.
     let customerMap = Object.fromEntries((l.data || [])
@@ -139,10 +143,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     customerMap = Object.fromEntries(Object.entries(customerMap).map(([id, customer]) => [
       id, { ...customer, photo_signed_url: customer?.photo_path ? (signedPhotoByPath[customer.photo_path] || '') : '' }
     ]));
-    const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error].filter(Boolean);
+    const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error,queryResult.error].filter(Boolean);
     if (errors.length) setNotice('డేటాబేస్ చదవడంలో సమస్య: '+errors.map(x=>x.message).join(' | '));
     if (canLeads && contactResult.error) setNotice('Contact Attempts పట్టిక చదవలేకపోయాం. Demoలో V4 SQL అమలైందో చూడాలి: ' + contactResult.error.message);
-    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setBusy(false);
+    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setBusy(false);
   }
   useEffect(() => { loadData(); }, [employeeId]);
 
@@ -393,6 +397,29 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     finally { setBusy(false); }
   }
 
+  async function submitAdminQuery(e) {
+    e.preventDefault();
+    const subject = querySubject.trim();
+    const message = queryMessage.trim();
+    if (!subject || !message) { setNotice('Subject మరియు Query వివరాలు తప్పనిసరి.'); return; }
+    setBusy(true); setNotice('');
+    try {
+      const { error } = await supabase.from('employee_admin_queries').insert({
+        employee_id: employeeId,
+        subject,
+        message,
+        status: 'pending'
+      });
+      if (error) throw error;
+      setQuerySubject('');
+      setQueryMessage('');
+      setNotice('మీ Request Admin‌కు విజయవంతంగా పంపబడింది.');
+      await loadData();
+    } catch (err) {
+      setNotice('Request పంపలేకపోయాం: ' + (err.message || 'Unknown error') + ' · అవసరమైన SQL Migration అమలైందో చూడండి.');
+    } finally { setBusy(false); }
+  }
+
   async function createContactAttempt(leadId) {
     const draft = attemptDraft(leadId);
     if (!draft.result) { setNotice('Customer Result ఎంచుకోండి.'); return; }
@@ -545,12 +572,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       <aside className="dk-side">
         <div className="dk-brand">🔷 Digi Kart Digitals <span style={{display:'block',fontSize:11,fontWeight:500,opacity:.8}}>Lead & Sales Management</span></div>
         <div className="dk-person"><div className="dk-avatar">{String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</div><div className="dk-person-meta"><b>{profile?.full_name||'Employee'}</b><div style={{fontSize:12,opacity:.8}}>{profile?.role||'Employee'}</div><div style={{fontSize:11,opacity:.7}}>ID: {profile?.employee_code||'—'}</div></div></div>
-        {[['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Service & Installation',canInstall],['records','▱','My Records',true]].filter(x=>x[3]).map(([key,ic,title])=><button key={key} className={'dk-nav '+(active===key?'active':'')} onClick={()=>setActive(key)}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
+        {[['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Service & Installation',canInstall],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button key={key} className={'dk-nav '+(active===key?'active':'')} onClick={()=>setActive(key)}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
         <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
       </aside>
       <div className="dk-main">
         <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
-        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['leads','⌂','Home',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['records','▱','My Records',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={()=>setActive(key)}><span>{ic}</span><span>{title}</span></button>)}</nav>
+        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['leads','⌂','Home',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={()=>setActive(key)}><span>{ic}</span><span>{title}</span></button>)}</nav>
         <main className="dk-content">
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>శుభోదయం, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{new Date().toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
           <section className="dk-welcome"><div style={{fontSize:25,fontWeight:800}}>ఈరోజు మీ లక్ష్యాలను సాధిద్దాం!</div><div style={{marginTop:8,opacity:.9}}>Generate Leads · Follow-up · Close Sales · Serve Customers</div></section>
@@ -693,11 +720,80 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <section style={panel}><h3>నా Lead Records ({leads.length})</h3>{leads.map(leadCard)}{!leads.length&&<p>మీకు సంబంధించిన Leads లేవు.</p>}</section>
         <section style={panel}><h3>నా Follow-up Records ({followups.length})</h3>{followups.map(f=>{const lead=leads.find(x=>x.id===f.lead_id);const customer=lead?customerFor(lead):{};const phone=customer.mobile_number||'';return <div key={f.id} style={{padding:'10px 0',borderBottom:'1px solid #edf0f4'}}><b>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</b><div style={{fontSize:13,margin:'5px 0'}}>{new Date(f.scheduled_at).toLocaleString('en-IN')} · {f.status} · {f.followup_notes||f.customer_response||'—'}</div>{phone&&<div style={{display:'flex',gap:8}}><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></div>}</div>})}{!followups.length&&<p>Follow-ups లేవు.</p>}</section>
       </>}
+      {active==='queries' && <section style={panel}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+          <div><h3 style={{margin:'0 0 5px'}}>Request to Admin</h3><p style={{margin:0,color:'#667085',fontSize:13}}>మీకు ఏదైనా సందేహం, సమస్య లేదా సహాయం అవసరమైతే Admin‌కు పంపండి.</p></div>
+          <button type="button" onClick={loadData} disabled={busy} style={{...btn,background:'#174b91'}}>Refresh</button>
+        </div>
+        <form onSubmit={submitAdminQuery} style={{marginTop:16,background:'#f8faff',padding:15,borderRadius:12,border:'1px solid #e1e8f3'}}>
+          <div>{label('Subject / విషయం *')}<input required maxLength={140} value={querySubject} onChange={e=>setQuerySubject(e.target.value)} style={field} placeholder='ఉదా: Incentive వివరాలపై సందేహం'/></div>
+          <div style={{marginTop:12}}>{label('మీ Query / సమస్య వివరాలు *')}<textarea required maxLength={5000} rows={5} value={queryMessage} onChange={e=>setQueryMessage(e.target.value)} style={{...field,minHeight:110,resize:'vertical'}} placeholder='మీ సమస్యను స్పష్టంగా వివరించండి...'/></div>
+          <button type="submit" disabled={busy || !querySubject.trim() || !queryMessage.trim()} style={{...btn,marginTop:12}}>{busy?'Sending...':'Send Request to Admin'}</button>
+        </form>
+        <h3 style={{marginTop:22}}>My Requests ({adminQueries.length})</h3>
+        {adminQueries.map(q=><article key={q.id} style={{border:'1px solid #e2e8f0',borderRadius:12,padding:14,marginTop:10,background:'#fff'}}>
+          <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{q.subject}</b><span style={{fontSize:12,fontWeight:800,color:q.status==='replied'?'#16803c':q.status==='closed'?'#667085':'#a15c00'}}>{String(q.status||'pending').replaceAll('_',' ').toUpperCase()}</span></div>
+          <p style={{whiteSpace:'pre-wrap',fontSize:13,color:'#475467',margin:'9px 0'}}>{q.message}</p>
+          <div style={{fontSize:11,color:'#98a2b3'}}>Submitted: {new Date(q.created_at).toLocaleString('en-IN')}</div>
+          {q.admin_reply && <div style={{marginTop:12,padding:12,borderRadius:9,background:'#edf8f1',borderLeft:'3px solid #16803c'}}><b style={{fontSize:13,color:'#176b43'}}>Admin Reply</b><p style={{whiteSpace:'pre-wrap',margin:'6px 0 0',fontSize:13}}>{q.admin_reply}</p>{q.replied_at&&<div style={{fontSize:11,color:'#667085',marginTop:6}}>{new Date(q.replied_at).toLocaleString('en-IN')}</div>}</div>}
+        </article>)}
+        {!adminQueries.length && <p style={{color:'#667085'}}>ఇంకా Requests పంపలేదు.</p>}
+      </section>}
       {busy && <p style={{color:'#667085'}}>దయచేసి వేచి ఉండండి…</p>}
           </main>
       </div>
     </div>
   </>;
+}
+
+
+function AdminQueryInbox({ onClose }) {
+  const [rows, setRows] = useState([]);
+  const [replyDrafts, setReplyDrafts] = useState({});
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  async function refresh() {
+    setLoading(true); setError('');
+    const { data, error } = await supabase.from('employee_admin_queries')
+      .select('id,subject,message,status,admin_reply,created_at,replied_at,employee:employees(employee_code,full_name)')
+      .order('created_at', { ascending: false }).limit(200);
+    if (error) setError(error.message); else setRows(data || []);
+    setLoading(false);
+  }
+  useEffect(() => { refresh(); }, []);
+  async function reply(row) {
+    const value = String(replyDrafts[row.id] || '').trim();
+    if (!value) { setError('Reply నమోదు చేయండి.'); return; }
+    setLoading(true); setError('');
+    const { error } = await supabase.from('employee_admin_queries').update({
+      admin_reply: value, status: 'replied', replied_at: new Date().toISOString()
+    }).eq('id', row.id);
+    if (error) setError(error.message);
+    else { setReplyDrafts(v => ({...v, [row.id]: ''})); await refresh(); }
+    setLoading(false);
+  }
+  async function setStatus(row, status) {
+    setLoading(true); setError('');
+    const { error } = await supabase.from('employee_admin_queries').update({ status }).eq('id', row.id);
+    if (error) setError(error.message); else await refresh();
+    setLoading(false);
+  }
+  return <div style={{position:'fixed',inset:0,zIndex:100000,background:'#07152dcc',display:'flex',justifyContent:'center',alignItems:'center',padding:12}}>
+    <section style={{background:'#f6f8fc',width:'min(900px,100%)',maxHeight:'92vh',overflow:'auto',borderRadius:16,padding:18,boxShadow:'0 20px 70px #0006'}}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10}}><div><h2 style={{margin:0,color:'#102d61'}}>Employee Requests</h2><p style={{margin:'4px 0 0',fontSize:13,color:'#667085'}}>సిబ్బంది పంపిన Queries మరియు Admin Replies</p></div><button onClick={onClose} style={{border:0,borderRadius:8,padding:'9px 14px',cursor:'pointer'}}>Close ✕</button></div>
+      {error && <p style={{background:'#fff0f0',color:'#a12626',padding:10,borderRadius:8}}>{error}</p>}
+      <button onClick={refresh} disabled={loading} style={{marginTop:12,padding:'9px 14px',border:0,borderRadius:8,background:'#174b91',color:'#fff'}}>Refresh Requests</button>
+      {rows.map(row=><article key={row.id} style={{background:'#fff',border:'1px solid #e1e8f0',borderRadius:12,padding:14,marginTop:12}}>
+        <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{row.subject}</b><b style={{fontSize:12,color:row.status==='closed'?'#667085':row.status==='replied'?'#16803c':'#a15c00'}}>{String(row.status).toUpperCase()}</b></div>
+        <div style={{fontSize:12,color:'#667085',marginTop:5}}>{row.employee?.full_name || 'Employee'} · {row.employee?.employee_code || ''} · {new Date(row.created_at).toLocaleString('en-IN')}</div>
+        <p style={{whiteSpace:'pre-wrap',fontSize:13,lineHeight:1.6}}>{row.message}</p>
+        {row.admin_reply && <div style={{padding:10,background:'#edf8f1',borderRadius:8,whiteSpace:'pre-wrap',fontSize:13}}><b>Previous Reply:</b> {row.admin_reply}</div>}
+        <textarea rows={3} value={replyDrafts[row.id] ?? row.admin_reply ?? ''} onChange={e=>setReplyDrafts(v=>({...v,[row.id]:e.target.value}))} placeholder="Admin Reply..." style={{width:'100%',boxSizing:'border-box',padding:10,border:'1px solid #ccd4e0',borderRadius:8,marginTop:10}}/>
+        <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:8}}><button disabled={loading} onClick={()=>reply(row)} style={{padding:'9px 13px',border:0,borderRadius:8,background:'#16803c',color:'#fff'}}>Send Reply</button><button disabled={loading} onClick={()=>setStatus(row,'in_progress')} style={{padding:'9px 13px',border:0,borderRadius:8,background:'#e8effb'}}>In Progress</button><button disabled={loading} onClick={()=>setStatus(row,'closed')} style={{padding:'9px 13px',border:0,borderRadius:8,background:'#e8effb'}}>Close Request</button></div>
+      </article>)}
+      {!rows.length && !loading && <p style={{padding:20,textAlign:'center',color:'#667085'}}>Requests లేవు.</p>}
+    </section>
+  </div>;
 }
 
 export default function App() {
@@ -708,6 +804,7 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [profileState, setProfileState] = useState({ loading: false, admin: false, profile: null, permissions: {}, rolePending: false, permissionWarning: false, error: "" });
   const dashboardFrame = useRef(null);
+  const [adminQueryOpen, setAdminQueryOpen] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -885,8 +982,9 @@ export default function App() {
     if (profileState.error) return <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#f3f6fb", fontFamily: "Noto Sans Telugu, Nirmala UI, Gautami, sans-serif", padding: 20 }}><div style={{ background: "white", padding: 24, borderRadius: 14, maxWidth: 480 }}><h3>Login వివరాలు</h3><p>{profileState.error}</p><button onClick={handleLogout}>Logout</button></div></div>;
     if (profileState.admin) {
       return <>
-        <div style={{ position: "fixed", top: 10, right: 10, zIndex: 99999, display: "flex", alignItems: "center", gap: 12, background: "white", padding: "8px 12px", borderRadius: 10, boxShadow: "0 2px 10px #0002" }}><span style={{ color: "#14213d", fontWeight: "bold" }}>Admin Logged In</span><button onClick={handleLogout}>Logout</button></div>
+        <div style={{ position: "fixed", top: 10, right: 10, zIndex: 99999, display: "flex", alignItems: "center", gap: 12, background: "white", padding: "8px 12px", borderRadius: 10, boxShadow: "0 2px 10px #0002" }}><span style={{ color: "#14213d", fontWeight: "bold" }}>Admin Logged In</span><button onClick={()=>setAdminQueryOpen(true)} style={{background:'#174b91',color:'#fff',border:0,borderRadius:7,padding:'8px 10px'}}>Employee Requests</button><button onClick={handleLogout}>Logout</button></div>
         <iframe ref={dashboardFrame} src="/digi-kart-dashboard.html" title="Digi Kart Admin Dashboard" style={{ position: "fixed", inset: 0, width: "100%", height: "100%", border: "none" }} />
+        {adminQueryOpen && <AdminQueryInbox onClose={()=>setAdminQueryOpen(false)} />}
       </>;
     }
     return <EmployeeWorkspace profile={profileState.profile} permissions={profileState.permissions} onLogout={handleLogout} />;
