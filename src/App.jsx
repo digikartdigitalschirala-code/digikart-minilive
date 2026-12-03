@@ -88,6 +88,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [adminQueries, setAdminQueries] = useState([]);
   const [incentiveRecords, setIncentiveRecords] = useState([]);
   const [incentiveAllocations, setIncentiveAllocations] = useState([]);
+  const [correctionRequests, setCorrectionRequests] = useState([]);
+  const [correctionOpen, setCorrectionOpen] = useState(false);
+  const [correctionDraft, setCorrectionDraft] = useState({module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
   const [querySubject, setQuerySubject] = useState('');
   const [queryMessage, setQueryMessage] = useState('');
   const [leadForm, setLeadForm] = useState({name:'', mobile:'', address:'', category:'TV', brand:'', details:'', source:'field_visit', expected:'', expectedTime:'', budget:'', priority:'medium', remarks:''});
@@ -124,14 +127,15 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   async function loadData() {
     if (!employeeId) return;
     setBusy(true); setNotice('');
-    const [l, f, contactResult, i, exchangeResult, reopenResult, queryResult] = await Promise.all([
+    const [l, f, contactResult, i, exchangeResult, reopenResult, queryResult, awaitCorrectionResult] = await Promise.all([
       (canLeads || canSales) ? supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source,customer:customers(id,full_name,mobile_number,address,photo_path)').order('created_at',{ascending:false}).limit(150) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_by,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,item:sale_items(product_name,brand,model,detail:sale_installation_details(installation_address,customer_contact_number))').order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
       canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(full_name,mobile_number),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       supabase.from('lead_reopen_requests').select('id,lead_id,status,requester_relation,new_cycle_lead_id,created_at').eq('requester_employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
-      supabase.from('employee_admin_queries').select('id,subject,message,status,admin_reply,created_at,replied_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(100)
+      supabase.from('employee_admin_queries').select('id,subject,message,status,admin_reply,created_at,replied_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
+      supabase.from('correction_requests').select('id,module,record_ref,field_name,old_value,new_value,reason,status,admin_note,created_at,reviewed_at').eq('requested_by', employeeId).order('created_at',{ascending:false}).limit(200)
     ]);
     // Use the customer row joined through the lead foreign key as a fallback.
     let customerMap = Object.fromEntries((l.data || [])
@@ -176,10 +180,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         }
       }
     }
-    const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error,queryResult.error].filter(Boolean);
+    const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error,queryResult.error,awaitCorrectionResult.error].filter(Boolean);
+
     if (errors.length) setNotice('డేటాబేస్ చదవడంలో సమస్య: '+errors.map(x=>x.message).join(' | '));
     if (canLeads && contactResult.error) setNotice('Contact Attempts పట్టిక చదవలేకపోయాం. Demoలో V4 SQL అమలైందో చూడాలి: ' + contactResult.error.message);
-    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setIncentiveAllocations(myAllocations); setIncentiveRecords(myIncentives); setBusy(false);
+    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setCorrectionRequests(awaitCorrectionResult.data || []); setIncentiveAllocations(myAllocations); setIncentiveRecords(myIncentives); setBusy(false);
   }
   useEffect(() => { loadData(); }, [employeeId]);
 
@@ -522,6 +527,39 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     finally { setBusy(false); }
   }
 
+  async function submitCorrectionRequest(e) {
+    e.preventDefault();
+    const d = correctionDraft;
+    if (!d.record_ref.trim() || !d.field_name.trim() || !d.reason.trim()) {
+      setNotice('Record Reference, Field Name మరియు Correction Reason తప్పనిసరి.');
+      return;
+    }
+    if (d.old_value === d.new_value) {
+      setNotice('పాత విలువ మరియు కొత్త విలువ ఒకేలా ఉన్నాయి.');
+      return;
+    }
+    setBusy(true); setNotice('');
+    try {
+      const { error } = await supabase.from('correction_requests').insert({
+        module: d.module,
+        record_ref: d.record_ref.trim(),
+        field_name: d.field_name.trim(),
+        old_value: d.old_value,
+        new_value: d.new_value,
+        reason: d.reason.trim(),
+        requested_by: employeeId,
+        status: 'pending'
+      });
+      if (error) throw error;
+      setCorrectionDraft({module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
+      setCorrectionOpen(false);
+      setNotice('Correction Request Admin‌కు పంపబడింది. Approval వచ్చే వరకు అసలు Record మారదు.');
+      await loadData();
+    } catch (err) {
+      setNotice('Correction Request పంపలేకపోయాం: ' + (err.message || 'Unknown error') + ' · Correction SQL Migration అమలైందో చూడండి.');
+    } finally { setBusy(false); }
+  }
+
   async function submitAdminQuery(e) {
     e.preventDefault();
     const subject = querySubject.trim();
@@ -729,7 +767,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
       </aside>
       <div className="dk-main">
-        <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
+        <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button type="button" onClick={()=>setCorrectionOpen(true)} style={{...btn,padding:'8px 11px',background:'#7c3aed'}}>✎ Correction Center</button><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
         <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['leads','⌂','Home',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','Incentives',canIncentives],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={()=>setActive(key)}><span>{ic}</span><span>{title}</span></button>)}</nav>
         <main className="dk-content">
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>{getTimeBasedGreeting()}, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{new Date().toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
@@ -950,6 +988,23 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       </section>}
       {busy && <p style={{color:'#667085'}}>దయచేసి వేచి ఉండండి…</p>}
           </main>
+      {correctionOpen && <div role="dialog" aria-modal="true" aria-label="Global Correction Request" onClick={()=>setCorrectionOpen(false)} style={{position:'fixed',inset:0,zIndex:10000,background:'#07152dcc',display:'flex',alignItems:'center',justifyContent:'center',padding:14}}>
+        <section onClick={e=>e.stopPropagation()} style={{width:'min(680px,100%)',maxHeight:'90vh',overflowY:'auto',background:'#fff',borderRadius:18,padding:20,boxShadow:'0 20px 70px #0006'}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10}}><div><div style={{fontSize:11,fontWeight:800,color:'#a87922',letterSpacing:1}}>DIGI KART DIGITALS · GLOBAL CONTROL</div><h3 style={{margin:'5px 0'}}>Request a Correction</h3><p style={{margin:0,fontSize:12,color:'#667085'}}>అన్ని Modulesలోని తప్పు వివరాల సవరణ కోసం Admin‌కు Request పంపండి.</p></div><button type="button" onClick={()=>setCorrectionOpen(false)} style={{border:0,background:'#eef2f7',borderRadius:9,padding:'8px 12px',fontSize:20}}>×</button></div>
+          <form onSubmit={submitCorrectionRequest} style={{marginTop:16,display:'grid',gap:11}}>
+            <div>{label('Module *')}<select value={correctionDraft.module} onChange={e=>setCorrectionDraft(v=>({...v,module:e.target.value}))} style={field}><option value="leads">Leads / Customers</option><option value="followups">Follow-ups</option><option value="sales">Sales Entry</option><option value="exchanges">Exchange</option><option value="installations">Installations / Service</option><option value="attendance">Attendance</option><option value="incentives">Incentives</option><option value="employees">Employee Records</option><option value="other">Other</option></select></div>
+            <div>{label('Record Reference / Code / ID *')}<input required value={correctionDraft.record_ref} onChange={e=>setCorrectionDraft(v=>({...v,record_ref:e.target.value}))} style={field} placeholder="ఉదా: LED-... / Sale Code / Task Code"/></div>
+            <div>{label('ఏ Field తప్పుగా ఉంది? *')}<input required value={correctionDraft.field_name} onChange={e=>setCorrectionDraft(v=>({...v,field_name:e.target.value}))} style={field} placeholder="ఉదా: Customer Name / Date / Status"/></div>
+            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}><div>{label('ప్రస్తుత విలువ')}<textarea value={correctionDraft.old_value} onChange={e=>setCorrectionDraft(v=>({...v,old_value:e.target.value}))} rows={3} style={field}/></div><div>{label('సరైన విలువ *')}<textarea required value={correctionDraft.new_value} onChange={e=>setCorrectionDraft(v=>({...v,new_value:e.target.value}))} rows={3} style={field}/></div></div>
+            <div>{label('Correction ఎందుకు కావాలి? *')}<textarea required maxLength={3000} value={correctionDraft.reason} onChange={e=>setCorrectionDraft(v=>({...v,reason:e.target.value}))} rows={3} style={field} placeholder="తప్పు ఎలా జరిగింది, ఎందుకు సరిచేయాలి వివరించండి"/></div>
+            <div style={{background:'#fff7e8',border:'1px solid #f0d7a7',padding:11,borderRadius:10,fontSize:12,color:'#80520a'}}>గమనిక: Request పంపిన వెంటనే అసలు Record మారదు. Admin పరిశీలించి Approve / Reject చేస్తారు. Before / After వివరాలు Correction Historyలో భద్రపరచబడతాయి.</div>
+            <div style={{display:'flex',gap:9,flexWrap:'wrap'}}><button type="submit" disabled={busy} style={{...btn,background:'#6d3cc3'}}>{busy?'Sending...':'Submit Correction Request'}</button><button type="button" onClick={()=>setCorrectionOpen(false)} style={{...btn,background:'#667085'}}>Cancel</button></div>
+          </form>
+          <h4 style={{margin:'22px 0 8px'}}>My Correction Requests ({correctionRequests.length})</h4>
+          {correctionRequests.map(r=><article key={r.id} style={{border:'1px solid #e5eaf2',borderRadius:10,padding:11,marginTop:8}}><div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><b>{String(r.module).toUpperCase()} · {r.record_ref}</b><b style={{fontSize:11,color:r.status==='approved'?'#16803c':r.status==='rejected'?'#b42318':'#a15c00'}}>{String(r.status).toUpperCase()}</b></div><div style={{fontSize:12,color:'#475467',marginTop:5}}>{r.field_name}: {r.old_value||'—'} → {r.new_value}</div><div style={{fontSize:11,color:'#667085',marginTop:4}}>Reason: {r.reason} · {new Date(r.created_at).toLocaleString('en-IN')}</div>{r.admin_note&&<div style={{fontSize:12,marginTop:5}}>Admin Note: {r.admin_note}</div>}</article>)}
+          {!correctionRequests.length&&<p style={{fontSize:12,color:'#667085'}}>ఇంకా Correction Requests లేవు.</p>}
+        </section>
+      </div>}
       {customerPopupOpen && <div role="dialog" aria-modal="true" aria-label="Customer 360 profile" onClick={()=>closeCustomer360()} style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(5,16,39,.76)',backdropFilter:'blur(7px)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
           <section className="dk-c360-modal" onClick={e=>e.stopPropagation()} style={{width:'min(980px, calc(100vw - 24px))',maxWidth:'calc(100vw - 24px)',maxHeight:'calc(100dvh - 24px)',overflowY:'auto',overflowX:'hidden',borderRadius:22,background:'linear-gradient(145deg,#fff 0%,#f4f7ff 60%,#fffaf0 100%)',boxShadow:'0 24px 80px #0008',border:'1px solid #d7b66d',boxSizing:'border-box'}}>
             <style>{`
@@ -1021,6 +1076,48 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 }
 
 
+function AdminCorrectionInbox({ onClose }) {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [noteDrafts, setNoteDrafts] = useState({});
+  const [error, setError] = useState('');
+  async function refresh() {
+    setLoading(true); setError('');
+    const { data, error } = await supabase.from('correction_requests')
+      .select('id,module,record_ref,field_name,old_value,new_value,reason,status,admin_note,requested_by,created_at')
+      .order('created_at',{ascending:false}).limit(300);
+    if (error) setError(error.message); else setRows(data || []);
+    setLoading(false);
+  }
+  useEffect(()=>{refresh();},[]);
+  async function decide(row,status) {
+    const note = (noteDrafts[row.id] || '').trim();
+    if (status === 'rejected' && !note) { setError('Reject చేయడానికి కారణం తప్పనిసరి.'); return; }
+    setLoading(true); setError('');
+    const { error } = await supabase.from('correction_requests').update({
+      status, admin_note: note || null, reviewed_at: new Date().toISOString()
+    }).eq('id',row.id).eq('status','pending');
+    if (error) setError(error.message);
+    await refresh();
+  }
+  return <div style={{position:'fixed',inset:0,zIndex:100001,background:'#07152de8',display:'flex',justifyContent:'center',alignItems:'center',padding:12}}>
+    <section style={{width:'min(1000px,100%)',maxHeight:'92vh',overflow:'auto',background:'#f7f9fd',borderRadius:16,padding:18}}>
+      <div style={{display:'flex',justifyContent:'space-between',gap:10,alignItems:'center',flexWrap:'wrap'}}><div><h2 style={{margin:0,color:'#102d61'}}>Global Correction Center</h2><p style={{margin:'5px 0',fontSize:13,color:'#667085'}}>All Modules · Before / After · Approval History</p></div><div style={{display:'flex',gap:8}}><button onClick={refresh} style={{padding:9}}>Refresh</button><button onClick={onClose} style={{padding:9}}>Close</button></div></div>
+      {error&&<p style={{background:'#fff0f0',color:'#a12626',padding:10,borderRadius:8}}>{error}</p>}
+      {loading&&<p>Loading...</p>}
+      {rows.map(r=><article key={r.id} style={{background:'#fff',border:'1px solid #e2e8f0',borderRadius:12,padding:14,marginTop:10}}>
+        <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{String(r.module).toUpperCase()} · {r.record_ref} · {r.field_name}</b><b style={{color:r.status==='approved'?'#16803c':r.status==='rejected'?'#b42318':'#a15c00'}}>{String(r.status).toUpperCase()}</b></div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:8,marginTop:10}}><div style={{background:'#fff4f1',padding:10,borderRadius:8}}><b>Before</b><p style={{whiteSpace:'pre-wrap',margin:'5px 0'}}>{r.old_value||'—'}</p></div><div style={{background:'#effaf3',padding:10,borderRadius:8}}><b>Requested After</b><p style={{whiteSpace:'pre-wrap',margin:'5px 0'}}>{r.new_value}</p></div></div>
+        <p style={{fontSize:13,color:'#475467'}}>Reason: {r.reason}</p><div style={{fontSize:11,color:'#667085'}}>Requested: {new Date(r.created_at).toLocaleString('en-IN')} · Employee ID: {r.requested_by}</div>
+        {r.admin_note&&<p style={{fontSize:12}}>Admin Note: {r.admin_note}</p>}
+        {r.status==='pending'&&<><textarea value={noteDrafts[r.id]||''} onChange={e=>setNoteDrafts(v=>({...v,[r.id]:e.target.value}))} placeholder="Admin note / rejection reason" rows={2} style={{width:'100%',marginTop:9,padding:9,border:'1px solid #ccd4e0',borderRadius:8,boxSizing:'border-box'}}/><div style={{display:'flex',gap:8,marginTop:8}}><button onClick={()=>decide(r,'approved')} style={{background:'#16803c',color:'#fff',border:0,borderRadius:8,padding:'9px 13px'}}>Approve</button><button onClick={()=>decide(r,'rejected')} style={{background:'#b42318',color:'#fff',border:0,borderRadius:8,padding:'9px 13px'}}>Reject</button></div></>}
+      </article>)}
+      {!loading&&!rows.length&&<p>No correction requests found.</p>}
+      <p style={{fontSize:11,color:'#8a94a6'}}>Approval records the decision. It does not automatically modify the source record in this first release; approved corrections must be applied using the module's authorized edit workflow.</p>
+    </section>
+  </div>;
+}
+
 function AdminQueryInbox({ onClose }) {
   const [rows, setRows] = useState([]);
   const [replyDrafts, setReplyDrafts] = useState({});
@@ -1079,6 +1176,7 @@ export default function App() {
   const [profileState, setProfileState] = useState({ loading: false, admin: false, profile: null, permissions: {}, rolePending: false, permissionWarning: false, error: "" });
   const dashboardFrame = useRef(null);
   const [adminQueryOpen, setAdminQueryOpen] = useState(false);
+  const [adminCorrectionOpen, setAdminCorrectionOpen] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -1256,9 +1354,10 @@ export default function App() {
     if (profileState.error) return <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#f3f6fb", fontFamily: "Noto Sans Telugu, Nirmala UI, Gautami, sans-serif", padding: 20 }}><div style={{ background: "white", padding: 24, borderRadius: 14, maxWidth: 480 }}><h3>Login వివరాలు</h3><p>{profileState.error}</p><button onClick={handleLogout}>Logout</button></div></div>;
     if (profileState.admin) {
       return <>
-        <div style={{ position: "fixed", top: 10, right: 10, zIndex: 99999, display: "flex", alignItems: "center", gap: 12, background: "white", padding: "8px 12px", borderRadius: 10, boxShadow: "0 2px 10px #0002" }}><span style={{ color: "#14213d", fontWeight: "bold" }}>Admin Logged In</span><button onClick={()=>setAdminQueryOpen(true)} style={{background:'#174b91',color:'#fff',border:0,borderRadius:7,padding:'8px 10px'}}>Employee Requests</button><button onClick={handleLogout}>Logout</button></div>
+        <div style={{ position: "fixed", top: 10, right: 10, zIndex: 99999, display: "flex", alignItems: "center", gap: 12, background: "white", padding: "8px 12px", borderRadius: 10, boxShadow: "0 2px 10px #0002" }}><span style={{ color: "#14213d", fontWeight: "bold" }}>Admin Logged In</span><button onClick={()=>setAdminQueryOpen(true)} style={{background:'#174b91',color:'#fff',border:0,borderRadius:7,padding:'8px 10px'}}>Employee Requests</button><button onClick={()=>setAdminCorrectionOpen(true)} style={{background:'#6d3cc3',color:'#fff',border:0,borderRadius:7,padding:'8px 10px'}}>Correction Center</button><button onClick={handleLogout}>Logout</button></div>
         <iframe ref={dashboardFrame} src="/digi-kart-dashboard.html" title="Digi Kart Admin Dashboard" style={{ position: "fixed", inset: 0, width: "100%", height: "100%", border: "none" }} />
         {adminQueryOpen && <AdminQueryInbox onClose={()=>setAdminQueryOpen(false)} />}
+        {adminCorrectionOpen && <AdminCorrectionInbox onClose={()=>setAdminCorrectionOpen(false)} />}
       </>;
     }
     return <EmployeeWorkspace profile={profileState.profile} permissions={profileState.permissions} onLogout={handleLogout} />;
