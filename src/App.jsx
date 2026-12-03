@@ -104,7 +104,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const canExchange = canSales || permissions?.['reports.view_permitted'] === true;
 
   useEffect(() => {
-    const allowedTabs = [canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'records'].filter(Boolean);
+    const allowedTabs = [canLeads ? 'leads' : null, canLeads ? 'myleads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'records'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
   }, [canLeads, canSales, canInstall, active]);
 
@@ -181,38 +181,78 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   function leadReopenRequest(leadId) { return reopenRequests.find(r => r.lead_id === leadId && r.status === 'pending'); }
 
   async function openCustomer360FromLead(lead) {
-    const customer = customerFor(lead);
-    const mobile = customer.mobile_number || '';
-    if (!customer.id || !mobile) {
-      setNotice('ఈ Lead‌కు Customer ID లేదా Mobile Number అందుబాటులో లేదు.');
-      return;
-    }
+    let customer = customerFor(lead) || {};
+    const customerId = customer.id || lead?.customer_id || null;
+    let mobile = customer.mobile_number || '';
+
+    // Always open the profile shell first; a missing joined relation must not silently block the click.
+    setLeadCustomerHistory(null);
+    setLeadCustomerMatch({
+      id: customerId,
+      full_name: customer.full_name || '',
+      mobile_number: mobile,
+      address: customer.address || '',
+      photo_path: customer.photo_path || ''
+    });
     setLeadForm(current => ({
       ...current,
       name: customer.full_name || '',
       mobile,
       address: customer.address || ''
     }));
-    setLeadCustomerMatch({
-      id: customer.id,
-      full_name: customer.full_name || '',
-      mobile_number: mobile,
-      address: customer.address || '',
-      photo_path: customer.photo_path || ''
-    });
     setLeadMobileChecked(true);
     setCustomerPhotoFile(null);
     setCustomerPhotoStatus('');
     setCustomerPhotoPreview(customer.photo_signed_url || '');
-    setLeadCustomerHistory(null);
     setCustomerPopupOpen(true);
+    setNotice('');
+
     try {
+      // Recover customer details by the lead's FK when the nested join/cache is missing.
+      if ((!customer.id || !mobile) && customerId) {
+        const { data, error } = await supabase
+          .from('customers')
+          .select('id,full_name,mobile_number,address,photo_path')
+          .eq('id', customerId)
+          .maybeSingle();
+        if (error) throw error;
+        if (data) customer = { ...customer, ...data };
+        mobile = customer.mobile_number || mobile;
+      }
+
+      if (!customerId || !mobile) {
+        setNotice('Customer Profile తెరుచుకుంది. కానీ Customer ID / Mobile Number వివరాలు అందుబాటులో లేవు.');
+        setLeadCustomerMatch({
+          id: customerId,
+          full_name: customer.full_name || '',
+          mobile_number: mobile,
+          address: customer.address || '',
+          photo_path: customer.photo_path || ''
+        });
+        setLeadForm(current => ({...current, name: customer.full_name || '', mobile, address: customer.address || ''}));
+        return;
+      }
+
+      const { data: customerPhotoData } = customer.photo_path
+        ? await supabase.storage.from('customer-photos').createSignedUrl(customer.photo_path, 3600)
+        : { data: null };
+      const signedUrl = customerPhotoData?.signedUrl || customer.photo_signed_url || '';
+      setLeadCustomerMatch({
+        id: customer.id || customerId,
+        full_name: customer.full_name || '',
+        mobile_number: mobile,
+        address: customer.address || '',
+        photo_path: customer.photo_path || ''
+      });
+      setLeadForm(current => ({...current, name: customer.full_name || '', mobile, address: customer.address || ''}));
+      setCustomerPhotoPreview(signedUrl);
+
       const { data, error } = await supabase.rpc('dk_search_customer_lead_history', { p_mobile_number: mobile });
       if (error) throw error;
       setLeadCustomerHistory(data || null);
     } catch (err) {
       setLeadCustomerHistory(null);
-      setNotice('Customer 360° తెరుచుకుంది, కానీ Lead History చదవలేకపోయాం: ' + (err.message || 'Unknown error'));
+      setNotice('Customer Profile తెరుచుకుంది, కానీ History చదవలేకపోయాం: ' + (err.message || 'Unknown error'));
     }
   }
 
@@ -572,22 +612,22 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       <aside className="dk-side">
         <div className="dk-brand">🔷 Digi Kart Digitals <span style={{display:'block',fontSize:11,fontWeight:500,opacity:.8}}>Lead & Sales Management</span></div>
         <div className="dk-person"><div className="dk-avatar">{String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</div><div className="dk-person-meta"><b>{profile?.full_name||'Employee'}</b><div style={{fontSize:12,opacity:.8}}>{profile?.role||'Employee'}</div><div style={{fontSize:11,opacity:.7}}>ID: {profile?.employee_code||'—'}</div></div></div>
-        {[['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Service & Installation',canInstall],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button key={key} className={'dk-nav '+(active===key?'active':'')} onClick={()=>setActive(key)}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
+        {[['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Service & Installation',canInstall],['myleads','▤','My Leads',canLeads],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button key={key} className={'dk-nav '+(active===key?'active':'')} onClick={()=>setActive(key)}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
         <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
       </aside>
       <div className="dk-main">
         <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
-        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['leads','⌂','Home',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={()=>setActive(key)}><span>{ic}</span><span>{title}</span></button>)}</nav>
+        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['leads','⌂','Home',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['myleads','▤','My Leads',canLeads],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={()=>setActive(key)}><span>{ic}</span><span>{title}</span></button>)}</nav>
         <main className="dk-content">
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>శుభోదయం, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{new Date().toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
           <section className="dk-welcome"><div style={{fontSize:25,fontWeight:800}}>ఈరోజు మీ లక్ష్యాలను సాధిద్దాం!</div><div style={{marginTop:8,opacity:.9}}>Generate Leads · Follow-up · Close Sales · Serve Customers</div></section>
           <div className="dk-kpis">
-            <button type="button" className="dk-kpi" onClick={()=>setActive('records')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open My Lead Records"><div style={{color:'#71809b',fontSize:13}}>My Leads</div><b style={{fontSize:27}}>{leads.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW RECORDS ↗</div></button>
+            <button type="button" className="dk-kpi" onClick={()=>setActive('myleads')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open My Leads"><div style={{color:'#71809b',fontSize:13}}>My Leads</div><b style={{fontSize:27}}>{leads.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW RECORDS ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('followups')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open Follow-up Records"><div style={{color:'#71809b',fontSize:13}}>My Follow-ups</div><b style={{fontSize:27}}>{followups.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW FOLLOW-UPS ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('installations')} disabled={!canInstall} style={{cursor:canInstall?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canInstall?1:.55}} title="Open Pending Installations"><div style={{color:'#71809b',fontSize:13}}>Pending Installations</div><b style={{fontSize:27}}>{installations.filter(x=>x.status!=='completed').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW TASKS ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('exchanges')} disabled={!canExchange} style={{cursor:canExchange?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canExchange?1:.55}} title="Open Pending Exchanges"><div style={{color:'#71809b',fontSize:13}}>Pending Exchanges</div><b style={{fontSize:27}}>{exchanges.filter(x=>x.status==='pending').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW EXCHANGES ↗</div></button>
           </div>
-          <nav className="dk-content-tabs" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>{[['leads','New Lead',canLeads],['followups','Follow-ups',canLeads],['sales','Sale Entry',canSales],['installations','Installations',canInstall],['exchanges','Exchange Follow-ups',canExchange],['records','My Records',true]].filter(([, , allowed])=>allowed).map(([k,t])=><button key={k} onClick={()=>setActive(k)} style={{...btn,background:active===k?'#0b3b89':'#e4ecfb',color:active===k?'white':'#243d68'}}>{t}</button>)}</nav>
+          <nav className="dk-content-tabs" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>{[['leads','New Lead',canLeads],['followups','Follow-ups',canLeads],['sales','Sale Entry',canSales],['installations','Installations',canInstall],['exchanges','Exchange Follow-ups',canExchange],['myleads','My Leads',canLeads],['records','My Records',true]].filter(([, , allowed])=>allowed).map(([k,t])=><button key={k} onClick={()=>setActive(k)} style={{...btn,background:active===k?'#0b3b89':'#e4ecfb',color:active===k?'white':'#243d68'}}>{t}</button>)}</nav>
       {notice && <div role="status" style={{...panel,background:'#fff8e8',borderColor:'#f0d49b',lineHeight:1.5}}>{notice}</div>}
       {active==='leads' && canLeads && <>
         <form onSubmit={createLead} style={panel}><h3>కొత్త Lead నమోదు</h3>
@@ -679,14 +719,6 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div>{label('Priority')}<select value={leadForm.priority} onChange={e=>setLeadForm({...leadForm,priority:e.target.value})} style={field}><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
           <div style={{gridColumn:'1/-1'}}>{label('Requirement / Remarks')}<textarea value={leadForm.details} onChange={e=>setLeadForm({...leadForm,details:e.target.value})} style={{...field,minHeight:70}}/></div>
         </div><button disabled={busy || !leadMobileChecked} style={{...btn,marginTop:14}}>{busy?'Saving...':'Lead Save'}</button></fieldset></form>
-        <section style={{...panel,padding:20,background:'#f8faff',border:'1px solid #e1e8f3',borderRadius:18}}>
-          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:4}}>
-            <div><div style={{fontSize:11,fontWeight:850,letterSpacing:1.5,color:'#b1842d'}}>DIGI KART DIGITALS · SALES PIPELINE</div><h3 style={{margin:'5px 0 0',fontSize:22,color:'#102d61'}}>My Leads</h3><div style={{fontSize:13,color:'#667085',marginTop:4}}>మీరు నమోదు చేసిన Leads మరియు Customer Follow-up వివరాలు</div></div>
-            <div style={{padding:'10px 16px',borderRadius:13,background:'#102d61',color:'#fff',textAlign:'center',minWidth:76}}><div style={{fontSize:24,fontWeight:850,lineHeight:1.1}}>{leads.length}</div><div style={{fontSize:10,letterSpacing:1}}>TOTAL LEADS</div></div>
-          </div>
-          {leads.map(leadCard)}
-          {!leads.length&&<div style={{padding:24,textAlign:'center',color:'#667085',background:'#fff',borderRadius:14,marginTop:14}}>ఇంకా Leads లేవు. New Lead ద్వారా నమోదు చేయండి.</div>}
-        </section>
       </>}
       {active==='followups' && <>
         <form onSubmit={createFollowup} style={panel}><h3>Follow-up Schedule నమోదు</h3><p style={{fontSize:13,color:'#667085'}}>ఇది భవిష్యత్ Follow-up సమయాన్ని మాత్రమే నమోదు చేస్తుంది. నిజంగా చేసిన Call / WhatsApp Attempt‌ను Lead Cardలో వేరుగా Save చేయండి.</p><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:12}}><div>{label('Lead *')}<select required value={followForm.lead_id} onChange={e=>setFollowForm({...followForm,lead_id:e.target.value})} style={field}><option value="">Lead ఎంచుకోండి</option>{leads.map(l=><option value={l.id}>{l.lead_code} · {l.product_category}</option>)}</select></div><div>{label('Follow-up Date & Time *')}<input required type="datetime-local" value={followForm.scheduled_at} onChange={e=>setFollowForm({...followForm,scheduled_at:e.target.value})} style={field}/></div><div>{label('Customer Response')}<input value={followForm.response} onChange={e=>setFollowForm({...followForm,response:e.target.value})} style={field}/></div><div>{label('Notes')}<input value={followForm.notes} onChange={e=>setFollowForm({...followForm,notes:e.target.value})} style={field}/></div></div><button disabled={busy} style={{...btn,marginTop:14}}>Follow-up Save</button></form>
@@ -715,6 +747,15 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       </form>}
       {active==='installations' && canInstall && <section style={panel}><h3>Pending Installation Tasks ({installations.length})</h3>{installations.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #edf0f4',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><b>{t.task_code}</b><div style={{fontSize:13,color:'#344054'}}>{t.item?.product_name || 'Installation' } {t.item?.brand || ''} {t.item?.model || ''}</div><div style={{fontSize:13,color:'#667085'}}>Status: {t.status} · Created: {new Date(t.created_at).toLocaleString()}</div>{t.item?.detail?.[0]?.installation_address && <div style={{fontSize:12,color:'#475467'}}>Address: {t.item.detail[0].installation_address}</div>}{t.item?.detail?.[0]?.customer_contact_number && <div style={{fontSize:12,color:'#475467'}}>Contact: {t.item.detail[0].customer_contact_number}</div>}</div>{t.status==='pending' && <button disabled={busy} onClick={()=>claimInstallation(t.id)} style={btn}>Claim Task</button>}{t.status==='in_progress' && <span style={{fontSize:12,color:'#475467'}}>{t.current_assignee_id===employeeId?'మీరు Claim చేశారు':'ఇప్పటికే Claim అయింది'}</span>}</div>)}{!installations.length&&<p>Pending Installation Tasks లేవు.</p>}</section>}
       {active==='exchanges' && canExchange && <section style={panel}><h3>Exchange Collection Follow-ups</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:10,marginBottom:14}}>{[['Total',exchanges.length],['Pending',exchanges.filter(x=>x.status==='pending').length],['Received',exchanges.filter(x=>x.status==='received').length],['Overdue',exchanges.filter(x=>x.status==='pending' && x.followup_due_at && new Date(x.followup_due_at)<new Date()).length]].map(([k,v])=><div key={k} style={{background:'#f5f7fb',padding:12,borderRadius:9}}><div style={{fontSize:12,color:'#667085'}}>{k}</div><b style={{fontSize:22}}>{v}</b></div>)}</div>{exchanges.map(x=>{const draft=exchangeFollowupDrafts[x.id]||{notes:'',next_at:''};return <article key={x.id} style={{borderTop:'1px solid #e5eaf2',padding:'13px 0'}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{x.exchange_code} · {x.customer?.full_name||'Customer'} · {x.sale?.sale_code||'Sale'}</b><b style={{color:x.status==='received'?'#16803c':'#b54708'}}>{x.status==='received'?'RECEIVED':'PENDING'}</b></div><div style={{fontSize:13,lineHeight:1.7,marginTop:6}}>Mobile: {x.customer?.mobile_number||'—'}<br/>Old Product: {x.old_product_name} · {x.old_brand_model}<br/>Condition: {x.old_product_condition}<br/>Description: {x.old_product_description}<br/>Follow-up Due: {x.followup_due_at?new Date(x.followup_due_at).toLocaleString('en-IN'):'Not set'}{x.received_at?` · Received: ${new Date(x.received_at).toLocaleString('en-IN')}`:''}</div>{x.status==='pending' && <><div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:8}}>{x.current_assignee_id===employeeId?<b style={{fontSize:12,color:'#067647'}}>Claimed by you</b>:<button disabled={busy} onClick={()=>claimExchange(x.id)} style={btn}>Claim Follow-up</button>}<button disabled={busy} onClick={()=>markExchangeReceived(x.id)} style={{...btn,background:'#16803c'}}>Mark Received</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:8,marginTop:10}}><input placeholder="Follow-up remarks *" value={draft.notes} onChange={e=>setExchangeFollowupDrafts(v=>({...v,[x.id]:{...draft,notes:e.target.value}}))} style={field}/><input type="datetime-local" value={draft.next_at} onChange={e=>setExchangeFollowupDrafts(v=>({...v,[x.id]:{...draft,next_at:e.target.value}}))} style={field}/><button disabled={busy} onClick={()=>addExchangeFollowup(x.id)} style={btn}>Save Follow-up</button></div></>}</article>})}{!exchanges.length&&<p>Exchange Records లేవు.</p>}</section>}
+      {active==='myleads' && canLeads && <section style={{...panel,padding:20,background:'#f8faff',border:'1px solid #e1e8f3',borderRadius:18}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:4}}>
+          <div><div style={{fontSize:11,fontWeight:850,letterSpacing:1.5,color:'#b1842d'}}>DIGI KART DIGITALS · SALES PIPELINE</div><h3 style={{margin:'5px 0 0',fontSize:22,color:'#102d61'}}>My Leads</h3><div style={{fontSize:13,color:'#667085',marginTop:4}}>మీరు నమోదు చేసిన Leads మరియు Customer Follow-up వివరాలు</div></div>
+          <div style={{padding:'10px 16px',borderRadius:13,background:'#102d61',color:'#fff',textAlign:'center',minWidth:76}}><div style={{fontSize:24,fontWeight:850,lineHeight:1.1}}>{leads.length}</div><div style={{fontSize:10,letterSpacing:1}}>TOTAL LEADS</div></div>
+          <button type="button" onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'Refresh Leads'}</button>
+        </div>
+        {leads.map(leadCard)}
+        {!leads.length&&<div style={{padding:24,textAlign:'center',color:'#667085',background:'#fff',borderRadius:14,marginTop:14}}>ఇంకా Leads లేవు. New Lead ద్వారా నమోదు చేయండి.</div>}
+      </section>}
       {active==='records' && <>
         <section style={panel}><h3>My Records</h3><p>Leads: {leads.length} · Follow-ups: {followups.length}</p><button onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'Refresh Records'}</button></section>
         <section style={panel}><h3>నా Lead Records ({leads.length})</h3>{leads.map(leadCard)}{!leads.length&&<p>మీకు సంబంధించిన Leads లేవు.</p>}</section>
