@@ -764,6 +764,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           const overdue = bucket==='overdue';
           const accent = overdue ? '#b42318' : bucket==='today' ? '#b7791f' : bucket==='completed' ? '#16803c' : '#24539a';
           const draft = rescheduleDrafts[f.id] || '';
+          const actualAttempts = lead ? leadContactAttempts(lead.id) : [];
+          const attemptDraftValue = lead ? attemptDraft(lead.id) : { method: 'call', result: '', notes: '' };
+          const attemptResultOptions = attemptDraftValue.method === 'call'
+            ? [['connected','Connected'],['not_answered','Not Answered'],['busy','Busy'],['switched_off','Switched Off'],['call_later','Customer Asked to Call Later'],['not_interested','Not Interested']]
+            : [['whatsapp_replied','WhatsApp Replied'],['no_reply','No Reply']];
+          const scheduledHistory = lead ? leadFollowups(lead.id) : [f];
           return <article key={f.id} style={{background:'#fff',border:`1px solid ${overdue?'#f2b8b8':'#e1e8f2'}`,borderLeft:`5px solid ${accent}`,borderRadius:15,padding:15,marginTop:11,boxShadow:overdue?'0 5px 20px #b4231818':'0 3px 12px #102d610a'}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:10,flexWrap:'wrap'}}>
               <div><div style={{fontWeight:850,fontSize:16,color:'#142d58'}}>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</div><div style={{fontSize:13,color:'#667085',marginTop:4}}>{lead?.product_category||'Product'} · {phone||'Mobile unavailable'}</div></div>
@@ -782,6 +788,18 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <input type="datetime-local" value={draft} onChange={e=>setRescheduleDrafts(v=>({...v,[f.id]:e.target.value}))} style={{...field,maxWidth:260}} aria-label="Reschedule date and time"/>
               <button type="button" disabled={busy||!draft} onClick={()=>rescheduleFollowup(f)} style={{...btn,background:'#244f91'}}>Reschedule</button>
             </div>}
+            {lead && <details style={{marginTop:12,border:'1px solid #e6ebf2',borderRadius:12,background:'#fbfcfe',padding:12}}>
+              <summary style={{cursor:'pointer',fontWeight:800,color:'#173b70',fontSize:13}}>＋ Record Call / WhatsApp Attempt</summary>
+              <div style={{fontSize:12,color:'#64748b',marginTop:7}}>నిజంగా చేసిన Customer Contact వివరాలు నమోదు చేయండి.</div>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:9,marginTop:10}}>
+                <div>{label('Contact Type')}<select value={attemptDraftValue.method} onChange={e=>updateAttemptDraft(lead.id,{method:e.target.value,result:''})} style={field}><option value='call'>Phone Call</option><option value='whatsapp'>WhatsApp</option></select></div>
+                <div>{label('Customer Result')}<select required value={attemptDraftValue.result} onChange={e=>updateAttemptDraft(lead.id,{result:e.target.value})} style={field}><option value=''>Result ఎంచుకోండి</option>{attemptResultOptions.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
+                <div>{label('Notes')}<input value={attemptDraftValue.notes} onChange={e=>updateAttemptDraft(lead.id,{notes:e.target.value})} style={field} placeholder='మాట్లాడిన వివరాలు'/></div>
+              </div>
+              <button type='button' disabled={busy || !attemptDraftValue.result} onClick={()=>createContactAttempt(lead.id)} style={{...btn,marginTop:10}}>Save Contact Attempt</button>
+            </details>}
+            {actualAttempts.length>0 && <details style={{marginTop:9}}><summary style={{cursor:'pointer',fontSize:13,fontWeight:750,color:'#344767'}}>Contact History ({actualAttempts.length})</summary>{actualAttempts.map(a=><div key={a.id} style={{padding:'7px 0',borderBottom:'1px solid #edf0f4',fontSize:12}}>{new Date(a.attempted_at).toLocaleString('en-IN')} · {a.contact_method==='call'?'Phone Call':'WhatsApp'} · {String(a.contact_result||'').replaceAll('_',' ')} · {a.notes || ''}</div>)}</details>}
+            {scheduledHistory.length>0 && <details style={{marginTop:9}}><summary style={{cursor:'pointer',fontSize:13,fontWeight:750,color:'#344767'}}>Scheduled Follow-up History ({scheduledHistory.length})</summary>{scheduledHistory.map(h=><div key={h.id} style={{padding:'7px 0',borderBottom:'1px solid #edf0f4',fontSize:12}}>{new Date(h.scheduled_at).toLocaleString('en-IN')} · {h.status} · {h.customer_response || ''} · {h.followup_notes || ''}</div>)}</details>}
           </article>;
         };
         return <section style={{...panel,padding:18,background:'linear-gradient(145deg,#f7faff,#eef3fb)',border:'1px solid #dbe5f3',borderRadius:20}}>
