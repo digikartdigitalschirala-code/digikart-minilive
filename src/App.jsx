@@ -431,28 +431,47 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         p_employee_remarks: leadForm.remarks.trim() || null
       });
       if (error) throw error;
+      const rpcResult = Array.isArray(data) ? (data[0] || {}) : (data || {});
       let autoFollowupMessage = '';
       if (leadForm.expected && leadForm.expectedTime) {
-        const newLeadId = data?.lead_id || data?.id || data?.lead?.id;
+        // The RPC may return only lead_code; resolve the saved Lead ID from that code.
+        let newLeadId = rpcResult.lead_id || rpcResult.id || rpcResult.lead?.id || null;
+        if (!newLeadId && rpcResult.lead_code) {
+          const { data: matchedLead, error: lookupError } = await supabase
+            .from('leads').select('id').eq('lead_code', rpcResult.lead_code).maybeSingle();
+          if (!lookupError && matchedLead?.id) newLeadId = matchedLead.id;
+          else if (lookupError) autoFollowupMessage = ` కానీ Lead ID వెతకడంలో సమస్య: ${lookupError.message}`;
+        }
         if (newLeadId) {
           const scheduledAt = new Date(`${leadForm.expected}T${leadForm.expectedTime}:00`);
-          const { error: followupError } = await supabase.from('lead_followups').insert({
-            lead_id: newLeadId,
-            scheduled_at: scheduledAt.toISOString(),
-            task_assignee_id: employeeId,
-            created_by: employeeId,
-            followup_notes: 'Auto-created from Expected Purchase Date & Time during Lead registration.',
-            status: 'pending'
-          });
-          if (followupError) autoFollowupMessage = ` కానీ Follow-up Schedule సృష్టించలేదు: ${followupError.message}`;
-          else autoFollowupMessage = ' Follow-up కూడా ఆటోమేటిక్‌గా Schedule అయింది.';
-        } else {
-          autoFollowupMessage = ' Lead Save అయింది, కానీ RPC responseలో Lead ID రాలేదు కాబట్టి Follow-up ఆటోమేటిక్‌గా సృష్టించలేదు. Duplicate/తప్పు Record రాకుండా నిలిపాం.';
+          if (Number.isNaN(scheduledAt.getTime())) throw new Error('Follow-up Date & Time సరైనది కాదు.');
+          const scheduledIso = scheduledAt.toISOString();
+          // Prevent an accidental duplicate for the same Lead and exact schedule.
+          const { data: existingFollowup, error: duplicateCheckError } = await supabase
+            .from('lead_followups').select('id').eq('lead_id', newLeadId).eq('scheduled_at', scheduledIso).limit(1).maybeSingle();
+          if (duplicateCheckError) {
+            autoFollowupMessage = ` కానీ Duplicate Check విఫలమైంది: ${duplicateCheckError.message}`;
+          } else if (existingFollowup?.id) {
+            autoFollowupMessage = ' ఈ తేదీ/సమయానికి Follow-up ఇప్పటికే ఉంది.';
+          } else {
+            const { error: followupError } = await supabase.from('lead_followups').insert({
+              lead_id: newLeadId,
+              scheduled_at: scheduledIso,
+              task_assignee_id: employeeId,
+              created_by: employeeId,
+              followup_notes: 'Auto-created from Expected Purchase Date & Time during Lead registration.',
+              status: 'pending'
+            });
+            if (followupError) autoFollowupMessage = ` కానీ Follow-up Schedule సృష్టించలేదు: ${followupError.message}`;
+            else autoFollowupMessage = ' Follow-up కూడా ఆటోమేటిక్‌గా Schedule అయింది.';
+          }
+        } else if (!autoFollowupMessage) {
+          autoFollowupMessage = ' Lead Save అయింది, కానీ Lead ID దొరకలేదు. Follow-up సృష్టించలేదు.';
         }
       }
       setLeadForm({name:'',mobile:'',address:'',category:'TV',brand:'',details:'',source:'field_visit',expected:'',expectedTime:'',budget:'',priority:'medium',remarks:''});
       setLeadMobileChecked(false); setLeadCustomerMatch(null); setLeadCustomerHistory(null); closeCustomer360(); setCustomerPhotoFile(null); setCustomerPhotoPreview('');
-      setNotice(`Lead ${data?.lead_code || ''} విజయవంతంగా నమోదు అయింది.${data?.customer_reused ? ' పాత Customer Recordనే ఉపయోగించాం.' : ' కొత్త Customer Record సృష్టించాం.'}${autoFollowupMessage}`); await loadData();
+      setNotice(`Lead ${rpcResult.lead_code || ''} విజయవంతంగా నమోదు అయింది.${rpcResult.customer_reused ? ' పాత Customer Recordనే ఉపయోగించాం.' : ' కొత్త Customer Record సృష్టించాం.'}${autoFollowupMessage}`); await loadData();
     } catch(err) {
       const message = err.message || 'Unknown error';
       if (message.includes('DUPLICATE_LEAD')) setNotice('ఈ Mobile Number + Product Categoryకు ఇప్పటికే Active Lead ఉంది. క్రింది Customer Lead Historyలో పాత Lead‌ను చూడండి.');
