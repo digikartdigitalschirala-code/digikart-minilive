@@ -5,6 +5,8 @@ import "./App.css";
 const ADMIN_AUTH_ID = "bcc12aef-2827-471c-a0fe-4bab52377ec1";
 const ADMIN_EMAIL = "dkadmin1@digikart.local";
 
+function formatRupees(value) { return '₹' + Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
 function getTimeBasedGreeting() {
   const hour = new Date().getHours();
   if (hour >= 4 && hour < 12) return "శుభోదయం";
@@ -89,6 +91,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [incentiveRecords, setIncentiveRecords] = useState([]);
   const [incentiveAllocations, setIncentiveAllocations] = useState([]);
   const [correctionRequests, setCorrectionRequests] = useState([]);
+  const [salesRecords, setSalesRecords] = useState([]);
+  const [salesReportRange, setSalesReportRange] = useState('month');
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionDraft, setCorrectionDraft] = useState({module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
   const [querySubject, setQuerySubject] = useState('');
@@ -132,7 +136,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   async function loadData() {
     if (!employeeId) return;
     setBusy(true); setNotice('');
-    const [l, f, contactResult, i, exchangeResult, reopenResult, queryResult, awaitCorrectionResult] = await Promise.all([
+    const [l, f, contactResult, i, exchangeResult, reopenResult, queryResult, awaitCorrectionResult, salesResult] = await Promise.all([
       (canLeads || canSales) ? supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source,customer:customers(id,full_name,mobile_number,address,photo_path)').order('created_at',{ascending:false}).limit(150) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_by,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
@@ -140,7 +144,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(full_name,mobile_number),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       supabase.from('lead_reopen_requests').select('id,lead_id,status,requester_relation,new_cycle_lead_id,created_at').eq('requester_employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
       supabase.from('employee_admin_queries').select('id,subject,message,status,admin_reply,created_at,replied_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
-      supabase.from('correction_requests').select('id,module,record_ref,field_name,old_value,new_value,reason,status,admin_note,created_at,reviewed_at').eq('requested_by', employeeId).order('created_at',{ascending:false}).limit(200)
+      supabase.from('correction_requests').select('id,module,record_ref,field_name,old_value,new_value,reason,status,admin_note,created_at,reviewed_at').eq('requested_by', employeeId).order('created_at',{ascending:false}).limit(200),
+      (canSales || canExchange) ? supabase.from('sales').select('id,sale_code,sale_date,status,customer_id,lead_id,sale_closer_id,entered_by,customer:customers(full_name,mobile_number),items:sale_items(id,product_name,product_category,quantity,unit_price)').order('sale_date',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null})
     ]);
     // Use the customer row joined through the lead foreign key as a fallback.
     let customerMap = Object.fromEntries((l.data || [])
@@ -185,11 +190,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         }
       }
     }
-    const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error,queryResult.error,awaitCorrectionResult.error].filter(Boolean);
+    const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error,queryResult.error,awaitCorrectionResult.error,salesResult.error].filter(Boolean);
 
     if (errors.length) setNotice('డేటాబేస్ చదవడంలో సమస్య: '+errors.map(x=>x.message).join(' | '));
     if (canLeads && contactResult.error) setNotice('Contact Attempts పట్టిక చదవలేకపోయాం. Demoలో V4 SQL అమలైందో చూడాలి: ' + contactResult.error.message);
-    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setCorrectionRequests(awaitCorrectionResult.data || []); setIncentiveAllocations(myAllocations); setIncentiveRecords(myIncentives); setBusy(false);
+    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setCorrectionRequests(awaitCorrectionResult.data || []); setSalesRecords(salesResult.data || []); setIncentiveAllocations(myAllocations); setIncentiveRecords(myIncentives); setBusy(false);
   }
   useEffect(() => { loadData(); }, [employeeId]);
 
@@ -717,6 +722,31 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     setNotice('');
   }
 
+  function saleLineTotal(sale) {
+    const rows = Array.isArray(sale.items) ? sale.items : [];
+    return rows.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0), 0);
+  }
+
+  async function requestSaleUndo(sale) {
+    if (!sale?.id || !sale?.sale_code) return;
+    const reason = window.prompt(`Sale ${sale.sale_code} ను Undo చేయమని Admin‌కు Request పంపడానికి కారణం నమోదు చేయండి:`);
+    if (reason === null) return;
+    if (!reason.trim()) { setNotice('Undo Request కారణం తప్పనిసరి.'); return; }
+    setBusy(true); setNotice('');
+    try {
+      const { error } = await supabase.from('correction_requests').insert({
+        module: 'sales_undo', record_ref: sale.sale_code, field_name: 'Sale Status',
+        old_value: sale.status || 'completed', new_value: 'cancelled',
+        reason: reason.trim(), requested_by: employeeId, status: 'pending'
+      });
+      if (error) throw error;
+      setNotice(`Sale ${sale.sale_code} Undo Request Admin‌కు పంపబడింది. Approval వచ్చే వరకు Sale మరియు దాని లెక్కలు మారవు.`);
+      await loadData();
+    } catch (err) {
+      setNotice('Undo Request పంపలేకపోయాం: ' + (err.message || 'Unknown error'));
+    } finally { setBusy(false); }
+  }
+
   async function createSale(e) {
     e.preventDefault();
     if (!saleLeadId || !saleLeadSelected) { setNotice('Sale Entry ముందు Customer Mobile Number Search చేసి సరైన Lead ఎంచుకోండి.'); return; }
@@ -1068,7 +1098,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         </section>;
       })()}
       {active==='records' && <>
-        <section style={panel}><h3>My Records</h3><p>Leads: {leads.length} · Follow-ups: {followups.length}</p><button onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'Refresh Records'}</button></section>
+        <section style={panel}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><div><h3 style={{margin:'0 0 5px'}}>Sales Records & Reports</h3><p style={{margin:0,color:'#667085',fontSize:12}}>మీకు Database అనుమతి ఉన్న Sales మాత్రమే ఇక్కడ కనిపిస్తాయి.</p></div><button onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'Refresh Records'}</button></div>
+          <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:14}}>{[['today','Today'],['month','This Month'],['all','All Records']].map(([v,t])=><button type="button" key={v} onClick={()=>setSalesReportRange(v)} style={{...btn,background:salesReportRange===v?'#174b91':'#e8eef9',color:salesReportRange===v?'#fff':'#243d68'}}>{t}</button>)}</div>
+          {(() => { const now=new Date(); const rows=salesRecords.filter(x=>{if(salesReportRange==='all')return true;const d=new Date(x.sale_date+'T00:00:00');return salesReportRange==='today'?d.toDateString()===now.toDateString():(d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear());}); const completed=rows.filter(x=>x.status==='completed'); const total=completed.reduce((a,x)=>a+saleLineTotal(x),0); const byEmployee=Object.values(completed.reduce((acc,x)=>{const key=x.sale_closer_id||x.entered_by||'unknown';if(!acc[key])acc[key]={id:key,count:0,total:0};acc[key].count++;acc[key].total+=saleLineTotal(x);return acc;},{})); return <><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10,marginTop:14}}><div style={{padding:13,borderRadius:12,background:'#eef5ff'}}><div style={{fontSize:11,color:'#52627a'}}>SALES COUNT</div><b style={{fontSize:22,color:'#174b91'}}>{completed.length}</b></div><div style={{padding:13,borderRadius:12,background:'#ecfbf3'}}><div style={{fontSize:11,color:'#52627a'}}>SALES VALUE</div><b style={{fontSize:22,color:'#16803c'}}>{formatRupees(total)}</b></div><div style={{padding:13,borderRadius:12,background:'#fff6e8'}}><div style={{fontSize:11,color:'#52627a'}}>CANCELLED</div><b style={{fontSize:22,color:'#a15c00'}}>{rows.filter(x=>x.status==='cancelled').length}</b></div></div>{permissions?.['sales.manage']===true||permissions?.['employees.manage']===true?<div style={{marginTop:16}}><b>Employee-wise Sales (Employee ID)</b>{byEmployee.map(e=><div key={e.id} style={{display:'flex',justifyContent:'space-between',gap:10,padding:'8px 0',borderBottom:'1px solid #edf0f4',fontSize:12}}><span>{e.id}</span><b>{e.count} Sales · {formatRupees(e.total)}</b></div>)}</div>:null}</>; })()}
+          <h4 style={{margin:'20px 0 8px'}}>Sales List ({salesRecords.length})</h4>
+          {salesRecords.map(sale=>{const customer=Array.isArray(sale.customer)?sale.customer[0]:sale.customer;const items=Array.isArray(sale.items)?sale.items:[];const pendingUndo=correctionRequests.some(r=>r.module==='sales_undo'&&r.record_ref===sale.sale_code&&r.status==='pending');return <article key={sale.id} style={{border:'1px solid #e1e8f3',borderRadius:12,padding:13,marginTop:9,background:'#fff'}}><div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><b style={{color:'#12366e'}}>{sale.sale_code}</b><b style={{fontSize:11,color:sale.status==='completed'?'#16803c':sale.status==='cancelled'?'#b42318':'#9a6700'}}>{String(sale.status||'unknown').toUpperCase()}</b></div><div style={{fontSize:12,color:'#667085',marginTop:5}}>{new Date(sale.sale_date+'T00:00:00').toLocaleDateString('en-IN')} · {customer?.full_name||'Customer'} · {customer?.mobile_number||'Mobile N/A'}</div><div style={{fontSize:13,marginTop:7}}>{items.map((it,i)=><div key={it.id||i}>{it.product_name||it.product_category} × {it.quantity} · {formatRupees(Number(it.quantity||0)*Number(it.unit_price||0))}</div>)}</div><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap',marginTop:9}}><b>Sale Total: {formatRupees(saleLineTotal(sale))}</b>{sale.status==='completed'&&<button type="button" disabled={busy||pendingUndo} onClick={()=>requestSaleUndo(sale)} style={{...btn,background:pendingUndo?'#fff1cf':'#a83232',color:pendingUndo?'#80520a':'#fff'}}>{pendingUndo?'Undo Approval Pending':'Request Undo'}</button>}</div></article>})}
+          {!salesRecords.length&&<p style={{color:'#667085'}}>Sales Records లేవు లేదా మీకు Sales View Permission లేదు.</p>}
+          <p style={{fontSize:11,color:'#8a5a00',background:'#fff7e8',padding:10,borderRadius:9,marginTop:12}}>Undo Request పంపితే Sale వెంటనే Cancel కాదు. Admin పరిశీలించి, Payment, Incentive, Stock, Exchange, Installation, Follow-up ప్రభావాలను సరిచూసిన తర్వాతే రద్దు చేయాలి. పాత Sale రికార్డు Delete చేయకూడదు.</p>
+        </section>
+        <section style={panel}><h3>My Records</h3><p>Leads: {leads.length} · Follow-ups: {followups.length} · Sales: {salesRecords.length}</p></section>
         <section style={panel}><h3>నా Lead Records ({leads.length})</h3>{leads.map(leadCard)}{!leads.length&&<p>మీకు సంబంధించిన Leads లేవు.</p>}</section>
         <section style={panel}><h3>నా Follow-up Records ({followups.length})</h3>{followups.map(f=>{const lead=leads.find(x=>x.id===f.lead_id);const customer=lead?customerFor(lead):{};const phone=customer.mobile_number||'';return <div key={f.id} style={{padding:'10px 0',borderBottom:'1px solid #edf0f4'}}><b>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</b><div style={{fontSize:13,margin:'5px 0'}}>{new Date(f.scheduled_at).toLocaleString('en-IN')} · {f.status} · {f.followup_notes||f.customer_response||'—'}</div>{phone&&<div style={{display:'flex',gap:8}}><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></div>}</div>})}{!followups.length&&<p>Follow-ups లేవు.</p>}</section>
       </>}
