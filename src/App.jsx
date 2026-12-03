@@ -248,18 +248,20 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     setCustomerPhotoStatus('Photo Upload ప్రారంభమైంది...');
     try {
       const ext = (customerPhotoFile.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-      const path = `${leadCustomerMatch.id}/${Date.now()}.${ext}`;
+      // Keep one replaceable profile-photo object per customer; repeated uploads overwrite it.
+      const path = `${leadCustomerMatch.id}/profile.${ext}`;
       setCustomerPhotoStatus('1/3 · Photo Storageలో Upload అవుతోంది...');
       const { error: uploadError } = await supabase.storage.from('customer-photos').upload(path, customerPhotoFile, { upsert: true, contentType: customerPhotoFile.type });
       if (uploadError) throw new Error('Storage Upload: ' + uploadError.message);
 
       setCustomerPhotoStatus('2/3 · Customer Recordలో Photo Path Save అవుతోంది...');
-      const { data: savedCustomer, error: updateError } = await supabase.from('customers')
-        .update({ photo_path: path }).eq('id', leadCustomerMatch.id)
-        .select('id,photo_path').maybeSingle();
-      if (updateError) throw new Error('Customer Record Save: ' + updateError.message);
-      if (!savedCustomer?.id || savedCustomer.photo_path !== path) {
-        throw new Error('Photo Storageలో Upload అయింది, కానీ Customer Recordలో Photo Path Save కాలేదు. Customers UPDATE permission / RLS Policy పరిశీలించాలి.');
+      const { data: savedCustomer, error: updateError } = await supabase.rpc('dk_update_customer_photo_path', {
+        p_customer_id: leadCustomerMatch.id,
+        p_photo_path: path
+      });
+      if (updateError) throw new Error('Customer Photo Path Save: ' + updateError.message);
+      if (!savedCustomer?.success || savedCustomer.photo_path !== path) {
+        throw new Error(savedCustomer?.message || 'Customer Recordలో Photo Path Save కాలేదు.');
       }
 
       setCustomerPhotoStatus('3/3 · Photo Preview తయారవుతోంది...');
