@@ -85,6 +85,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [customerPhotoFile, setCustomerPhotoFile] = useState(null);
   const [customerPhotoPreview, setCustomerPhotoPreview] = useState('');
   const [customerPhotoUploading, setCustomerPhotoUploading] = useState(false);
+  const [customerPhotoStatus, setCustomerPhotoStatus] = useState('');
   const [leadMobileSearching, setLeadMobileSearching] = useState(false);
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
   const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:''});
@@ -244,22 +245,38 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     if (!customerPhotoFile.type.startsWith('image/')) { setNotice('JPG, PNG లేదా WEBP Image మాత్రమే ఎంచుకోండి.'); return; }
     if (customerPhotoFile.size > 5 * 1024 * 1024) { setNotice('Photo 5 MB కంటే తక్కువగా ఉండాలి.'); return; }
     setCustomerPhotoUploading(true); setNotice('');
+    setCustomerPhotoStatus('Photo Upload ప్రారంభమైంది...');
     try {
       const ext = (customerPhotoFile.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
       const path = `${leadCustomerMatch.id}/${Date.now()}.${ext}`;
+      setCustomerPhotoStatus('1/3 · Photo Storageలో Upload అవుతోంది...');
       const { error: uploadError } = await supabase.storage.from('customer-photos').upload(path, customerPhotoFile, { upsert: true, contentType: customerPhotoFile.type });
-      if (uploadError) throw uploadError;
-      const { data: publicData } = supabase.storage.from('customer-photos').createSignedUrl(path, 3600);
-      const photoUrl = publicData?.signedUrl;
-      if (!photoUrl) throw new Error('Photo URL పొందలేకపోయాం.');
-      const { error: updateError } = await supabase.from('customers').update({ photo_path: path }).eq('id', leadCustomerMatch.id);
-      if (updateError) throw updateError;
+      if (uploadError) throw new Error('Storage Upload: ' + uploadError.message);
+
+      setCustomerPhotoStatus('2/3 · Customer Recordలో Photo Path Save అవుతోంది...');
+      const { data: savedCustomer, error: updateError } = await supabase.from('customers')
+        .update({ photo_path: path }).eq('id', leadCustomerMatch.id)
+        .select('id,photo_path').maybeSingle();
+      if (updateError) throw new Error('Customer Record Save: ' + updateError.message);
+      if (!savedCustomer?.id || savedCustomer.photo_path !== path) {
+        throw new Error('Photo Storageలో Upload అయింది, కానీ Customer Recordలో Photo Path Save కాలేదు. Customers UPDATE permission / RLS Policy పరిశీలించాలి.');
+      }
+
+      setCustomerPhotoStatus('3/3 · Photo Preview తయారవుతోంది...');
+      const { data: signedData, error: signedError } = await supabase.storage.from('customer-photos').createSignedUrl(path, 3600);
+      if (signedError) throw new Error('Photo Preview: ' + signedError.message);
+      const photoUrl = signedData?.signedUrl;
+      if (!photoUrl) throw new Error('Photo Preview URL పొందలేకపోయాం.');
+
       setLeadCustomerMatch(current => ({ ...current, photo_path: path }));
       setCustomerPhotoPreview(photoUrl);
       setCustomerPhotoFile(null);
-      setNotice('Customer Photo విజయవంతంగా Upload అయింది.');
+      setCustomerPhotoStatus('✓ Customer Photo విజయవంతంగా Save అయింది. Desktopలో కూడా కనిపిస్తుంది.');
+      setNotice('Customer Photo విజయవంతంగా Upload & Save అయింది.');
     } catch (err) {
-      setNotice('Photo Upload కాలేదు: ' + (err.message || 'Unknown error') + ' · ముందుగా Customer Photo SQL Migration అమలు చేయండి.');
+      const message = err.message || 'Unknown error';
+      setCustomerPhotoStatus('✕ Save కాలేదు: ' + message);
+      setNotice('Photo Upload / Save కాలేదు: ' + message);
     } finally { setCustomerPhotoUploading(false); }
   }
 
@@ -504,7 +521,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                   <div style={{fontSize:12,color:'#64748b',marginTop:5}}>{leadCustomerMatch?.address || leadForm.address || 'Address not added'}</div>
                   <div style={{marginTop:16,textAlign:'left',paddingTop:14,borderTop:'1px solid #edf0f5'}}>
                     <label style={{fontSize:12,fontWeight:800,color:'#344767'}}>Customer Photo Upload</label>
-                    <input type="file" accept="image/*" onChange={e=>{const f=e.target.files?.[0];setCustomerPhotoFile(f||null);setCustomerPhotoPreview(f?URL.createObjectURL(f):(customerPhotoPreview || ''));}} style={{display:'block',width:'100%',fontSize:12,marginTop:8}}/>
+                    <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{const f=e.target.files?.[0];setCustomerPhotoFile(f||null);setCustomerPhotoStatus(f ? `ఎంచుకున్న Photo: ${f.name} · Save చేయడానికి Upload Photo నొక్కండి.` : '');if(f)setCustomerPhotoPreview(URL.createObjectURL(f));}} style={{display:'block',width:'100%',fontSize:12,marginTop:8}}/>
+                    {customerPhotoStatus && <div role="status" aria-live="polite" style={{marginTop:9,padding:10,borderRadius:9,background:customerPhotoStatus.startsWith('✓')?'#e9f8ee':customerPhotoStatus.startsWith('✕')?'#fff0f0':'#eef5ff',color:customerPhotoStatus.startsWith('✓')?'#176b36':customerPhotoStatus.startsWith('✕')?'#a12626':'#174a83',fontSize:12,fontWeight:700,lineHeight:1.5,overflowWrap:'anywhere'}}>{customerPhotoStatus}</div>}
                     <button type="button" disabled={customerPhotoUploading || !customerPhotoFile || !leadCustomerMatch?.id} onClick={uploadCustomerPhoto} style={{...btn,width:'100%',marginTop:9,background:'#c59a42',color:'#14213d'}}>{customerPhotoUploading?'Uploading...':'Upload Photo'}</button>
                     {!leadCustomerMatch?.id && <div style={{fontSize:11,color:'#8a5a12',marginTop:7}}>కొత్త Customer Photoను Lead Save చేసిన తర్వాత మళ్లీ Search చేసి Upload చేయండి.</div>}
                   </div>
