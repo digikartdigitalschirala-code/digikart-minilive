@@ -113,6 +113,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [saleLeadSearching, setSaleLeadSearching] = useState(false);
   const [saleLeadSelected, setSaleLeadSelected] = useState(null);
   const [saleItems, setSaleItems] = useState([emptySaleItem()]);
+  const [saleSuccess, setSaleSuccess] = useState(null);
   const updateSaleItem = (index, patch) => setSaleItems(items => items.map((item, i) => i === index ? {...item, ...patch} : item));
   const addSaleItem = () => setSaleItems(items => [...items, emptySaleItem()]);
   const removeSaleItem = (index) => setSaleItems(items => items.length > 1 ? items.filter((_, i) => i !== index) : items);
@@ -197,15 +198,6 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     return customersById[lead?.customer_id] || joined;
   }
   function phoneDigits(value) { return String(value || '').replace(/\D/g, ''); }
-  // Accept 10-digit Indian mobile, 91XXXXXXXXXX, and +91XXXXXXXXXX.
-  // Always compare/search using the final 10 digits to avoid country-code mismatches.
-  function normalizeIndianMobile(value) {
-    const digits = phoneDigits(value);
-    if (digits.length === 10) return digits;
-    if (digits.length === 12 && digits.startsWith('91')) return digits.slice(-10);
-    if (digits.length === 13 && digits.startsWith('091')) return digits.slice(-10);
-    return '';
-  }
   function whatsappHref(value) {
     let number = phoneDigits(value);
     if (number.length === 10) number = '91' + number;
@@ -698,22 +690,20 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }
 
   async function searchSaleLeadByMobile() {
-    const mobile = normalizeIndianMobile(saleSearchMobile);
-    if (!mobile) { setNotice('దయచేసి 10 అంకెల Mobile Number లేదా 91 / +91తో కూడిన సరైన Number ఇవ్వండి.'); return; }
+    const mobile = phoneDigits(saleSearchMobile);
+    if (mobile.length !== 10) { setNotice('దయచేసి సరైన 10 అంకెల Customer Mobile Number ఇవ్వండి.'); return; }
     setSaleLeadSearching(true); setSaleLeadMatches([]); setSaleLeadId(''); setSaleLeadSelected(null); setNotice('');
     try {
-      // Database/RLS search: do not depend on the first 150 Leads loaded for the dashboard.
-      const variants = [mobile, '91' + mobile, '+91' + mobile, '091' + mobile];
       const { data, error } = await supabase
         .from('leads')
         .select('id,lead_code,customer_id,product_category,product_brand_model,status,created_at,original_lead_owner_id,customer:customers!inner(id,full_name,mobile_number,address)')
-        .in('customer.mobile_number', variants)
+        .in('customer.mobile_number', [mobile, '91' + mobile, '+91' + mobile])
         .order('created_at', { ascending: false })
-        .limit(100);
+        .limit(50);
       if (error) throw error;
-      const matches = (data || []).filter(row => normalizeIndianMobile(row.customer?.mobile_number) === mobile);
+      const matches = (data || []).filter(row => phoneDigits(row.customer?.mobile_number) === mobile);
       setSaleLeadMatches(matches);
-      if (!matches.length) setNotice('ఈ Mobile Numberకు Leads కనబడలేదు లేదా మీ Login‌కు అనుమతి ఉన్న Lead లేదు. Number / Access తనిఖీ చేయండి.');
+      if (!matches.length) setNotice('ఈ Mobile Numberకు Leads కనబడలేదు. సరైన Numberతో మళ్లీ Search చేయండి.');
     } catch (err) {
       setNotice('Lead Search చేయలేకపోయాం: ' + (err.message || 'Unknown error'));
     } finally { setSaleLeadSearching(false); }
@@ -729,9 +719,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
   async function createSale(e) {
     e.preventDefault();
-    if (!saleLeadId || !saleLeadSelected) { setNotice('Sale Entry ముందు Customer Mobile Number Search చేసి సరైన Lead ఎంచుకోండి.'); return; } setBusy(true); setNotice('');
+    if (!saleLeadId || !saleLeadSelected) { setNotice('Sale Entry ముందు Customer Mobile Number Search చేసి సరైన Lead ఎంచుకోండి.'); return; }
+    setBusy(true); setNotice(''); setSaleSuccess(null);
     try {
-      const chosenLead = saleLeadSelected?.id === saleLeadId ? saleLeadSelected : null;
+      const chosenLead = leads.find(x => x.id === saleLeadId);
       if (!chosenLead) throw new Error('దయచేసి సరైన Lead ఎంచుకోండి.');
       if (!saleItems.length) throw new Error('కనీసం ఒక Product జోడించండి.');
       const items = saleItems.map((item, index) => {
@@ -755,21 +746,43 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           exchange_followup_due_at: item.exchange && !item.old_received && item.exchange_due_at ? new Date(item.exchange_due_at).toISOString() : null
         };
       });
+      const customerMobile = saleSearchMobile || saleLeadSelected.customer?.mobile_number || '';
       const { data, error } = await supabase.rpc('dk_create_sale_multi', {
-        p_lead_id: chosenLead.id,
-        p_remarks: null,
-        p_items: items
+        p_lead_id: chosenLead.id, p_remarks: null, p_items: items
       });
       if (error) throw error;
+
+      // Read the employee's actual allocated incentive for this saved sale. Never estimate it in the UI.
+      let employeeIncentive = 0;
+      let incentiveStatus = 'ఇంకా Incentive Record తయారు కాలేదు';
+      let saleCode = data?.sale_code || '';
+      if (saleCode) {
+        const saleLookup = await supabase.from('sales').select('id,sale_code').eq('sale_code', saleCode).maybeSingle();
+        if (!saleLookup.error && saleLookup.data?.id) {
+          const itemLookup = await supabase.from('sale_items').select('id').eq('sale_id', saleLookup.data.id);
+          const itemIds = (itemLookup.data || []).map(x => x.id);
+          if (itemIds.length) {
+            const recordLookup = await supabase.from('incentive_records').select('id,calculation_status,payment_status').in('sale_item_id', itemIds);
+            const recordIds = (recordLookup.data || []).map(x => x.id);
+            if (recordIds.length) {
+              const allocationLookup = await supabase.from('incentive_allocations').select('amount,incentive_record_id').eq('employee_id', employeeId).in('incentive_record_id', recordIds);
+              employeeIncentive = (allocationLookup.data || []).reduce((sum, row) => sum + Number(row.amount || 0), 0);
+              const statuses = recordLookup.data || [];
+              incentiveStatus = statuses.some(x => x.calculation_status === 'pending_approval') ? 'Admin Approval Pending' : statuses.some(x => x.payment_status === 'paid') ? 'Paid' : statuses.some(x => x.calculation_status === 'approved') ? 'Approved · Payment Pending' : 'Incentive status update అవుతోంది';
+            }
+          }
+        }
+      }
       const resultItems = Array.isArray(data?.items) ? data.items : [];
       const installCount = resultItems.filter(x => x.installation_task_created).length;
       const exchangeCount = resultItems.filter(x => x.exchange_status === 'pending').length;
       const receivedCount = resultItems.filter(x => x.exchange_status === 'received').length;
-      setNotice(`Sale ${data?.sale_code || ''} విజయవంతంగా నమోదు అయింది. Products: ${resultItems.length}. Installation Tasks: ${installCount}. Exchange Pending: ${exchangeCount}. Exchange Received: ${receivedCount}. Incentive Approval Admin వద్ద తనిఖీ చేయాలి.`);
-      setSaleLeadId(''); setSaleItems([emptySaleItem()]);
+      setSaleSuccess({ saleCode, mobile: customerMobile, customerName: saleLeadSelected.customer?.full_name || 'Customer', productCount: items.length, incentive: employeeIncentive, incentiveStatus, installCount, exchangeCount, receivedCount, createdAt: new Date().toLocaleString('en-IN') });
+      setNotice('');
+      setSaleLeadId(''); setSaleLeadSelected(null); setSaleLeadMatches([]); setSaleItems([emptySaleItem()]);
       await loadData();
     } catch(err) {
-      setNotice('Sale సేవ్ కాలేదు: ' + (err.message || 'Unknown error'));
+      setNotice('❌ SALE SAVE FAILED: ' + (err.message || 'Unknown error'));
     } finally { setBusy(false); }
   }
 
@@ -949,23 +962,56 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           </div>
         </section>;
       })()}
+      {saleSuccess && <div role="dialog" aria-modal="true" aria-label="Sale success celebration" style={{position:'fixed',inset:0,zIndex:9999,background:'radial-gradient(circle at 50% 35%,#263f9b 0%,#10184b 52%,#080d2b 100%)',display:'grid',placeItems:'center',padding:16,overflowY:'auto'}}>
+        <style>{`
+          @keyframes dkSalePop{0%{transform:scale(.45) rotate(-8deg);opacity:0}65%{transform:scale(1.08) rotate(2deg);opacity:1}100%{transform:scale(1);opacity:1}}
+          @keyframes dkSaleGlow{0%,100%{filter:drop-shadow(0 0 8px #ffe66d)}50%{filter:drop-shadow(0 0 25px #ff4fd8)}}
+          @keyframes dkSaleConfetti{0%{transform:translateY(-12vh) rotate(0deg);opacity:1}100%{transform:translateY(105vh) rotate(760deg);opacity:0}}
+          @keyframes dkSaleShine{0%{background-position:-200% 0}100%{background-position:200% 0}}
+          .dk-sale-confetti{position:fixed;top:-25px;left:var(--x);font-size:var(--s);animation:dkSaleConfetti var(--d) linear infinite;animation-delay:var(--delay);pointer-events:none}
+          .dk-sale-hero{animation:dkSalePop .7s cubic-bezier(.2,.9,.2,1) both}
+          .dk-sale-money{animation:dkSaleGlow 1.6s ease-in-out infinite;background:linear-gradient(90deg,#fff5a8,#ffd54a,#fff,#ffb7ec,#fff5a8);background-size:200% auto;background-clip:text;-webkit-background-clip:text;color:transparent}
+          @media(prefers-reduced-motion:reduce){.dk-sale-confetti,.dk-sale-hero,.dk-sale-money{animation:none!important}}
+        `}</style>
+        {Array.from({length:34},(_,i)=><span key={i} className="dk-sale-confetti" style={{'--x':`${(i*37)%100}%`,'--s':`${16+(i%4)*7}px`,'--d':`${3.2+(i%5)*.65}s`,'--delay':`${-(i%7)*.7}s`}}>{['🎉','✨','🎊','💎','⭐','💰'][i%6]}</span>)}
+        <div className="dk-sale-hero" style={{position:'relative',zIndex:1,width:'min(620px,100%)',borderRadius:30,padding:'clamp(22px,5vw,42px)',textAlign:'center',background:'linear-gradient(145deg,#fffdf0 0%,#fff 42%,#fff0fa 100%)',border:'4px solid #ffd95a',boxShadow:'0 0 0 7px #ffffff20,0 25px 90px #0008',color:'#18245a'}}>
+          <div style={{fontSize:15,fontWeight:1000,letterSpacing:4,color:'#b36a00'}}>DIGI KART DIGITALS</div>
+          <div style={{fontSize:62,lineHeight:1.2,margin:'8px 0'}}>🏆🎉💐</div>
+          <div style={{fontSize:'clamp(34px,8vw,64px)',fontWeight:1000,letterSpacing:2,lineHeight:1.05,background:'linear-gradient(90deg,#ff6a00,#e6007e,#5b39d6)',backgroundClip:'text',WebkitBackgroundClip:'text',color:'transparent'}}>SALE!</div>
+          <div style={{fontSize:'clamp(18px,4vw,27px)',fontWeight:900,marginTop:10,color:'#142d72'}}>అద్భుతమైన విజయం! మీరు Sale సాధించారు!</div>
+          <div style={{fontSize:15,fontWeight:700,color:'#6b4a14',marginTop:8}}>మీ కష్టం… మీ విజయం… మీ EARNING! 🚀</div>
+          <div style={{margin:'22px auto 14px',padding:'18px 12px',borderRadius:22,background:'linear-gradient(120deg,#101d62,#3822a8 55%,#9b1d91)',boxShadow:'0 12px 28px #4c36a744',color:'#fff'}}>
+            <div style={{fontSize:13,fontWeight:800,letterSpacing:2,color:'#ffe99b'}}>YOUR INCENTIVE EARNING</div>
+            <div className="dk-sale-money" style={{fontSize:'clamp(42px,10vw,68px)',fontWeight:1000,lineHeight:1.25}}>₹{Number(saleSuccess.incentive||0).toLocaleString('en-IN',{maximumFractionDigits:2})}</div>
+            <div style={{fontSize:12,fontWeight:700,color:'#fff'}}>మీ ఈ Sale పై మీకు కేటాయించిన Incentive</div>
+          </div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:9,textAlign:'left',fontSize:13,marginTop:14}}>
+            <div style={{background:'#f0f5ff',padding:11,borderRadius:12}}><div style={{color:'#667085'}}>Sale Code</div><b>{saleSuccess.saleCode || 'Saved'}</b></div>
+            <div style={{background:'#f0f5ff',padding:11,borderRadius:12}}><div style={{color:'#667085'}}>Customer Mobile</div><b>{saleSuccess.mobile || '—'}</b></div>
+            <div style={{background:'#f0f5ff',padding:11,borderRadius:12}}><div style={{color:'#667085'}}>Products Sold</div><b>{saleSuccess.productCount}</b></div>
+            <div style={{background:'#f0f5ff',padding:11,borderRadius:12}}><div style={{color:'#667085'}}>Incentive Status</div><b style={{color:'#9a5b00'}}>{saleSuccess.incentiveStatus}</b></div>
+          </div>
+          <div style={{marginTop:16,fontSize:14,fontWeight:900,color:'#13804a'}}>🔥 Keep Going! మరిన్ని Sales… మరింత Incentive… మరింత Success! 🔥</div>
+          <button type="button" onClick={()=>{setSaleSuccess(null);setActive('sales');}} style={{marginTop:20,width:'100%',padding:'15px 20px',border:0,borderRadius:14,background:'linear-gradient(90deg,#ff7a00,#ed176b,#6539d7)',color:'#fff',fontSize:17,fontWeight:1000,letterSpacing:.5,cursor:'pointer',boxShadow:'0 8px 20px #d82c8055'}}>🚀 NEXT SALE START చేయండి</button>
+        </div>
+      </div>}
       {active==='sales' && canSales && <form onSubmit={createSale} style={panel}>
         <h3>Sale Entry – Multiple Products</h3>
         <section style={{background:'#f3f7ff',border:'1px solid #d6e2f5',borderRadius:12,padding:14,marginBottom:16}}>
           <h4 style={{margin:'0 0 10px',color:'#17366f'}}>ముందుగా Customer Mobile Numberతో Lead Search చేయండి</h4>
           <div style={{display:'grid',gridTemplateColumns:'minmax(180px,1fr) auto',gap:9,alignItems:'end'}}>
-            <div>{label('Customer Mobile Number *')}<input inputMode="tel" value={saleSearchMobile} onChange={e=>{setSaleSearchMobile(e.target.value);setSaleLeadMatches([]);setSaleLeadId('');setSaleLeadSelected(null);}} style={field} placeholder="10 అంకెలు లేదా +91తో Mobile Number"/></div>
-            <button type="button" disabled={saleLeadSearching || !normalizeIndianMobile(saleSearchMobile)} onClick={searchSaleLeadByMobile} style={{...btn,background:'#174b91',minHeight:42}}>{saleLeadSearching?'Searching...':'Search Leads'}</button>
+            <div>{label('Customer Mobile Number *')}<input inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={saleSearchMobile} onChange={e=>{setSaleSearchMobile(e.target.value.replace(/\D/g,'').slice(0,10));setSaleLeadMatches([]);setSaleLeadId('');setSaleLeadSelected(null);}} style={field} placeholder="10 అంకెల Mobile Number"/></div>
+            <button type="button" disabled={saleLeadSearching || saleSearchMobile.length!==10} onClick={searchSaleLeadByMobile} style={{...btn,background:'#174b91',minHeight:42}}>{saleLeadSearching?'Searching...':'Search Leads'}</button>
           </div>
           {saleLeadMatches.length>0&&<div style={{marginTop:12,display:'grid',gap:8}}>
             <b style={{fontSize:13}}>ఈ Numberకు సంబంధించిన Leads ({saleLeadMatches.length})</b>
             {saleLeadMatches.map(lead=><button type="button" key={lead.id} onClick={()=>chooseSaleLead(lead)} style={{textAlign:'left',padding:12,borderRadius:10,border:saleLeadId===lead.id?'2px solid #16834b':'1px solid #d7e0ed',background:saleLeadId===lead.id?'#effaf3':'#fff',cursor:'pointer'}}>
               <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><b>{lead.customer?.full_name || 'Customer'} · {lead.lead_code}</b><span style={{fontSize:11,fontWeight:700,color:saleLeadId===lead.id?'#16834b':'#667085'}}>{saleLeadId===lead.id?'SELECTED':'SELECT'}</span></div>
               <div style={{fontSize:12,color:'#475467',marginTop:4}}>📱 {lead.customer?.mobile_number} · Product: {lead.product_category || '—'} {lead.product_brand_model || ''}</div>
-              <div style={{fontSize:11,color:'#667085',marginTop:3}}>Status: {lead.status} · Owner ID: {lead.original_lead_owner_id || '—'} · Lead Date: {lead.created_at ? new Date(lead.created_at).toLocaleDateString('en-IN') : '—'}</div>
+              <div style={{fontSize:11,color:'#667085',marginTop:3}}>Status: {lead.status} · Lead Date: {lead.created_at ? new Date(lead.created_at).toLocaleDateString('en-IN') : '—'}</div>
             </button>)}
           </div>}
-          {saleLeadSelected&&<div style={{marginTop:10,padding:11,borderRadius:9,background:'#eaf8ef',border:'1px solid #b9dfc6',fontSize:13}}><b>Selected Lead:</b> {saleLeadSelected.customer?.full_name} · {saleLeadSelected.lead_code}<br/>Product: {saleLeadSelected.product_category || '—'} · Original Lead Owner ID: {saleLeadSelected.original_lead_owner_id || '—'}<br/>Sale Entryలో నమోదు చేసే Product వివరాలే Sale Item మరియు Incentive Calculationకు ఉపయోగించబడతాయి.</div>}
+          {saleLeadSelected&&<div style={{marginTop:10,padding:11,borderRadius:9,background:'#eaf8ef',border:'1px solid #b9dfc6',fontSize:13}}><b>Selected Lead:</b> {saleLeadSelected.customer?.full_name} · {saleLeadSelected.lead_code}<br/><b>Customer Mobile:</b> {saleSearchMobile || saleLeadSelected.customer?.mobile_number || '—'}<br/>Product: {saleLeadSelected.product_category} · Owner ID: {saleLeadSelected.original_lead_owner_id}</div>}
         </section>
         {saleItems.map((item,index)=><section key={index} style={{border:'1px solid #d8e0eb',borderRadius:12,padding:14,marginBottom:14,background:'#fbfcfe'}}>
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><h4 style={{margin:'0 0 10px'}}>Product {index+1} {index===0?'(Lead Product)':'(Additional Product)'}</h4>{saleItems.length>1&&<button type="button" onClick={()=>removeSaleItem(index)} style={{...btn,background:'#b42318',padding:'7px 10px'}}>Remove Item</button>}</div>
