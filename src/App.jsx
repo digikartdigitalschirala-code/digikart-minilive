@@ -114,7 +114,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     setBusy(true); setNotice('');
     const [l, f, contactResult, i, exchangeResult, reopenResult, queryResult] = await Promise.all([
       (canLeads || canSales) ? supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source,customer:customers(id,full_name,mobile_number,address,photo_path)').order('created_at',{ascending:false}).limit(150) : Promise.resolve({data:[],error:null}),
-      canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
+      canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_by,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,item:sale_items(product_name,brand,model,detail:sale_installation_details(installation_address,customer_contact_number))').order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
       canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(full_name,mobile_number),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
@@ -162,6 +162,15 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     return number ? `https://wa.me/${number}` : '#';
   }
   function leadFollowups(leadId) { return followups.filter(x => x.lead_id === leadId); }
+  // Admin assignments are represented by follow-up rows created by Admin and assigned to this employee.
+  const adminAssignedFollowups = followups.filter(f => f.task_assignee_id === employeeId && f.created_by && f.created_by !== employeeId);
+  const adminAssignedLeadIds = new Set(adminAssignedFollowups.map(f => f.lead_id));
+  const myOwnLeads = leads.filter(l => l.original_lead_owner_id === employeeId);
+  const adminAssignedLeads = leads.filter(l => adminAssignedLeadIds.has(l.id) && l.original_lead_owner_id !== employeeId);
+  const myOwnFollowups = followups.filter(f => {
+    const lead = leads.find(l => l.id === f.lead_id);
+    return lead?.original_lead_owner_id === employeeId && !adminAssignedFollowups.some(a => a.id === f.id);
+  });
   function leadContactAttempts(leadId) { return contactAttempts.filter(x => x.lead_id === leadId); }
   function attemptDraft(leadId) { return attemptDrafts[leadId] || { method: 'call', result: '', notes: '' }; }
   function updateAttemptDraft(leadId, patch) { setAttemptDrafts(current => ({ ...current, [leadId]: { ...attemptDraft(leadId), ...patch } })); }
@@ -694,7 +703,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>శుభోదయం, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{new Date().toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
           <section className="dk-welcome"><div style={{fontSize:25,fontWeight:800}}>ఈరోజు మీ లక్ష్యాలను సాధిద్దాం!</div><div style={{marginTop:8,opacity:.9}}>Generate Leads · Follow-up · Close Sales · Serve Customers</div></section>
           <div className="dk-kpis">
-            <button type="button" className="dk-kpi" onClick={()=>setActive('myleads')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open My Leads"><div style={{color:'#71809b',fontSize:13}}>My Leads</div><b style={{fontSize:27}}>{leads.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW RECORDS ↗</div></button>
+            <button type="button" className="dk-kpi" onClick={()=>setActive('myleads')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open My Leads"><div style={{color:'#71809b',fontSize:13}}>My Leads</div><b style={{fontSize:27}}>{myOwnLeads.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW RECORDS ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('followups')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open Follow-up Records"><div style={{color:'#71809b',fontSize:13}}>My Follow-ups</div><b style={{fontSize:27}}>{followups.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW FOLLOW-UPS ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('installations')} disabled={!canInstall} style={{cursor:canInstall?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canInstall?1:.55}} title="Open Pending Installations"><div style={{color:'#71809b',fontSize:13}}>Pending Installations</div><b style={{fontSize:27}}>{installations.filter(x=>x.status!=='completed').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW TASKS ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('exchanges')} disabled={!canExchange} style={{cursor:canExchange?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canExchange?1:.55}} title="Open Pending Exchanges"><div style={{color:'#71809b',fontSize:13}}>Pending Exchanges</div><b style={{fontSize:27}}>{exchanges.filter(x=>x.status==='pending').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW EXCHANGES ↗</div></button>
@@ -731,12 +740,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       </>}
       {active==='followups' && (() => {
         const buckets = {
-          overdue: followups.filter(f=>followupBucket(f)==='overdue'),
-          today: followups.filter(f=>followupBucket(f)==='today'),
-          upcoming: followups.filter(f=>followupBucket(f)==='upcoming'),
-          completed: followups.filter(f=>followupBucket(f)==='completed')
+          own: { overdue: myOwnFollowups.filter(f=>followupBucket(f)==='overdue'), today: myOwnFollowups.filter(f=>followupBucket(f)==='today'), upcoming: myOwnFollowups.filter(f=>followupBucket(f)==='upcoming'), completed: myOwnFollowups.filter(f=>followupBucket(f)==='completed') },
+          assigned: { overdue: adminAssignedFollowups.filter(f=>followupBucket(f)==='overdue'), today: adminAssignedFollowups.filter(f=>followupBucket(f)==='today'), upcoming: adminAssignedFollowups.filter(f=>followupBucket(f)==='upcoming'), completed: adminAssignedFollowups.filter(f=>followupBucket(f)==='completed') }
         };
-        const ordered = [...buckets.overdue,...buckets.today,...buckets.upcoming,...buckets.completed];
+        const ownAll = Object.values(buckets.own).flat();
+        const assignedAll = Object.values(buckets.assigned).flat();
+        const totals = { overdue: ownAll.filter(f=>followupBucket(f)==='overdue').length + assignedAll.filter(f=>followupBucket(f)==='overdue').length, today: ownAll.filter(f=>followupBucket(f)==='today').length + assignedAll.filter(f=>followupBucket(f)==='today').length, upcoming: ownAll.filter(f=>followupBucket(f)==='upcoming').length + assignedAll.filter(f=>followupBucket(f)==='upcoming').length, completed: ownAll.filter(f=>followupBucket(f)==='completed').length + assignedAll.filter(f=>followupBucket(f)==='completed').length };
+        const ordered = [...ownAll,...assignedAll];
         const renderFollowup = f => {
           const lead = leads.find(x=>x.id===f.lead_id);
           const customer = lead ? customerFor(lead) : {};
@@ -772,20 +782,23 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <button type="button" onClick={loadData} disabled={busy} style={{...btn,background:'#102d61'}}>↻ Refresh</button>
           </div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10}}>
-            {[['TODAY',buckets.today.length,'ఈరోజు చేయాల్సినవి','#173d75','#eef4ff'],['OVERDUE',buckets.overdue.length,'సమయం దాటినవి','#8f2630','#fff0f0'],['UPCOMING',buckets.upcoming.length,'రాబోయే Follow-ups','#24539a','#edf4ff'],['COMPLETED',buckets.completed.length,'పూర్తి చేసినవి','#176b43','#eaf8f0']].map(([title,count,sub,bg,light])=><div key={title} style={{background:bg,color:'#fff',padding:15,borderRadius:15,boxShadow:'0 5px 16px #102d6115'}}><div style={{fontSize:11,fontWeight:900,letterSpacing:1}}>{title}</div><div style={{fontSize:30,fontWeight:900,lineHeight:1.25,marginTop:5}}>{count}</div><div style={{fontSize:11,opacity:.88}}>{sub}</div></div>)}
-          </div>
-          <div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'17px 0 8px'}}>
-            {Object.entries({overdue:'🔴 Overdue',today:'🟠 Today',upcoming:'🔵 Upcoming',completed:'🟢 Completed'}).map(([key,title])=><button key={key} type="button" onClick={()=>document.getElementById(`dk-followup-${key}`)?.scrollIntoView({behavior:'smooth',block:'start'})} style={{...btn,background:'#fff',color:'#24416d',border:'1px solid #dce5f2'}}>{title} ({buckets[key].length})</button>)}
+            {[['TODAY',totals.today,'ఈరోజు చేయాల్సినవి','#173d75','#eef4ff'],['OVERDUE',totals.overdue,'సమయం దాటినవి','#8f2630','#fff0f0'],['UPCOMING',totals.upcoming,'రాబోయే Follow-ups','#24539a','#edf4ff'],['COMPLETED',totals.completed,'పూర్తి చేసినవి','#176b43','#eaf8f0']].map(([title,count,sub,bg,light])=><div key={title} style={{background:bg,color:'#fff',padding:15,borderRadius:15,boxShadow:'0 5px 16px #102d6115'}}><div style={{fontSize:11,fontWeight:900,letterSpacing:1}}>{title}</div><div style={{fontSize:30,fontWeight:900,lineHeight:1.25,marginTop:5}}>{count}</div><div style={{fontSize:11,opacity:.88}}>{sub}</div></div>)}
           </div>
           {[
-            ['overdue','🔴 URGENT · OVERDUE FOLLOW-UPS',buckets.overdue],
-            ['today','🟠 TODAY’S FOLLOW-UPS',buckets.today],
-            ['upcoming','🔵 UPCOMING FOLLOW-UPS',buckets.upcoming],
-            ['completed','🟢 COMPLETED HISTORY',buckets.completed]
-          ].map(([key,title,items])=><section id={`dk-followup-${key}`} key={key} style={{marginTop:18,scrollMarginTop:18}}>
+            ['own','MY OWN LEAD FOLLOW-UPS',buckets.own],
+            ['assigned','ADMIN ASSIGNED LEAD FOLLOW-UPS',buckets.assigned]
+          ].map(([group,title,groupBuckets])=><section key={group} style={{marginTop:20,paddingTop:14,borderTop:'2px solid #dce5f2'}}>
+            <h3 style={{margin:'0 0 8px',color:group==='own'?'#17366f':'#176b43'}}>{group==='own'?'👤':'📌'} {title}</h3>
+            {[
+              ['overdue','🔴 URGENT · OVERDUE FOLLOW-UPS',groupBuckets.overdue],
+              ['today','🟠 TODAY’S FOLLOW-UPS',groupBuckets.today],
+              ['upcoming','🔵 UPCOMING FOLLOW-UPS',groupBuckets.upcoming],
+              ['completed','🟢 COMPLETED HISTORY',groupBuckets.completed]
+            ].map(([key,title,items])=><section id={`dk-followup-${group}-${key}`} key={key} style={{marginTop:18,scrollMarginTop:18}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><h3 style={{margin:0,color:key==='overdue'?'#a12626':'#17366f',fontSize:15}}>{title}</h3><b style={{fontSize:13,color:'#667085'}}>{items.length}</b></div>
             {items.map(renderFollowup)}
             {!items.length&&<div style={{marginTop:9,padding:16,borderRadius:12,background:'#fff',border:'1px dashed #d5deeb',color:'#7b8799',fontSize:13}}>ఈ విభాగంలో Follow-ups లేవు.</div>}
+          </section>)}
           </section>)}
           <div style={{marginTop:20,padding:14,borderRadius:13,background:'#fff',border:'1px solid #dce5f2'}}>
             <b style={{color:'#17366f'}}>+ Manual Follow-up Schedule</b>
@@ -825,11 +838,14 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       {active==='myleads' && canLeads && <section style={{...panel,padding:20,background:'#f8faff',border:'1px solid #e1e8f3',borderRadius:18}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:4}}>
           <div><div style={{fontSize:11,fontWeight:850,letterSpacing:1.5,color:'#b1842d'}}>DIGI KART DIGITALS · SALES PIPELINE</div><h3 style={{margin:'5px 0 0',fontSize:22,color:'#102d61'}}>My Leads</h3><div style={{fontSize:13,color:'#667085',marginTop:4}}>మీరు నమోదు చేసిన Leads మరియు Customer Follow-up వివరాలు</div></div>
-          <div style={{padding:'10px 16px',borderRadius:13,background:'#102d61',color:'#fff',textAlign:'center',minWidth:76}}><div style={{fontSize:24,fontWeight:850,lineHeight:1.1}}>{leads.length}</div><div style={{fontSize:10,letterSpacing:1}}>TOTAL LEADS</div></div>
+          <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+            <span style={{padding:'10px 14px',borderRadius:12,background:'#102d61',color:'#fff',fontWeight:800}}>Own Leads: {myOwnLeads.length}</span>
+            <span style={{padding:'10px 14px',borderRadius:12,background:'#176b43',color:'#fff',fontWeight:800}}>Admin Assigned: {adminAssignedLeads.length}</span>
+          </div>
           <button type="button" onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'Refresh Leads'}</button>
         </div>
-        {leads.map(leadCard)}
-        {!leads.length&&<div style={{padding:24,textAlign:'center',color:'#667085',background:'#fff',borderRadius:14,marginTop:14}}>ఇంకా Leads లేవు. New Lead ద్వారా నమోదు చేయండి.</div>}
+        <section style={{marginTop:16}}><h3 style={{color:'#17366f'}}>1. My Own Leads ({myOwnLeads.length})</h3>{myOwnLeads.map(leadCard)}{!myOwnLeads.length&&<p style={{color:'#667085'}}>మీ స్వంత Leads లేవు.</p>}</section>
+        <section style={{marginTop:22,borderTop:'1px solid #e1e8f3',paddingTop:14}}><h3 style={{color:'#176b43'}}>2. Admin Assigned Leads ({adminAssignedLeads.length})</h3><p style={{fontSize:13,color:'#667085'}}>Admin మీకు Follow-up కోసం కేటాయించిన ఇతర Employees Leads.</p>{adminAssignedLeads.map(leadCard)}{!adminAssignedLeads.length&&<p style={{color:'#667085'}}>Admin నుంచి మీకు Leads Assign కాలేదు.</p>}</section>
       </section>}
       {active==='records' && <>
         <section style={panel}><h3>My Records</h3><p>Leads: {leads.length} · Follow-ups: {followups.length}</p><button onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'Refresh Records'}</button></section>
