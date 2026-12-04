@@ -1006,7 +1006,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <div style={{marginTop:16,padding:14,background:'#fff',border:'1px solid #dce5f2',borderRadius:14}}>
           <div style={{fontWeight:850,color:'#17366f',marginBottom:10}}>Search & Filters · Leads వెతకండి</div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:9}}>
-            <input type="search" value={myLeadSearch} onChange={e=>setMyLeadSearch(e.target.value)} placeholder="Name / Mobile / Lead ID / Brand / Model" style={field}/>
+            <div style={{gridColumn:'1 / -1',position:'relative',padding:3,borderRadius:13,background:'linear-gradient(110deg,#dbeafe,#bfdbfe)',boxShadow:'0 3px 12px #2563eb18'}}>
+              <span aria-hidden="true" style={{position:'absolute',left:16,top:'50%',transform:'translateY(-50%)',fontSize:20,color:'#1d4ed8',fontWeight:800,pointerEvents:'none'}}>⌕</span>
+              <input type="search" value={myLeadSearch} onChange={e=>setMyLeadSearch(e.target.value)} placeholder="Search Customer Name / Mobile Number / Lead ID / Brand / Model" aria-label="Search leads by customer name, mobile number, lead ID, brand or model" style={{...field,width:'100%',minHeight:54,padding:'14px 16px 14px 48px',border:'2px solid #2563eb',borderRadius:11,background:'#eff6ff',color:'#102d61',fontSize:15,fontWeight:650,boxShadow:'inset 0 1px 3px #1e40af12',outlineColor:'#1d4ed8'}}/>
+            </div>
             <select value={myLeadCategory} onChange={e=>setMyLeadCategory(e.target.value)} style={field}><option value="all">All Categories</option>{myLeadCategories.map(category=><option key={category} value={category}>{category}</option>)}</select>
             <select value={myLeadStatus} onChange={e=>setMyLeadStatus(e.target.value)} style={field}><option value="all">All Status</option>{['new','contacted','qualified','converted','closed','sold','lost'].map(status=><option key={status} value={status}>{status.replaceAll('_',' ').toUpperCase()}</option>)}</select>
             <div><div style={{fontSize:11,fontWeight:700,color:'#667085',marginBottom:4}}>Created From</div><input type="date" value={myLeadFromDate} onChange={e=>setMyLeadFromDate(e.target.value)} style={field}/></div>
