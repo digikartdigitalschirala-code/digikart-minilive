@@ -812,6 +812,28 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           const overdue = bucket==='overdue';
           const accent = overdue ? '#b42318' : bucket==='today' ? '#b7791f' : bucket==='completed' ? '#16803c' : '#24539a';
           const draft = rescheduleDrafts[f.id] || '';
+          const leadAttempts = lead ? leadContactAttempts(lead.id) : [];
+          const showAllAttempts = !!expandedAttemptHistory[lead?.id];
+          const visibleLeadAttempts = showAllAttempts ? leadAttempts : leadAttempts.slice(0, 5);
+          const attemptResultInfo = value => {
+            const map = {
+              connected:['Customer Matladaru','success'],
+              not_answered:['Response Raledu','danger'],
+              busy:['Line Busy','warning'],
+              switched_off:['Phone Off','muted'],
+              call_later:['Later Call Cheyyamannaru','warning'],
+              not_interested:['Interest Ledu','muted'],
+              whatsapp_replied:['WhatsApp Reply Vachindi','success'],
+              no_reply:['Reply Raledu','danger']
+            };
+            return map[value] || [String(value || '—').replaceAll('_',' '),'muted'];
+          };
+          const attemptTone = kind => ({
+            success:{bg:'#dcfce7',color:'#166534'},
+            danger:{bg:'#fee2e2',color:'#b42318'},
+            warning:{bg:'#fef3c7',color:'#92400e'},
+            muted:{bg:'#edf2f7',color:'#475467'}
+          }[kind] || {bg:'#edf2f7',color:'#475467'});
           return <article key={f.id} style={{background:'#fff',border:`1px solid ${overdue?'#f2b8b8':'#e1e8f2'}`,borderLeft:`5px solid ${accent}`,borderRadius:15,padding:15,marginTop:11,boxShadow:overdue?'0 5px 20px #b4231818':'0 3px 12px #102d610a'}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:10,flexWrap:'wrap'}}>
               <div><div style={{fontWeight:850,fontSize:16,color:'#142d58'}}>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</div><div style={{fontSize:13,color:'#667085',marginTop:4}}>{lead?.product_category||'Product'} · {phone||'Mobile unavailable'}</div></div>
@@ -821,7 +843,24 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <span>🗓 {new Date(f.scheduled_at).toLocaleDateString('en-IN')}</span><b style={{color:accent}}>⏰ {new Date(f.scheduled_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</b>
               {overdue&&<b style={{color:'#b42318'}}>Time Missed · Action Required</b>}
             </div>
-            {(f.followup_notes||f.customer_response)&&<div style={{fontSize:13,color:'#667085',marginTop:8,whiteSpace:'pre-wrap'}}>{f.customer_response||''}{f.followup_notes?` · ${f.followup_notes}`:''}</div>}
+            {f.customer_response&&<div style={{marginTop:9,padding:'9px 11px',borderRadius:9,background:'#f0f7ff',borderLeft:'3px solid #3974bd',fontSize:12,color:'#344767'}}><b>Customer Response:</b> {f.customer_response}</div>}
+            {f.followup_notes&&<details style={{marginTop:8,border:'1px solid #e2e8f0',borderRadius:9,background:'#f8fafc',padding:'8px 10px'}}><summary style={{cursor:'pointer',fontSize:12,fontWeight:800,color:'#52627a'}}>Schedule Notes / System History</summary><div style={{fontSize:12,color:'#667085',marginTop:7,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{f.followup_notes}</div></details>}
+            <section style={{marginTop:12,border:'1px solid #cbdaf2',borderRadius:12,overflow:'hidden',background:'#fff'}}>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap',padding:'10px 12px',background:'linear-gradient(90deg,#e6efff,#f7faff)'}}>
+                <div><b style={{fontSize:13,color:'#102d61'}}>📋 Contact History ({leadAttempts.length})</b><div style={{fontSize:10,color:'#64748b',marginTop:2}}>Call / WhatsApp Report</div></div>
+                {leadAttempts.length>5&&<button type='button' onClick={()=>setExpandedAttemptHistory(v=>({...v,[lead.id]:!v[lead.id]}))} style={{...btn,background:'#fff',color:'#174b91',border:'1px solid #b9cdf1',borderRadius:8,padding:'6px 9px',fontSize:11}}>{showAllAttempts?'Show Less':'Full History'} {showAllAttempts?'↑':'→'}</button>}
+              </div>
+              {leadAttempts.length>0 ? <div style={{overflowX:'auto'}}><table style={{width:'100%',minWidth:570,borderCollapse:'collapse',fontSize:11}}>
+                <thead><tr style={{background:'#173d75',color:'#fff',textAlign:'left'}}>{['Date & Time','Type','Result','Notes','Edit'].map(x=><th key={x} style={{padding:'8px 9px',whiteSpace:'nowrap'}}>{x}</th>)}</tr></thead>
+                <tbody>{visibleLeadAttempts.map((a,index)=>{const [resultText,resultKind]=attemptResultInfo(a.contact_result);const colors=attemptTone(resultKind);return <tr key={a.id} style={{background:index%2?'#f8fbff':'#fff',borderBottom:'1px solid #e6edf7'}}>
+                  <td style={{padding:'8px 9px',whiteSpace:'nowrap',fontWeight:700,color:'#263b5e'}}>{new Date(a.attempted_at).toLocaleDateString('en-IN')}<div style={{fontSize:10,color:'#718096',fontWeight:500}}>{new Date(a.attempted_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</div></td>
+                  <td style={{padding:'8px 9px',whiteSpace:'nowrap',fontWeight:750,color:a.contact_method==='call'?'#24539a':'#12805c'}}>{a.contact_method==='call'?'📞 Call':'🟢 WhatsApp'}</td>
+                  <td style={{padding:'8px 9px'}}><span style={{display:'inline-block',padding:'4px 7px',borderRadius:20,background:colors.bg,color:colors.color,fontWeight:850,whiteSpace:'nowrap'}}>{resultText}</span></td>
+                  <td style={{padding:'8px 9px',color:'#475467',maxWidth:190}}>{a.notes||'—'}</td>
+                  <td style={{padding:'8px 9px'}}><button type='button' disabled={busy} onClick={()=>startEditContactAttempt(a)} style={{border:'1px solid #b9cdf1',background:'#edf4ff',color:'#174b91',borderRadius:8,padding:'5px 8px',fontWeight:850,cursor:'pointer'}}>✎ Edit</button></td>
+                </tr>})}</tbody>
+              </table></div> : <div style={{padding:11,fontSize:12,color:'#718096'}}>ఇంకా Call / WhatsApp records లేవు. Attempt నమోదు చేసిన తర్వాత ఇక్కడ కనిపిస్తాయి.</div>}
+            </section>
             <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12,alignItems:'center'}}>
               {phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}
               {f.status!=='completed'&&<button type="button" disabled={busy} onClick={()=>updateFollowupStatus(f.id,'completed')} style={{...btn,background:'#176b43'}}>Mark Completed</button>}
