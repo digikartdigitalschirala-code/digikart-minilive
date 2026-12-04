@@ -276,7 +276,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     }
   }
 
-  function leadCard(lead) {
+  function isSystemOperationNote(note) {
+    const value = String(note || '').trim().toLowerCase();
+    return value.startsWith('auto-created from expected purchase date') || value.startsWith('[status') || value.startsWith('[correction') || value.startsWith('[auto-cancelled') || value.startsWith('[admin') || value.startsWith('[system');
+  }
+
+  function leadCard(lead, forceInteractionOpen = false) {
     const customer = customerFor(lead);
     const phone = customer.mobile_number || '';
     const history = leadFollowups(lead.id);
@@ -316,7 +321,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         {['converted','closed','sold'].includes(String(lead.status||'').toLowerCase()) && (leadReopenRequest(lead.id) ? <span style={{...btn,background:'#fff4d6',color:'#8a5a00'}}>Reopen Approval Pending</span> : <button type="button" disabled={busy} onClick={()=>requestLeadReopen(lead)} style={{...btn,background:'#6b46c1',borderRadius:9}}>Request Reopen</button>)}
         <span style={{marginLeft:'auto',fontSize:11,color:ageHours<168?'#9a6700':'#667085',fontWeight:700}}>{ageHours<168?`${Math.ceil(168-ageHours)}h protection left`:'168h protection completed'}</span>
       </div>
-      <details style={{marginTop:14,border:'1px solid #bfd2f5',borderRadius:14,background:'#f8fbff',overflow:'hidden'}}>
+      <details open={forceInteractionOpen} style={{marginTop:14,border:'1px solid #bfd2f5',borderRadius:14,background:'#f8fbff',overflow:'hidden'}}>
         <summary style={{cursor:'pointer',fontWeight:850,color:'#12356f',fontSize:14,padding:'13px 15px',background:'linear-gradient(90deg,#e6efff,#f4f8ff)'}}>＋ Record Customer Interaction <span style={{fontSize:11,fontWeight:600,color:'#64748b'}}>· Quick Select · 15–20 seconds</span></summary>
         <div style={{padding:14}}>
           <div style={{fontSize:12,color:'#64748b',marginBottom:10}}>Customer‌తో మాట్లాడిన తర్వాత dropdown options ఎంచుకోండి. Long message టైప్ చేయాల్సిన అవసరం లేదు.</div>
@@ -380,7 +385,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           </table></div>
         </section>;
       })()}
-      {history.length>0 && <details style={{marginTop:10,border:'1px solid #e2e8f0',borderRadius:12,background:'#fbfcfe',padding:12}}><summary style={{cursor:'pointer',fontSize:13,fontWeight:800,color:'#344767'}}>🗓 Scheduled Follow-up History ({history.length})</summary>{history.map(h=><div key={h.id} style={{padding:'8px 2px',borderBottom:'1px solid #edf0f4',fontSize:12,display:'flex',gap:10,flexWrap:'wrap'}}><b>{new Date(h.scheduled_at).toLocaleString('en-IN')}</b><span>{h.status==='completed'?'Completed':h.status==='cancelled'?'Cancelled':h.status==='pending'?'Pending':h.status}</span><span>{h.customer_response||''}</span><span>{h.followup_notes||''}</span></div>)}</details>}
+      {history.length>0 && <details style={{marginTop:10,border:'1px solid #e2e8f0',borderRadius:12,background:'#fbfcfe',padding:12}}><summary style={{cursor:'pointer',fontSize:13,fontWeight:800,color:'#344767'}}>🗓 Previous Follow-up Records ({history.length}) · View when needed</summary>{history.map(h=><div key={h.id} style={{padding:'8px 2px',borderBottom:'1px solid #edf0f4',fontSize:12,display:'flex',gap:10,flexWrap:'wrap'}}><b>{new Date(h.scheduled_at).toLocaleString('en-IN')}</b><span>{h.status==='completed'?'Completed':h.status==='cancelled'?'Cancelled':h.status==='pending'?'Pending':h.status}</span><span>{h.customer_response||''}</span>{h.followup_notes&&!isSystemOperationNote(h.followup_notes)&&<span>{h.followup_notes}</span>}</div>)}</details>}
     </article>;
   }
 
@@ -838,7 +843,6 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <button type="button" className="dk-kpi" onClick={()=>setActive('installations')} disabled={!canInstall} style={{cursor:canInstall?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canInstall?1:.55}} title="Open Pending Installations"><div style={{color:'#71809b',fontSize:13}}>Pending Installations</div><b style={{fontSize:27}}>{installations.filter(x=>x.status!=='completed').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW TASKS ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('exchanges')} disabled={!canExchange} style={{cursor:canExchange?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canExchange?1:.55}} title="Open Pending Exchanges"><div style={{color:'#71809b',fontSize:13}}>Pending Exchanges</div><b style={{fontSize:27}}>{exchanges.filter(x=>x.status==='pending').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW EXCHANGES ↗</div></button>
           </div>
-          <nav className="dk-content-tabs" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>{[['leads','New Lead',canLeads],['followups','Follow-ups',canLeads],['sales','Sale Entry',canSales],['installations','Installations',canInstall],['exchanges','Exchange Follow-ups',canExchange],['myleads','My Leads',canLeads],['records','My Records',true]].filter(([, , allowed])=>allowed).map(([k,t])=><button key={k} onClick={()=>setActive(k)} style={{...btn,background:active===k?'#0b3b89':'#e4ecfb',color:active===k?'white':'#243d68'}}>{t}</button>)}</nav>
       {editingAttempt && <div role='dialog' aria-modal='true' aria-label='Edit Contact History' style={{position:'fixed',inset:0,zIndex:1000,background:'rgba(9,25,54,.55)',display:'grid',placeItems:'center',padding:16}}>
         <section style={{width:'min(520px,100%)',background:'#fff',borderRadius:18,boxShadow:'0 20px 60px #06173555',overflow:'hidden'}}>
           <div style={{padding:'16px 19px',background:'linear-gradient(90deg,#173d75,#2468c7)',color:'#fff'}}><div style={{fontWeight:900,fontSize:17}}>✎ Edit Contact Record</div><div style={{fontSize:12,opacity:.85,marginTop:3}}>Contact History details సవరించండి</div></div>
@@ -909,7 +913,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <span>🗓 {new Date(f.scheduled_at).toLocaleDateString('en-IN')}</span><b style={{color:accent}}>⏰ {new Date(f.scheduled_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</b>
               {overdue&&<b style={{color:'#b42318'}}>Time Missed · Action Required</b>}
             </div>
-            {(f.followup_notes||f.customer_response)&&<div style={{fontSize:13,color:'#667085',marginTop:8,whiteSpace:'pre-wrap'}}>{f.customer_response||''}{f.followup_notes?` · ${f.followup_notes}`:''}</div>}
+            {(f.customer_response||(f.followup_notes&&!isSystemOperationNote(f.followup_notes)))&&<div style={{fontSize:13,color:'#667085',marginTop:8,whiteSpace:'pre-wrap'}}>{f.customer_response||''}{f.followup_notes&&!isSystemOperationNote(f.followup_notes)?` · ${f.followup_notes}`:''}</div>}
             <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12,alignItems:'center'}}>
               {phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}
               {lead&&<button type="button" onClick={()=>setExpandedFollowupLead(v=>({...v,[lead.id]:!v[lead.id]}))} style={{...btn,background:expandedFollowupLead[lead.id]?'#64748b':'#1557c0'}}>{expandedFollowupLead[lead.id]?'Close Quick Follow-up':'＋ Quick Follow-up Entry'}</button>}
@@ -917,7 +921,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             </div>
             {lead&&expandedFollowupLead[lead.id]&&<div style={{marginTop:12,padding:10,border:'1px solid #bfd2f5',borderRadius:14,background:'#f8fbff'}}>
               <div style={{fontSize:13,fontWeight:850,color:'#12356f',marginBottom:6}}>Customer Interaction · Quick Select</div>
-              {leadCard(lead)}
+              {leadCard(lead, true)}
             </div>}
             {f.status!=='completed'&&<div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:11,alignItems:'center',paddingTop:10,borderTop:'1px solid #edf0f4'}}>
               <input type="datetime-local" value={draft} onChange={e=>setRescheduleDrafts(v=>({...v,[f.id]:e.target.value}))} style={{...field,maxWidth:260}} aria-label="Reschedule date and time"/>
