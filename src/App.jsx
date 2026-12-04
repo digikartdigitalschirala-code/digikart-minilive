@@ -71,6 +71,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [customersById, setCustomersById] = useState({});
   const [followups, setFollowups] = useState([]);
   const [contactAttempts, setContactAttempts] = useState([]);
+  const [interactionDetails, setInteractionDetails] = useState([]);
   const [attemptDrafts, setAttemptDrafts] = useState({});
   const [editingAttempt, setEditingAttempt] = useState(null);
   const [attemptEditDraft, setAttemptEditDraft] = useState({ method: 'call', result: '', notes: '' });
@@ -115,10 +116,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   async function loadData() {
     if (!employeeId) return;
     setBusy(true); setNotice('');
-    const [l, f, contactResult, i, exchangeResult, reopenResult, queryResult] = await Promise.all([
+    const [l, f, contactResult, interactionResult, i, exchangeResult, reopenResult, queryResult] = await Promise.all([
       (canLeads || canSales) ? supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source,customer:customers(id,full_name,mobile_number,address,photo_path)').order('created_at',{ascending:false}).limit(150) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
+      canLeads ? supabase.from('lead_contact_interaction_details').select('*').order('created_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,item:sale_items(product_name,brand,model,detail:sale_installation_details(installation_address,customer_contact_number))').order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
       canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(full_name,mobile_number),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       supabase.from('lead_reopen_requests').select('id,lead_id,status,requester_relation,new_cycle_lead_id,created_at').eq('requester_employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
@@ -150,7 +152,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error,queryResult.error].filter(Boolean);
     if (errors.length) setNotice('డేటాబేస్ చదవడంలో సమస్య: '+errors.map(x=>x.message).join(' | '));
     if (canLeads && contactResult.error) setNotice('Contact Attempts పట్టిక చదవలేకపోయాం. Demoలో V4 SQL అమలైందో చూడాలి: ' + contactResult.error.message);
-    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setBusy(false);
+    if (canLeads && interactionResult.error) setNotice('Interaction Details చదవలేకపోయాం. DEMOలో Contact Interaction SQL అమలు చేయాలి: ' + interactionResult.error.message);
+    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInteractionDetails(interactionResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setBusy(false);
   }
   useEffect(() => { loadData(); }, [employeeId]);
 
@@ -166,7 +169,15 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }
   function leadFollowups(leadId) { return followups.filter(x => x.lead_id === leadId); }
   function leadContactAttempts(leadId) { return contactAttempts.filter(x => x.lead_id === leadId); }
-  function attemptDraft(leadId) { return attemptDrafts[leadId] || { method: 'call', result: '', notes: '' }; }
+  function interactionForAttempt(attemptId) { return interactionDetails.find(x => x.contact_attempt_id === attemptId) || {}; }
+  const emptyInteractionDraft = () => ({
+    method:'call', result:'', customer_response:'', interest_level:'', objection_reason:'',
+    required_product:'', required_brand_model:'', budget:'', purchase_timeline:'',
+    finance_required:'no', finance_provider:'', exchange_required:'no', exchange_product_details:'', quotation_status:'not_sent',
+    offer_shared:'no', home_visit_required:'no', demo_required:'no',
+    next_action:'', lost_reason:'', next_followup_at:'', remarks:''
+  });
+  function attemptDraft(leadId) { return attemptDrafts[leadId] || emptyInteractionDraft(); }
   function updateAttemptDraft(leadId, patch) { setAttemptDrafts(current => ({ ...current, [leadId]: { ...attemptDraft(leadId), ...patch } })); }
   async function requestLeadReopen(lead) {
     const reason = window.prompt('ఈ పాత Lead‌ను మళ్లీ ప్రారంభించడానికి కారణం నమోదు చేయండి:');
@@ -305,15 +316,38 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <span style={{marginLeft:'auto',fontSize:11,color:ageHours<168?'#9a6700':'#667085',fontWeight:700}}>{ageHours<168?`${Math.ceil(168-ageHours)}h protection left`:'168h protection completed'}</span>
       </div>
       <details style={{marginTop:14,border:'1px solid #bfd2f5',borderRadius:14,background:'#f8fbff',overflow:'hidden'}}>
-        <summary style={{cursor:'pointer',fontWeight:850,color:'#12356f',fontSize:14,padding:'13px 15px',background:'linear-gradient(90deg,#e6efff,#f4f8ff)'}}>＋ Record Call / WhatsApp Attempt <span style={{fontSize:11,fontWeight:600,color:'#64748b'}}>· Contact details నమోదు</span></summary>
+        <summary style={{cursor:'pointer',fontWeight:850,color:'#12356f',fontSize:14,padding:'13px 15px',background:'linear-gradient(90deg,#e6efff,#f4f8ff)'}}>＋ Record Customer Interaction <span style={{fontSize:11,fontWeight:600,color:'#64748b'}}>· Quick Select · 15–20 seconds</span></summary>
         <div style={{padding:14}}>
-          <div style={{fontSize:12,color:'#64748b',marginBottom:10}}>Customer‌తో నిజంగా మాట్లాడినప్పుడు లేదా WhatsApp పంపినప్పుడు మాత్రమే Save చేయండి.</div>
-          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:10}}>
-            <div>{label('Contact Type')}<select value={draft.method} onChange={e=>updateAttemptDraft(lead.id,{method:e.target.value,result:''})} style={field}><option value='call'>📞 Phone Call</option><option value='whatsapp'>🟢 WhatsApp</option></select></div>
-            <div>{label('Call Result *')}<select required value={draft.result} onChange={e=>updateAttemptDraft(lead.id,{result:e.target.value})} style={field}><option value=''>Select Result</option>{resultOptions.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
-            <div>{label('Short Notes')}<input value={draft.notes} onChange={e=>updateAttemptDraft(lead.id,{notes:e.target.value})} style={field} placeholder='ఉదా: Price details పంపించాం'/></div>
+          <div style={{fontSize:12,color:'#64748b',marginBottom:10}}>Customer‌తో మాట్లాడిన తర్వాత dropdown options ఎంచుకోండి. Long message టైప్ చేయాల్సిన అవసరం లేదు.</div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(175px,1fr))',gap:10}}>
+            <div>{label('Contact Type')}<select value={draft.method} onChange={e=>updateAttemptDraft(lead.id,{method:e.target.value,result:'',customer_response:''})} style={field}><option value='call'>📞 Phone Call</option><option value='whatsapp'>🟢 WhatsApp</option></select></div>
+            <div>{label('Contact Result *')}<select required value={draft.result} onChange={e=>updateAttemptDraft(lead.id,{result:e.target.value,customer_response:e.target.value==='not_answered'||e.target.value==='busy'||e.target.value==='switched_off'||e.target.value==='no_reply'?'no_response':e.target.value==='call_later'?'call_later':e.target.value==='not_interested'?'not_interested':e.target.value==='connected'?'interested':e.target.value==='whatsapp_replied'?'need_details':''})} style={field}><option value=''>Select Result</option>{resultOptions.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
+            <div>{label('Customer Response *')}<select value={draft.customer_response} onChange={e=>updateAttemptDraft(lead.id,{customer_response:e.target.value})} style={field}><option value=''>Select Response</option>{[['interested','Interested – కొనాలి'],['different_product','Different Product కావాలి'],['call_later','Call Later'],['need_details','Details / Price కావాలి'],['not_interested','Not Interested'],['no_response','No Response']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
+            <div>{label('Interest Level')}<select value={draft.interest_level} onChange={e=>updateAttemptDraft(lead.id,{interest_level:e.target.value})} style={field}><option value=''>Select</option><option value='hot'>🔥 Hot – వెంటనే కొనాలి</option><option value='warm'>🟠 Warm – ఆలోచిస్తున్నారు</option><option value='cold'>🔵 Cold – ఆసక్తి తక్కువ</option></select></div>
+            {['interested','different_product','need_details'].includes(draft.customer_response) && <>
+              <div>{label('Required Product')}<select value={draft.required_product} onChange={e=>updateAttemptDraft(lead.id,{required_product:e.target.value})} style={field}><option value=''>Select Product</option>{['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Mixer Grinder','Microwave Oven','Geyser','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
+              <div>{label('Brand / Model')}<select value={draft.required_brand_model} onChange={e=>updateAttemptDraft(lead.id,{required_brand_model:e.target.value})} style={field}><option value=''>Select / Not Decided</option>{['Samsung','LG','Sony','Panasonic','TCL','Xiaomi','Haier','Whirlpool','Godrej','IFB','Voltas','Daikin','Blue Star','Other / Not Decided'].map(x=><option key={x}>{x}</option>)}</select></div>
+              <div>{label('Approx. Budget')}<select value={draft.budget} onChange={e=>updateAttemptDraft(lead.id,{budget:e.target.value})} style={field}><option value=''>Select Budget</option>{['Below ₹10,000','₹10,000–₹15,000','₹15,000–₹20,000','₹20,000–₹30,000','₹30,000–₹40,000','₹40,000–₹60,000','₹60,000–₹1,00,000','Above ₹1,00,000','Not Decided'].map(x=><option key={x}>{x}</option>)}</select></div>
+              <div>{label('Purchase Plan')}<select value={draft.purchase_timeline} onChange={e=>updateAttemptDraft(lead.id,{purchase_timeline:e.target.value})} style={field}><option value=''>Select Time</option><option value='immediate'>Immediately</option><option value='within_week'>Within 1 Week</option><option value='within_month'>Within 1 Month</option><option value='later'>After 1 Month</option><option value='undecided'>Not Decided</option></select></div>
+              <div>{label('Finance Required?')}<select value={draft.finance_required} onChange={e=>updateAttemptDraft(lead.id,{finance_required:e.target.value})} style={field}><option value='no'>No</option><option value='yes'>Yes</option><option value='maybe'>Need Details</option></select></div>
+              {draft.finance_required!=='no' && <div>{label('Finance Provider')}<select value={draft.finance_provider} onChange={e=>updateAttemptDraft(lead.id,{finance_provider:e.target.value})} style={field}><option value=''>Not Decided</option>{['Bajaj Finance','IDFC First','TVS Credit','Other'].map(x=><option key={x}>{x}</option>)}</select></div>}
+              <div>{label('Exchange Required?')}<select value={draft.exchange_required} onChange={e=>updateAttemptDraft(lead.id,{exchange_required:e.target.value})} style={field}><option value='no'>No</option><option value='yes'>Yes</option><option value='maybe'>Need Valuation</option></select></div>
+              {draft.exchange_required!=='no' && <div>{label('Old Product for Exchange')}<select value={draft.exchange_product_details} onChange={e=>updateAttemptDraft(lead.id,{exchange_product_details:e.target.value})} style={field}><option value=''>Select Old Product</option>{['TV','AC','Refrigerator','Washing Machine','Cooler','Other'].map(x=><option key={x}>{x}</option>)}</select></div>}
+            </>}
+            {['interested','need_details'].includes(draft.customer_response) && <>
+              <div>{label('Quotation')}<select value={draft.quotation_status} onChange={e=>updateAttemptDraft(lead.id,{quotation_status:e.target.value})} style={field}><option value='not_sent'>Not Sent</option><option value='sent'>Sent</option><option value='requested'>Customer Requested</option></select></div>
+              <div>{label('Offer Shared?')}<select value={draft.offer_shared} onChange={e=>updateAttemptDraft(lead.id,{offer_shared:e.target.value})} style={field}><option value='no'>No</option><option value='yes'>Yes</option></select></div>
+              <div>{label('Home Visit')}<select value={draft.home_visit_required} onChange={e=>updateAttemptDraft(lead.id,{home_visit_required:e.target.value})} style={field}><option value='no'>Not Required</option><option value='yes'>Required</option></select></div>
+              <div>{label('Product Demo')}<select value={draft.demo_required} onChange={e=>updateAttemptDraft(lead.id,{demo_required:e.target.value})} style={field}><option value='no'>Not Required</option><option value='yes'>Required</option></select></div>
+            </>}
+            {['interested','different_product','need_details','call_later'].includes(draft.customer_response) && <div>{label('Objection / Delay Reason')}<select value={draft.objection_reason} onChange={e=>updateAttemptDraft(lead.id,{objection_reason:e.target.value})} style={field}><option value=''>No Objection / Not Mentioned</option>{[['price_high','Price High'],['finance_issue','Finance Issue'],['family_approval','Family Approval'],['competitor_price','Other Shop Price'],['stock_check','Stock Availability'],['purchase_postponed','Purchase Postponed'],['other','Other']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>}
+            {draft.customer_response==='not_interested' && <div>{label('Lost / Objection Reason')}<select value={draft.lost_reason} onChange={e=>updateAttemptDraft(lead.id,{lost_reason:e.target.value,objection_reason:e.target.value})} style={field}><option value=''>Select Reason</option>{[['price_high','Price High'],['finance_issue','Finance Issue'],['family_approval','Family Approval'],['competitor_price','Other Shop Price'],['no_requirement','No Requirement'],['purchase_postponed','Purchase Postponed'],['product_unavailable','Product Unavailable'],['other','Other']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>}
+            {draft.customer_response==='call_later' && <div>{label('Call Later Reason')}<select value={draft.objection_reason} onChange={e=>updateAttemptDraft(lead.id,{objection_reason:e.target.value})} style={field}><option value=''>Select Reason</option><option value='busy'>Customer Busy</option><option value='family_approval'>Family Discussion</option><option value='salary_date'>After Salary Date</option><option value='purchase_postponed'>Purchase Later</option><option value='other'>Other</option></select></div>}
+            <div>{label('Next Action *')}<select value={draft.next_action} onChange={e=>updateAttemptDraft(lead.id,{next_action:e.target.value})} style={field}><option value=''>Select Next Action</option>{[['call_again','Call Again'],['whatsapp_details','Send WhatsApp Details'],['send_quotation','Send Quotation'],['home_visit','Home Visit'],['product_demo','Product Demo'],['finance_explain','Explain Finance'],['exchange_valuation','Exchange Valuation'],['no_followup','No Further Follow-up']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
+            {draft.next_action && draft.next_action!=='no_followup' && <div>{label('Next Follow-up Date & Time *')}<input type='datetime-local' required value={draft.next_followup_at} onChange={e=>updateAttemptDraft(lead.id,{next_followup_at:e.target.value})} style={field}/></div>}
+            <div>{label('Additional Remarks (Optional)')}<select value={draft.remarks} onChange={e=>updateAttemptDraft(lead.id,{remarks:e.target.value})} style={field}><option value=''>No Additional Remarks</option>{['Customer asked for best price','Asked to compare models','Family approval pending','Finance details shared','Offer details shared','Stock availability to confirm','Customer will visit store','Other – add note separately'].map(x=><option key={x}>{x}</option>)}</select></div>
           </div>
-          <button type='button' disabled={busy || !draft.result} onClick={()=>createContactAttempt(lead.id)} style={{...btn,marginTop:12,background:'linear-gradient(90deg,#1557c0,#0875df)',borderRadius:10,padding:'10px 18px'}}>✓ Save Attempt</button>
+          <button type='button' disabled={busy || !draft.result || !draft.customer_response || !draft.next_action || (draft.next_action!=='no_followup'&&!draft.next_followup_at)} onClick={()=>createContactAttempt(lead.id)} style={{...btn,marginTop:12,background:'linear-gradient(90deg,#1557c0,#0875df)',borderRadius:10,padding:'10px 18px'}}>✓ Save Interaction & Schedule</button>
         </div>
       </details>
       {actualAttempts.length>0 && (() => {
@@ -339,7 +373,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <td style={{padding:'10px 11px',whiteSpace:'nowrap',color:'#263b5e',fontWeight:700}}>{new Date(a.attempted_at).toLocaleDateString('en-IN')}<div style={{fontSize:11,color:'#718096',fontWeight:500}}>{new Date(a.attempted_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</div></td>
               <td style={{padding:'10px 11px',whiteSpace:'nowrap',fontWeight:750,color:a.contact_method==='call'?'#24539a':'#12805c'}}>{a.contact_method==='call'?'📞 Call':'🟢 WhatsApp'}</td>
               <td style={{padding:'10px 11px'}}><span style={{display:'inline-block',padding:'5px 9px',borderRadius:20,background:colors.bg,color:colors.color,fontWeight:850,whiteSpace:'nowrap'}}>{resultText}</span></td>
-              <td style={{padding:'10px 11px',color:'#475467',maxWidth:260}}>{a.notes||'—'}</td>
+              <td style={{padding:'10px 11px',color:'#475467',maxWidth:260}}>{interactionForAttempt(a.id).customer_response ? `${interactionForAttempt(a.id).customer_response.replaceAll('_',' ')} · ${interactionForAttempt(a.id).required_product||''} · ${interactionForAttempt(a.id).next_action||''}` : (a.notes||'—')}</td>
               <td style={{padding:'10px 11px'}}><button type='button' disabled={busy} onClick={()=>startEditContactAttempt(a)} title='Edit Record' style={{border:'1px solid #b9cdf1',background:'#edf4ff',color:'#174b91',borderRadius:9,padding:'7px 10px',fontWeight:850,cursor:'pointer'}}>✎ Edit</button></td>
             </tr>})}</tbody>
           </table></div>
@@ -539,28 +573,52 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
   async function createContactAttempt(leadId) {
     const draft = attemptDraft(leadId);
-    if (!draft.result) { setNotice('Customer Result ఎంచుకోండి.'); return; }
+    if (!draft.result || !draft.customer_response || !draft.next_action) {
+      setNotice('Contact Result, Customer Response మరియు Next Action ఎంచుకోండి.'); return;
+    }
+    if (draft.next_action !== 'no_followup' && !draft.next_followup_at) {
+      setNotice('తదుపరి Follow-up Date & Time ఎంచుకోండి.'); return;
+    }
     setBusy(true); setNotice('');
     try {
-      const { data, error } = await supabase.rpc('dk_record_contact_attempt', {
-        p_lead_id: leadId,
-        p_contact_method: draft.method,
-        p_contact_result: draft.result,
-        p_notes: draft.notes.trim() || null,
-        p_client_event_id: crypto.randomUUID()
+      const payload = {
+        customer_response:draft.customer_response, interest_level:draft.interest_level || null,
+        objection_reason:draft.objection_reason || null, required_product:draft.required_product || null,
+        required_brand_model:draft.required_brand_model || null, budget:draft.budget || null,
+        purchase_timeline:draft.purchase_timeline || null, finance_required:draft.finance_required || 'no', finance_provider:draft.finance_provider || null,
+        exchange_product_details:draft.exchange_product_details || null, exchange_required:draft.exchange_required || 'no', quotation_status:draft.quotation_status || 'not_sent',
+        offer_shared:draft.offer_shared === 'yes', home_visit_required:draft.home_visit_required === 'yes',
+        demo_required:draft.demo_required === 'yes', next_action:draft.next_action,
+        lost_reason:draft.lost_reason || null, remarks:draft.remarks || null,
+        next_followup_at:draft.next_followup_at ? new Date(draft.next_followup_at).toISOString() : null
+      };
+      const { data, error } = await supabase.rpc('dk_save_contact_interaction', {
+        p_lead_id:leadId, p_contact_method:draft.method, p_contact_result:draft.result,
+        p_notes:draft.remarks || null, p_client_event_id:crypto.randomUUID(), p_details:payload
       });
       if (error) throw error;
-      setAttemptDrafts(current => ({ ...current, [leadId]: { method: draft.method, result: '', notes: '' } }));
-      setNotice(`Contact Attempt నమోదు అయింది. మొత్తం నిజమైన Attempts: ${data?.attempt_count ?? '—'}`);
+      setAttemptDrafts(current => ({ ...current, [leadId]: emptyInteractionDraft() }));
+      setNotice(`Interaction Save అయింది. ${data?.followup_created ? 'Next Follow-up Schedule అయింది.' : 'మరింత Follow-up అవసరం లేదు.'}`);
       await loadData();
     } catch (err) {
-      setNotice('Contact Attempt సేవ్ కాలేదు: ' + (err.message || 'Unknown error'));
+      setNotice('Interaction Save కాలేదు: ' + (err.message || 'DEMO SQL Migration అమలు చేశారా చూడండి.'));
     } finally { setBusy(false); }
   }
 
   function startEditContactAttempt(attempt) {
     setEditingAttempt(attempt);
-    setAttemptEditDraft({ method: attempt.contact_method || 'call', result: attempt.contact_result || '', notes: attempt.notes || '' });
+    const detail = interactionForAttempt(attempt.id);
+    setAttemptEditDraft({
+      method:attempt.contact_method || 'call', result:attempt.contact_result || '', notes:attempt.notes || '',
+      customer_response:detail.customer_response || '', interest_level:detail.interest_level || '',
+      objection_reason:detail.objection_reason || '', required_product:detail.required_product || '',
+      required_brand_model:detail.required_brand_model || '', budget:detail.budget || '',
+      purchase_timeline:detail.purchase_timeline || '', finance_required:detail.finance_required || 'no', finance_provider:detail.finance_provider || '',
+      exchange_product_details:detail.exchange_product_details || '', exchange_required:detail.exchange_required || 'no', quotation_status:detail.quotation_status || 'not_sent',
+      offer_shared:detail.offer_shared ? 'yes':'no', home_visit_required:detail.home_visit_required ? 'yes':'no',
+      demo_required:detail.demo_required ? 'yes':'no', next_action:detail.next_action || '',
+      lost_reason:detail.lost_reason || '', remarks:detail.remarks || ''
+    });
   }
 
   async function saveContactAttemptEdit() {
@@ -573,6 +631,30 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         notes: attemptEditDraft.notes.trim() || null
       }).eq('id', editingAttempt.id);
       if (error) throw error;
+      const detail = interactionForAttempt(editingAttempt.id);
+      if (detail.id) {
+        const { error: detailError } = await supabase.from('lead_contact_interaction_details').update({
+          customer_response:attemptEditDraft.customer_response || null,
+          interest_level:attemptEditDraft.interest_level || null,
+          objection_reason:attemptEditDraft.objection_reason || null,
+          required_product:attemptEditDraft.required_product || null,
+          required_brand_model:attemptEditDraft.required_brand_model || null,
+          budget:attemptEditDraft.budget || null,
+          purchase_timeline:attemptEditDraft.purchase_timeline || null,
+          finance_required:attemptEditDraft.finance_required || 'no', finance_provider:attemptEditDraft.finance_provider || null,
+          exchange_product_details:attemptEditDraft.exchange_product_details || null,
+          exchange_required:attemptEditDraft.exchange_required || 'no',
+          quotation_status:attemptEditDraft.quotation_status || 'not_sent',
+          offer_shared:attemptEditDraft.offer_shared === 'yes',
+          home_visit_required:attemptEditDraft.home_visit_required === 'yes',
+          demo_required:attemptEditDraft.demo_required === 'yes',
+          next_action:attemptEditDraft.next_action || null,
+          lost_reason:attemptEditDraft.lost_reason || null,
+          remarks:attemptEditDraft.remarks || null,
+          updated_at:new Date().toISOString()
+        }).eq('id',detail.id);
+        if (detailError) throw detailError;
+      }
       setEditingAttempt(null);
       setNotice('Contact History update అయింది.');
       await loadData();
@@ -762,7 +844,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div style={{padding:18,display:'grid',gap:12}}>
             <div>{label('Contact Type')}<select value={attemptEditDraft.method} onChange={e=>setAttemptEditDraft(v=>({...v,method:e.target.value,result:''}))} style={field}><option value='call'>📞 Phone Call</option><option value='whatsapp'>🟢 WhatsApp</option></select></div>
             <div>{label('Call Result *')}<select value={attemptEditDraft.result} onChange={e=>setAttemptEditDraft(v=>({...v,result:e.target.value}))} style={field}>{(attemptEditDraft.method==='call'?[['connected','Connected'],['not_answered','Not Answered'],['busy','Busy'],['switched_off','Switched Off'],['call_later','Customer Asked to Call Later'],['not_interested','Not Interested']]:[['whatsapp_replied','WhatsApp Replied'],['no_reply','No Reply']]).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
-            <div>{label('Short Notes')}<textarea rows={3} value={attemptEditDraft.notes} onChange={e=>setAttemptEditDraft(v=>({...v,notes:e.target.value}))} style={{...field,resize:'vertical'}} placeholder='Call / WhatsApp details'/></div>
+            <div>{label('Customer Response')}<select value={attemptEditDraft.customer_response||''} onChange={e=>setAttemptEditDraft(v=>({...v,customer_response:e.target.value}))} style={field}><option value=''>Not Recorded</option>{[['interested','Interested'],['different_product','Different Product'],['call_later','Call Later'],['need_details','Need Details'],['not_interested','Not Interested'],['no_response','No Response']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
+            <div>{label('Interest Level')}<select value={attemptEditDraft.interest_level||''} onChange={e=>setAttemptEditDraft(v=>({...v,interest_level:e.target.value}))} style={field}><option value=''>Not Set</option><option value='hot'>Hot</option><option value='warm'>Warm</option><option value='cold'>Cold</option></select></div>
+            <div>{label('Next Action')}<select value={attemptEditDraft.next_action||''} onChange={e=>setAttemptEditDraft(v=>({...v,next_action:e.target.value}))} style={field}><option value=''>Not Set</option>{[['call_again','Call Again'],['whatsapp_details','WhatsApp Details'],['send_quotation','Send Quotation'],['home_visit','Home Visit'],['product_demo','Product Demo'],['finance_explain','Finance Explanation'],['exchange_valuation','Exchange Valuation'],['no_followup','No Further Follow-up']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
+            <div>{label('Product Requirement')}<select value={attemptEditDraft.required_product||''} onChange={e=>setAttemptEditDraft(v=>({...v,required_product:e.target.value}))} style={field}><option value=''>Not Set</option>{['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Mixer Grinder','Microwave Oven','Geyser','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
+            <div>{label('Lost / Objection Reason')}<select value={attemptEditDraft.lost_reason||''} onChange={e=>setAttemptEditDraft(v=>({...v,lost_reason:e.target.value,objection_reason:e.target.value}))} style={field}><option value=''>Not Set</option>{[['price_high','Price High'],['finance_issue','Finance Issue'],['family_approval','Family Approval'],['competitor_price','Other Shop Price'],['no_requirement','No Requirement'],['purchase_postponed','Purchase Postponed'],['product_unavailable','Product Unavailable'],['other','Other']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
+            <div>{label('Additional Remarks')}<select value={attemptEditDraft.remarks||''} onChange={e=>setAttemptEditDraft(v=>({...v,remarks:e.target.value}))} style={field}><option value=''>None</option>{['Customer asked for best price','Asked to compare models','Family approval pending','Finance details shared','Offer details shared','Stock availability to confirm','Customer will visit store'].map(x=><option key={x}>{x}</option>)}</select></div>
             <div style={{display:'flex',justifyContent:'flex-end',gap:9,flexWrap:'wrap'}}><button type='button' disabled={busy} onClick={()=>setEditingAttempt(null)} style={{...btn,background:'#eef2f7',color:'#344054'}}>Cancel</button><button type='button' disabled={busy||!attemptEditDraft.result} onClick={saveContactAttemptEdit} style={{...btn,background:'linear-gradient(90deg,#1557c0,#0875df)'}}>✓ Save Changes</button></div>
           </div>
         </section>
@@ -812,28 +899,6 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           const overdue = bucket==='overdue';
           const accent = overdue ? '#b42318' : bucket==='today' ? '#b7791f' : bucket==='completed' ? '#16803c' : '#24539a';
           const draft = rescheduleDrafts[f.id] || '';
-          const leadAttempts = lead ? leadContactAttempts(lead.id) : [];
-          const showAllAttempts = !!expandedAttemptHistory[lead?.id];
-          const visibleLeadAttempts = showAllAttempts ? leadAttempts : leadAttempts.slice(0, 5);
-          const attemptResultInfo = value => {
-            const map = {
-              connected:['Customer Matladaru','success'],
-              not_answered:['Response Raledu','danger'],
-              busy:['Line Busy','warning'],
-              switched_off:['Phone Off','muted'],
-              call_later:['Later Call Cheyyamannaru','warning'],
-              not_interested:['Interest Ledu','muted'],
-              whatsapp_replied:['WhatsApp Reply Vachindi','success'],
-              no_reply:['Reply Raledu','danger']
-            };
-            return map[value] || [String(value || '—').replaceAll('_',' '),'muted'];
-          };
-          const attemptTone = kind => ({
-            success:{bg:'#dcfce7',color:'#166534'},
-            danger:{bg:'#fee2e2',color:'#b42318'},
-            warning:{bg:'#fef3c7',color:'#92400e'},
-            muted:{bg:'#edf2f7',color:'#475467'}
-          }[kind] || {bg:'#edf2f7',color:'#475467'});
           return <article key={f.id} style={{background:'#fff',border:`1px solid ${overdue?'#f2b8b8':'#e1e8f2'}`,borderLeft:`5px solid ${accent}`,borderRadius:15,padding:15,marginTop:11,boxShadow:overdue?'0 5px 20px #b4231818':'0 3px 12px #102d610a'}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:10,flexWrap:'wrap'}}>
               <div><div style={{fontWeight:850,fontSize:16,color:'#142d58'}}>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</div><div style={{fontSize:13,color:'#667085',marginTop:4}}>{lead?.product_category||'Product'} · {phone||'Mobile unavailable'}</div></div>
@@ -843,24 +908,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <span>🗓 {new Date(f.scheduled_at).toLocaleDateString('en-IN')}</span><b style={{color:accent}}>⏰ {new Date(f.scheduled_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</b>
               {overdue&&<b style={{color:'#b42318'}}>Time Missed · Action Required</b>}
             </div>
-            {f.customer_response&&<div style={{marginTop:9,padding:'9px 11px',borderRadius:9,background:'#f0f7ff',borderLeft:'3px solid #3974bd',fontSize:12,color:'#344767'}}><b>Customer Response:</b> {f.customer_response}</div>}
-            {f.followup_notes&&<details style={{marginTop:8,border:'1px solid #e2e8f0',borderRadius:9,background:'#f8fafc',padding:'8px 10px'}}><summary style={{cursor:'pointer',fontSize:12,fontWeight:800,color:'#52627a'}}>Schedule Notes / System History</summary><div style={{fontSize:12,color:'#667085',marginTop:7,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{f.followup_notes}</div></details>}
-            <section style={{marginTop:12,border:'1px solid #cbdaf2',borderRadius:12,overflow:'hidden',background:'#fff'}}>
-              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap',padding:'10px 12px',background:'linear-gradient(90deg,#e6efff,#f7faff)'}}>
-                <div><b style={{fontSize:13,color:'#102d61'}}>📋 Contact History ({leadAttempts.length})</b><div style={{fontSize:10,color:'#64748b',marginTop:2}}>Call / WhatsApp Report</div></div>
-                {leadAttempts.length>5&&<button type='button' onClick={()=>setExpandedAttemptHistory(v=>({...v,[lead.id]:!v[lead.id]}))} style={{...btn,background:'#fff',color:'#174b91',border:'1px solid #b9cdf1',borderRadius:8,padding:'6px 9px',fontSize:11}}>{showAllAttempts?'Show Less':'Full History'} {showAllAttempts?'↑':'→'}</button>}
-              </div>
-              {leadAttempts.length>0 ? <div style={{overflowX:'auto'}}><table style={{width:'100%',minWidth:570,borderCollapse:'collapse',fontSize:11}}>
-                <thead><tr style={{background:'#173d75',color:'#fff',textAlign:'left'}}>{['Date & Time','Type','Result','Notes','Edit'].map(x=><th key={x} style={{padding:'8px 9px',whiteSpace:'nowrap'}}>{x}</th>)}</tr></thead>
-                <tbody>{visibleLeadAttempts.map((a,index)=>{const [resultText,resultKind]=attemptResultInfo(a.contact_result);const colors=attemptTone(resultKind);return <tr key={a.id} style={{background:index%2?'#f8fbff':'#fff',borderBottom:'1px solid #e6edf7'}}>
-                  <td style={{padding:'8px 9px',whiteSpace:'nowrap',fontWeight:700,color:'#263b5e'}}>{new Date(a.attempted_at).toLocaleDateString('en-IN')}<div style={{fontSize:10,color:'#718096',fontWeight:500}}>{new Date(a.attempted_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</div></td>
-                  <td style={{padding:'8px 9px',whiteSpace:'nowrap',fontWeight:750,color:a.contact_method==='call'?'#24539a':'#12805c'}}>{a.contact_method==='call'?'📞 Call':'🟢 WhatsApp'}</td>
-                  <td style={{padding:'8px 9px'}}><span style={{display:'inline-block',padding:'4px 7px',borderRadius:20,background:colors.bg,color:colors.color,fontWeight:850,whiteSpace:'nowrap'}}>{resultText}</span></td>
-                  <td style={{padding:'8px 9px',color:'#475467',maxWidth:190}}>{a.notes||'—'}</td>
-                  <td style={{padding:'8px 9px'}}><button type='button' disabled={busy} onClick={()=>startEditContactAttempt(a)} style={{border:'1px solid #b9cdf1',background:'#edf4ff',color:'#174b91',borderRadius:8,padding:'5px 8px',fontWeight:850,cursor:'pointer'}}>✎ Edit</button></td>
-                </tr>})}</tbody>
-              </table></div> : <div style={{padding:11,fontSize:12,color:'#718096'}}>ఇంకా Call / WhatsApp records లేవు. Attempt నమోదు చేసిన తర్వాత ఇక్కడ కనిపిస్తాయి.</div>}
-            </section>
+            {(f.followup_notes||f.customer_response)&&<div style={{fontSize:13,color:'#667085',marginTop:8,whiteSpace:'pre-wrap'}}>{f.customer_response||''}{f.followup_notes?` · ${f.followup_notes}`:''}</div>}
             <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12,alignItems:'center'}}>
               {phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}
               {f.status!=='completed'&&<button type="button" disabled={busy} onClick={()=>updateFollowupStatus(f.id,'completed')} style={{...btn,background:'#176b43'}}>Mark Completed</button>}
