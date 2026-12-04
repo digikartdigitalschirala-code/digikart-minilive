@@ -109,6 +109,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [expandedFollowupLead, setExpandedFollowupLead] = useState({});
   const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:''});
   const [saleLeadId, setSaleLeadId] = useState('');
+  const [saleCustomerSearch, setSaleCustomerSearch] = useState('');
   const [saleItems, setSaleItems] = useState([emptySaleItem()]);
   const updateSaleItem = (index, patch) => setSaleItems(items => items.map((item, i) => i === index ? {...item, ...patch} : item));
   const addSaleItem = () => setSaleItems(items => [...items, emptySaleItem()]);
@@ -172,6 +173,17 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     const joined = Array.isArray(lead?.customer) ? (lead.customer[0] || {}) : (lead?.customer || {});
     return customersById[lead?.customer_id] || joined;
   }
+
+  const filteredSaleLeads = leads.filter(lead => {
+    const customer = customerFor(lead);
+    const q = String(saleCustomerSearch || '').trim().toLowerCase();
+    if (!q) return true;
+    const digits = q.replace(/\D/g, '');
+    const fields = [customer?.full_name, customer?.mobile_number, lead?.lead_code, lead?.product_category, lead?.product_brand_model].map(x => String(x || '').toLowerCase());
+    return fields.some(x => x.includes(q)) || (digits.length > 0 && String(customer?.mobile_number || '').replace(/\D/g, '').includes(digits));
+  });
+  const selectedSaleLead = leads.find(lead => lead.id === saleLeadId) || null;
+
   const myLeadCategories = [...new Set(leads.map(x => x.product_category).filter(Boolean))].sort();
   const filteredMyLeads = leads.filter(lead => {
     const customer = customerFor(lead);
@@ -814,7 +826,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       const exchangeCount = resultItems.filter(x => x.exchange_status === 'pending').length;
       const receivedCount = resultItems.filter(x => x.exchange_status === 'received').length;
       setNotice(`Sale ${data?.sale_code || ''} విజయవంతంగా నమోదు అయింది. Products: ${resultItems.length}. Installation Tasks: ${installCount}. Exchange Pending: ${exchangeCount}. Exchange Received: ${receivedCount}. Incentive Approval Admin వద్ద తనిఖీ చేయాలి.`);
-      setSaleLeadId(''); setSaleItems([emptySaleItem()]);
+      setSaleLeadId(''); setSaleCustomerSearch(''); setSaleItems([emptySaleItem()]);
       await loadData();
     } catch(err) {
       setNotice('Sale సేవ్ కాలేదు: ' + (err.message || 'Unknown error'));
@@ -989,7 +1001,15 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       })()}
       {active==='sales' && canSales && <form onSubmit={createSale} style={panel}>
         <h3>Sale Entry – Multiple Products</h3>
-        <div style={{marginBottom:14}}>{label('Converted Lead *')}<select required value={saleLeadId} onChange={e=>setSaleLeadId(e.target.value)} style={field}><option value="">Lead ఎంచుకోండి</option>{leads.map(l=><option key={l.id} value={l.id}>{l.lead_code} · {l.product_category}</option>)}</select></div>
+        <section style={{marginBottom:16,padding:14,border:'1px solid #bfdbfe',background:'#eff6ff',borderRadius:13}}>
+          <div style={{fontWeight:850,color:'#17366f',marginBottom:8}}>1. Customer Search · ముందుగా Mobile Number ద్వారా వెతకండి</div>
+          <input type="search" inputMode="search" value={saleCustomerSearch} onChange={e=>{setSaleCustomerSearch(e.target.value);setSaleLeadId('');}} placeholder="Customer Mobile Number / Name / Lead ID Search" aria-label="Search customer by mobile number, name or lead ID" style={{...field,minHeight:50,border:'2px solid #2563eb',background:'#fff',fontSize:15,fontWeight:650}} />
+          <div style={{fontSize:12,color:'#52627a',margin:'7px 0 10px'}}>Matching Leads: {filteredSaleLeads.length}. ఒక Customer కి ఒకటి కంటే ఎక్కువ Leads ఉంటే సరైన Product Lead ఎంచుకోండి.</div>
+          <div>{label('Select Customer / Converted Lead *')}<select required value={saleLeadId} onChange={e=>setSaleLeadId(e.target.value)} style={field}><option value="">Customer & Lead ఎంచుకోండి</option>{filteredSaleLeads.map(l=>{const c=customerFor(l)||{};return <option key={l.id} value={l.id}>{c.full_name||'Customer'} · {c.mobile_number||'No Mobile'} · {l.lead_code} · {l.product_category}{l.product_brand_model?' · '+l.product_brand_model:''}</option>})}</select></div>
+          {selectedSaleLead && <div style={{marginTop:10,padding:11,background:'#fff',border:'1px solid #dbeafe',borderRadius:9}}><b>{customerFor(selectedSaleLead)?.full_name||'Customer'}</b><div style={{fontSize:13,color:'#52627a'}}>Mobile: {customerFor(selectedSaleLead)?.mobile_number||'—'} · Lead: {selectedSaleLead.lead_code}</div><div style={{fontSize:13,color:'#52627a'}}>Product Interest: {selectedSaleLead.product_category} · {selectedSaleLead.product_brand_model||'Model not specified'}</div></div>}
+          {!filteredSaleLeads.length && saleCustomerSearch.trim() && <div style={{marginTop:9,padding:10,background:'#fff7ed',border:'1px solid #fed7aa',borderRadius:9,color:'#9a3412',fontSize:13}}>ఈ Search కి సంబంధించిన Lead దొరకలేదు. ప్రస్తుతం Sale Save చేయడానికి Converted Lead తప్పనిసరి. Walk-in / Lead లేని Customer Sale కోసం Database RPC లో Customer-based Sale support విడిగా జోడించాలి; Duplicate Customer సృష్టించవద్దు.</div>}
+        </section>
+        <div style={{fontWeight:850,color:'#17366f',marginBottom:10}}>2. Sale Products</div>
         {saleItems.map((item,index)=><section key={index} style={{border:'1px solid #d8e0eb',borderRadius:12,padding:14,marginBottom:14,background:'#fbfcfe'}}>
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><h4 style={{margin:'0 0 10px'}}>Product {index+1} {index===0?'(Lead Product)':'(Additional Product)'}</h4>{saleItems.length>1&&<button type="button" onClick={()=>removeSaleItem(index)} style={{...btn,background:'#b42318',padding:'7px 10px'}}>Remove Item</button>}</div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
