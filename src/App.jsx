@@ -82,6 +82,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [adminQueries, setAdminQueries] = useState([]);
+  const [incentiveRecords, setIncentiveRecords] = useState([]);
+  const [incentiveAllocations, setIncentiveAllocations] = useState([]);
   const [querySubject, setQuerySubject] = useState('');
   const [queryMessage, setQueryMessage] = useState('');
   const [leadForm, setLeadForm] = useState({name:'', mobile:'', address:'', category:'TV', brand:'', details:'', source:'field_visit', expected:'', expectedTime:'', budget:'', priority:'medium', remarks:''});
@@ -107,22 +109,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const canSales = permissions?.['sales.create_closing'] === true || permissions?.['sales.manage'] === true || permissions?.['employees.manage'] === true;
   const canInstall = permissions?.['installation.manage'] === true || permissions?.['employees.manage'] === true;
   const canExchange = canSales || permissions?.['reports.view_permitted'] === true;
-
-  // Employee work progress: completed work / all tracked follow-up, installation and exchange tasks.
-  const progressTasks = [
-    ...(canLeads ? followups.map(x => ({ kind: 'followup', done: String(x.status || '').toLowerCase() === 'completed', cancelled: ['cancelled','canceled'].includes(String(x.status || '').toLowerCase()) })) : []),
-    ...(canInstall ? installations.map(x => ({ kind: 'installation', done: String(x.status || '').toLowerCase() === 'completed', cancelled: ['cancelled','canceled'].includes(String(x.status || '').toLowerCase()) })) : []),
-    ...(canExchange ? exchanges.map(x => ({ kind: 'exchange', done: String(x.status || '').toLowerCase() === 'received', cancelled: ['cancelled','canceled'].includes(String(x.status || '').toLowerCase()) })) : [])
-  ].filter(x => !x.cancelled);
-  const progressTotal = progressTasks.length;
-  const progressDone = progressTasks.filter(x => x.done).length;
-  const progressPending = Math.max(0, progressTotal - progressDone);
-  const workProgressPercent = progressTotal ? Math.round((progressDone / progressTotal) * 100) : 0;
+  const canIncentives = permissions?.['incentives.view_permitted'] === true || permissions?.['employees.manage'] === true;
 
   useEffect(() => {
-    const allowedTabs = [canLeads ? 'leads' : null, canLeads ? 'myleads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'records'].filter(Boolean);
+    const allowedTabs = [canLeads ? 'leads' : null, canLeads ? 'myleads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, canIncentives ? 'incentives' : null, 'records'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
-  }, [canLeads, canSales, canInstall, active]);
+  }, [canLeads, canSales, canInstall, canIncentives, active]);
 
   async function loadData() {
     if (!employeeId) return;
@@ -160,11 +152,31 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     customerMap = Object.fromEntries(Object.entries(customerMap).map(([id, customer]) => [
       id, { ...customer, photo_signed_url: customer?.photo_path ? (signedPhotoByPath[customer.photo_path] || '') : '' }
     ]));
+    let myAllocations = [];
+    let myIncentives = [];
+    if (canIncentives) {
+      const allocationResult = await supabase.from('incentive_allocations')
+        .select('id,incentive_record_id,employee_id,allocation_type,percentage,amount,created_at')
+        .eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(300);
+      if (allocationResult.error) {
+        setNotice('Incentive వివరాలు చదవలేకపోయాం: ' + allocationResult.error.message);
+      } else {
+        myAllocations = allocationResult.data || [];
+        const recordIds = [...new Set(myAllocations.map(x=>x.incentive_record_id).filter(Boolean))];
+        if (recordIds.length) {
+          const incentiveResult = await supabase.from('incentive_records')
+            .select('id,sale_item_id,rate_id,incentive_base,total_incentive,lead_owner_id,sale_closer_id,calculation_status,payment_status,calculated_at,reopen_incentive_mode,special_bonus_amount,item:sale_items(product_name,product_category,quantity,sale:sales(sale_code,sale_date))')
+            .in('id', recordIds).order('calculated_at',{ascending:false});
+          if (incentiveResult.error) setNotice('Incentive History చదవడంలో సమస్య: ' + incentiveResult.error.message);
+          else myIncentives = incentiveResult.data || [];
+        }
+      }
+    }
     const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error,queryResult.error].filter(Boolean);
     if (errors.length) setNotice('డేటాబేస్ చదవడంలో సమస్య: '+errors.map(x=>x.message).join(' | '));
     if (canLeads && contactResult.error) setNotice('Contact Attempts పట్టిక చదవలేకపోయాం. Demoలో V4 SQL అమలైందో చూడాలి: ' + contactResult.error.message);
     if (canLeads && interactionResult.error) setNotice('Interaction Details చదవలేకపోయాం. DEMOలో Contact Interaction SQL అమలు చేయాలి: ' + interactionResult.error.message);
-    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInteractionDetails(interactionResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setBusy(false);
+    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInteractionDetails(interactionResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setIncentiveAllocations(myAllocations); setIncentiveRecords(myIncentives); setBusy(false);
   }
   useEffect(() => { loadData(); }, [employeeId]);
 
@@ -833,31 +845,23 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       <aside className="dk-side">
         <div className="dk-brand">🔷 Digi Kart Digitals <span style={{display:'block',fontSize:11,fontWeight:500,opacity:.8}}>Lead & Sales Management</span></div>
         <div className="dk-person"><div className="dk-avatar">{String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</div><div className="dk-person-meta"><b>{profile?.full_name||'Employee'}</b><div style={{fontSize:12,opacity:.8}}>{profile?.role||'Employee'}</div><div style={{fontSize:11,opacity:.7}}>ID: {profile?.employee_code||'—'}</div></div></div>
-        {[['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Service & Installation',canInstall],['myleads','▤','My Leads',canLeads],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button key={key} className={'dk-nav '+(active===key?'active':'')} onClick={()=>setActive(key)}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
+        {[['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Service & Installation',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button key={key} className={'dk-nav '+(active===key?'active':'')} onClick={()=>setActive(key)}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
         <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
       </aside>
       <div className="dk-main">
         <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
-        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['leads','⌂','Home',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['myleads','▤','My Leads',canLeads],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={()=>setActive(key)}><span>{ic}</span><span>{title}</span></button>)}</nav>
+        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['leads','⌂','Home',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','Incentives',canIncentives],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={()=>setActive(key)}><span>{ic}</span><span>{title}</span></button>)}</nav>
         <main className="dk-content">
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>శుభోదయం, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{new Date().toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
           <section className="dk-welcome"><div style={{fontSize:25,fontWeight:800}}>ఈరోజు మీ లక్ష్యాలను సాధిద్దాం!</div><div style={{marginTop:8,opacity:.9}}>Generate Leads · Follow-up · Close Sales · Serve Customers</div></section>
-          <section aria-label="Employee pending work progress" style={{background:'#fff',border:'1px solid #dce6f4',borderRadius:16,padding:17,margin:'14px 0',boxShadow:'0 5px 18px #102d6110'}}>
-            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
-              <div><div style={{fontSize:12,fontWeight:800,color:'#58719a',letterSpacing:.5}}>MY WORK PROGRESS</div><div style={{fontSize:18,fontWeight:900,color:'#183765',marginTop:3}}>Pending Work Progress</div><div style={{fontSize:12,color:'#71809b',marginTop:3}}>Follow-ups · Installations · Exchange Collections</div></div>
-              <div style={{fontSize:30,fontWeight:900,color:'#174b91',fontVariantNumeric:'tabular-nums'}}>{workProgressPercent}%</div>
-            </div>
-            <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={workProgressPercent} aria-label="Completed work percentage" style={{height:12,background:'#e8eef7',borderRadius:99,overflow:'hidden',marginTop:13}}><div style={{height:'100%',width:`${workProgressPercent}%`,background:'linear-gradient(90deg,#1b63b8,#16a36a)',borderRadius:99,transition:'width .25s ease'}} /></div>
-            <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap',marginTop:10,fontSize:13}}><span style={{color:'#16804a',fontWeight:800}}>Completed: {progressDone}</span><span style={{color:'#b45309',fontWeight:800}}>Pending: {progressPending}</span><span style={{color:'#64748b'}}>Total: {progressTotal}</span></div>
-            {!progressTotal && <div style={{fontSize:11,color:'#8793a5',marginTop:7}}>ప్రస్తుతం లెక్కించడానికి పనులు లేవు / మీకు అనుమతి ఉన్న Modules లో Records లేవు.</div>}
-          </section>
           <div className="dk-kpis">
             <button type="button" className="dk-kpi" onClick={()=>setActive('myleads')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open My Leads"><div style={{color:'#71809b',fontSize:13}}>My Leads</div><b style={{fontSize:27}}>{leads.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW RECORDS ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('followups')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open Follow-up Records"><div style={{color:'#71809b',fontSize:13}}>My Follow-ups</div><b style={{fontSize:27}}>{followups.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW FOLLOW-UPS ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('installations')} disabled={!canInstall} style={{cursor:canInstall?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canInstall?1:.55}} title="Open Pending Installations"><div style={{color:'#71809b',fontSize:13}}>Pending Installations</div><b style={{fontSize:27}}>{installations.filter(x=>x.status!=='completed').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW TASKS ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('exchanges')} disabled={!canExchange} style={{cursor:canExchange?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canExchange?1:.55}} title="Open Pending Exchanges"><div style={{color:'#71809b',fontSize:13}}>Pending Exchanges</div><b style={{fontSize:27}}>{exchanges.filter(x=>x.status==='pending').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW EXCHANGES ↗</div></button>
+            <button type="button" className="dk-kpi" onClick={()=>setActive('incentives')} disabled={!canIncentives} style={{cursor:canIncentives?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canIncentives?1:.55}} title="Open My Incentives"><div style={{color:'#71809b',fontSize:13}}>My Incentives</div><b style={{fontSize:24}}>₹{incentiveAllocations.reduce((s,x)=>s+Number(x.amount||0),0).toLocaleString('en-IN')}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW INCENTIVES ↗</div></button>
           </div>
-          <nav className="dk-content-tabs" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>{[['leads','New Lead',canLeads],['followups','Follow-ups',canLeads],['sales','Sale Entry',canSales],['installations','Installations',canInstall],['exchanges','Exchange Follow-ups',canExchange],['myleads','My Leads',canLeads],['records','My Records',true]].filter(([, , allowed])=>allowed).map(([k,t])=><button key={k} onClick={()=>setActive(k)} style={{...btn,background:active===k?'#0b3b89':'#e4ecfb',color:active===k?'white':'#243d68'}}>{t}</button>)}</nav>
+          <nav className="dk-content-tabs" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>{[['leads','New Lead',canLeads],['followups','Follow-ups',canLeads],['sales','Sale Entry',canSales],['installations','Installations',canInstall],['exchanges','Exchange Follow-ups',canExchange],['myleads','My Leads',canLeads],['incentives','My Incentives',canIncentives],['records','My Records',true]].filter(([, , allowed])=>allowed).map(([k,t])=><button key={k} onClick={()=>setActive(k)} style={{...btn,background:active===k?'#0b3b89':'#e4ecfb',color:active===k?'white':'#243d68'}}>{t}</button>)}</nav>
       {editingAttempt && <div role='dialog' aria-modal='true' aria-label='Edit Contact History' style={{position:'fixed',inset:0,zIndex:1000,background:'rgba(9,25,54,.55)',display:'grid',placeItems:'center',padding:16}}>
         <section style={{width:'min(520px,100%)',background:'#fff',borderRadius:18,boxShadow:'0 20px 60px #06173555',overflow:'hidden'}}>
           <div style={{padding:'16px 19px',background:'linear-gradient(90deg,#173d75,#2468c7)',color:'#fff'}}><div style={{fontWeight:900,fontSize:17}}>✎ Edit Contact Record</div><div style={{fontSize:12,opacity:.85,marginTop:3}}>Contact History details సవరించండి</div></div>
@@ -996,6 +1000,28 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       </form>}
       {active==='installations' && canInstall && <section style={panel}><h3>Pending Installation Tasks ({installations.length})</h3>{installations.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #edf0f4',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><b>{t.task_code}</b><div style={{fontSize:13,color:'#344054'}}>{t.item?.product_name || 'Installation' } {t.item?.brand || ''} {t.item?.model || ''}</div><div style={{fontSize:13,color:'#667085'}}>Status: {t.status} · Created: {new Date(t.created_at).toLocaleString()}</div>{t.item?.detail?.[0]?.installation_address && <div style={{fontSize:12,color:'#475467'}}>Address: {t.item.detail[0].installation_address}</div>}{t.item?.detail?.[0]?.customer_contact_number && <div style={{fontSize:12,color:'#475467'}}>Contact: {t.item.detail[0].customer_contact_number}</div>}</div>{t.status==='pending' && <button disabled={busy} onClick={()=>claimInstallation(t.id)} style={btn}>Claim Task</button>}{t.status==='in_progress' && <span style={{fontSize:12,color:'#475467'}}>{t.current_assignee_id===employeeId?'మీరు Claim చేశారు':'ఇప్పటికే Claim అయింది'}</span>}</div>)}{!installations.length&&<p>Pending Installation Tasks లేవు.</p>}</section>}
       {active==='exchanges' && canExchange && <section style={panel}><h3>Exchange Collection Follow-ups</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:10,marginBottom:14}}>{[['Total',exchanges.length],['Pending',exchanges.filter(x=>x.status==='pending').length],['Received',exchanges.filter(x=>x.status==='received').length],['Overdue',exchanges.filter(x=>x.status==='pending' && x.followup_due_at && new Date(x.followup_due_at)<new Date()).length]].map(([k,v])=><div key={k} style={{background:'#f5f7fb',padding:12,borderRadius:9}}><div style={{fontSize:12,color:'#667085'}}>{k}</div><b style={{fontSize:22}}>{v}</b></div>)}</div>{exchanges.map(x=>{const draft=exchangeFollowupDrafts[x.id]||{notes:'',next_at:''};return <article key={x.id} style={{borderTop:'1px solid #e5eaf2',padding:'13px 0'}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{x.exchange_code} · {x.customer?.full_name||'Customer'} · {x.sale?.sale_code||'Sale'}</b><b style={{color:x.status==='received'?'#16803c':'#b54708'}}>{x.status==='received'?'RECEIVED':'PENDING'}</b></div><div style={{fontSize:13,lineHeight:1.7,marginTop:6}}>Mobile: {x.customer?.mobile_number||'—'}<br/>Old Product: {x.old_product_name} · {x.old_brand_model}<br/>Condition: {x.old_product_condition}<br/>Description: {x.old_product_description}<br/>Follow-up Due: {x.followup_due_at?new Date(x.followup_due_at).toLocaleString('en-IN'):'Not set'}{x.received_at?` · Received: ${new Date(x.received_at).toLocaleString('en-IN')}`:''}</div>{x.status==='pending' && <><div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:8}}>{x.current_assignee_id===employeeId?<b style={{fontSize:12,color:'#067647'}}>Claimed by you</b>:<button disabled={busy} onClick={()=>claimExchange(x.id)} style={btn}>Claim Follow-up</button>}<button disabled={busy} onClick={()=>markExchangeReceived(x.id)} style={{...btn,background:'#16803c'}}>Mark Received</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:8,marginTop:10}}><input placeholder="Follow-up remarks *" value={draft.notes} onChange={e=>setExchangeFollowupDrafts(v=>({...v,[x.id]:{...draft,notes:e.target.value}}))} style={field}/><input type="datetime-local" value={draft.next_at} onChange={e=>setExchangeFollowupDrafts(v=>({...v,[x.id]:{...draft,next_at:e.target.value}}))} style={field}/><button disabled={busy} onClick={()=>addExchangeFollowup(x.id)} style={btn}>Save Follow-up</button></div></>}</article>})}{!exchanges.length&&<p>Exchange Records లేవు.</p>}</section>}
+      {active==='incentives' && canIncentives && (() => {
+        const amountFor = (recordId) => incentiveAllocations.filter(a=>a.incentive_record_id===recordId).reduce((sum,a)=>sum+Number(a.amount||0),0);
+        const pending = incentiveRecords.filter(r=>r.calculation_status==='pending_approval');
+        const approved = incentiveRecords.filter(r=>r.calculation_status==='approved' && r.payment_status!=='paid');
+        const paid = incentiveRecords.filter(r=>r.payment_status==='paid');
+        const total = incentiveRecords.reduce((sum,r)=>sum+amountFor(r.id),0);
+        const money = value => '₹' + Number(value||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+        return <section style={{...panel,padding:18,borderRadius:18}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><div><h3 style={{margin:'0 0 5px'}}>My Incentives · నా Incentives</h3><p style={{margin:0,color:'#667085',fontSize:13}}>మీ Employee ID కి కేటాయించిన Incentive వివరాలు మాత్రమే</p></div><button type="button" disabled={busy} onClick={loadData} style={{...btn,background:'#174b91'}}>↻ Refresh</button></div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10,marginTop:16}}>
+            {[['Pending Approval',pending.reduce((s,r)=>s+amountFor(r.id),0),'#a15c00'],['Approved · Unpaid',approved.reduce((s,r)=>s+amountFor(r.id),0),'#1756a9'],['Paid',paid.reduce((s,r)=>s+amountFor(r.id),0),'#16803c'],['Total Incentive',total,'#102d61']].map(([title,value,color])=><div key={title} style={{background:'#f5f8ff',border:'1px solid #e2e9f5',borderRadius:12,padding:14}}><div style={{fontSize:12,color:'#667085'}}>{title}</div><b style={{display:'block',fontSize:22,color,marginTop:5}}>{money(value)}</b></div>)}
+          </div>
+          <h3 style={{marginTop:22}}>Incentive History ({incentiveRecords.length})</h3>
+          {incentiveRecords.map(r=>{const item=Array.isArray(r.item)?r.item[0]:r.item;const sale=Array.isArray(item?.sale)?item.sale[0]:item?.sale;const allocation=incentiveAllocations.filter(a=>a.incentive_record_id===r.id);const personal=amountFor(r.id);return <article key={r.id} style={{border:'1px solid #e2e8f0',borderRadius:12,padding:14,marginTop:10,background:'#fff'}}>
+            <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{sale?.sale_code||'Sale'} · {item?.product_name||item?.product_category||'Product'}</b><b style={{color:r.calculation_status==='approved'?'#16803c':r.calculation_status==='rejected'?'#b42318':'#a15c00'}}>{String(r.calculation_status||'pending_approval').replaceAll('_',' ').toUpperCase()}</b></div>
+            <div style={{fontSize:13,color:'#667085',lineHeight:1.8,marginTop:6}}>Sale Date: {sale?.sale_date?new Date(sale.sale_date).toLocaleDateString('en-IN'):'—'} · Qty: {item?.quantity||1}<br/>Your Allocation: <b style={{color:'#102d61'}}>{money(personal)}</b><br/>Payment: <b>{String(r.payment_status||'pending').toUpperCase()}</b>{r.reopen_incentive_mode?` · Reopen Rule: ${r.reopen_incentive_mode}`:''}{Number(r.special_bonus_amount||0)>0?` · Includes special bonus: ${money(r.special_bonus_amount)}`:''}</div>
+            {allocation.map(a=><div key={a.id} style={{fontSize:11,color:'#7a8495'}}>{String(a.allocation_type||'').replaceAll('_',' ')} · {a.percentage}% · {money(a.amount)}</div>)}
+          </article>})}
+          {!incentiveRecords.length && <div style={{padding:18,marginTop:10,borderRadius:10,background:'#f6f8fc',color:'#667085'}}>ఇంకా Incentive Records లేవు. Sale పూర్తయి Admin Incentive Rate అమలులోకి వచ్చిన తర్వాత ఇక్కడ కనిపిస్తాయి.</div>}
+          <p style={{fontSize:11,color:'#8a94a6',marginTop:14}}>గమనిక: Pending Approval మొత్తం చెల్లించదగిన మొత్తం కాదు. Admin Approval మరియు Payment నమోదు అయిన తర్వాతే Paid స్థితి మారుతుంది.</p>
+        </section>;
+      })()}
       {active==='myleads' && canLeads && <section style={{...panel,padding:20,background:'#f8faff',border:'1px solid #e1e8f3',borderRadius:18}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:4}}>
           <div><div style={{fontSize:11,fontWeight:850,letterSpacing:1.5,color:'#b1842d'}}>DIGI KART DIGITALS · SALES PIPELINE</div><h3 style={{margin:'5px 0 0',fontSize:22,color:'#102d61'}}>My Leads</h3><div style={{fontSize:13,color:'#667085',marginTop:4}}>మీరు నమోదు చేసిన Leads మరియు Customer Follow-up వివరాలు</div></div>
