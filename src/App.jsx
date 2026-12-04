@@ -938,9 +938,6 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10}}>
             {[['TODAY',buckets.today.length,'ఈరోజు చేయాల్సినవి','#173d75','#eef4ff'],['OVERDUE',buckets.overdue.length,'సమయం దాటినవి','#8f2630','#fff0f0'],['UPCOMING',buckets.upcoming.length,'రాబోయే Follow-ups','#24539a','#edf4ff'],['COMPLETED',buckets.completed.length,'పూర్తి చేసినవి','#176b43','#eaf8f0']].map(([title,count,sub,bg,light])=><div key={title} style={{background:bg,color:'#fff',padding:15,borderRadius:15,boxShadow:'0 5px 16px #102d6115'}}><div style={{fontSize:11,fontWeight:900,letterSpacing:1}}>{title}</div><div style={{fontSize:30,fontWeight:900,lineHeight:1.25,marginTop:5}}>{count}</div><div style={{fontSize:11,opacity:.88}}>{sub}</div></div>)}
           </div>
-          <div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'17px 0 8px'}}>
-            {Object.entries({overdue:'🔴 Overdue',today:'🟠 Today',upcoming:'🔵 Upcoming',completed:'🟢 Completed'}).map(([key,title])=><button key={key} type="button" onClick={()=>document.getElementById(`dk-followup-${key}`)?.scrollIntoView({behavior:'smooth',block:'start'})} style={{...btn,background:'#fff',color:'#24416d',border:'1px solid #dce5f2'}}>{title} ({buckets[key].length})</button>)}
-          </div>
           {[
             ['overdue','🔴 URGENT · OVERDUE FOLLOW-UPS',buckets.overdue],
             ['today','🟠 TODAY’S FOLLOW-UPS',buckets.today],
