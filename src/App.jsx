@@ -85,6 +85,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [querySubject, setQuerySubject] = useState('');
   const [queryMessage, setQueryMessage] = useState('');
   const [leadForm, setLeadForm] = useState({name:'', mobile:'', address:'', category:'TV', brand:'', details:'', source:'field_visit', expected:'', expectedTime:'', budget:'', priority:'medium', remarks:''});
+  const [myLeadSearch, setMyLeadSearch] = useState('');
+  const [myLeadCategory, setMyLeadCategory] = useState('all');
+  const [myLeadFromDate, setMyLeadFromDate] = useState('');
+  const [myLeadToDate, setMyLeadToDate] = useState('');
+  const [myLeadStatus, setMyLeadStatus] = useState('all');
   const [leadMobileChecked, setLeadMobileChecked] = useState(false);
   const [leadCustomerMatch, setLeadCustomerMatch] = useState(null);
   const [leadCustomerHistory, setLeadCustomerHistory] = useState(null);
@@ -162,6 +167,15 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     const joined = Array.isArray(lead?.customer) ? (lead.customer[0] || {}) : (lead?.customer || {});
     return customersById[lead?.customer_id] || joined;
   }
+  const myLeadCategories = [...new Set(leads.map(x => x.product_category).filter(Boolean))].sort();
+  const filteredMyLeads = leads.filter(lead => {
+    const customer = customerFor(lead);
+    const q = myLeadSearch.trim().toLowerCase();
+    const haystack = [customer.full_name, customer.mobile_number, lead.lead_code, lead.product_category, lead.product_brand_model, lead.requirement_details, lead.employee_remarks].join(' ').toLowerCase();
+    const created = lead.created_at ? new Date(lead.created_at) : null;
+    const day = created && !Number.isNaN(created.getTime()) ? `${created.getFullYear()}-${String(created.getMonth()+1).padStart(2,'0')}-${String(created.getDate()).padStart(2,'0')}` : '';
+    return (!q || haystack.includes(q)) && (myLeadCategory==='all' || lead.product_category===myLeadCategory) && (!myLeadFromDate || (day && day>=myLeadFromDate)) && (!myLeadToDate || (day && day<=myLeadToDate)) && (myLeadStatus==='all' || String(lead.status||'new').toLowerCase()===myLeadStatus);
+  });
   function phoneDigits(value) { return String(value || '').replace(/\D/g, ''); }
   function whatsappHref(value) {
     let number = phoneDigits(value);
@@ -989,7 +1003,20 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div style={{padding:'10px 16px',borderRadius:13,background:'#102d61',color:'#fff',textAlign:'center',minWidth:76}}><div style={{fontSize:24,fontWeight:850,lineHeight:1.1}}>{leads.length}</div><div style={{fontSize:10,letterSpacing:1}}>TOTAL LEADS</div></div>
           <button type="button" onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'Refresh Leads'}</button>
         </div>
-        {leads.map(leadCard)}
+        <div style={{marginTop:16,padding:14,background:'#fff',border:'1px solid #dce5f2',borderRadius:14}}>
+          <div style={{fontWeight:850,color:'#17366f',marginBottom:10}}>Search & Filters · Leads వెతకండి</div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:9}}>
+            <input type="search" value={myLeadSearch} onChange={e=>setMyLeadSearch(e.target.value)} placeholder="Name / Mobile / Lead ID / Brand / Model" style={field}/>
+            <select value={myLeadCategory} onChange={e=>setMyLeadCategory(e.target.value)} style={field}><option value="all">All Categories</option>{myLeadCategories.map(category=><option key={category} value={category}>{category}</option>)}</select>
+            <select value={myLeadStatus} onChange={e=>setMyLeadStatus(e.target.value)} style={field}><option value="all">All Status</option>{['new','contacted','qualified','converted','closed','sold','lost'].map(status=><option key={status} value={status}>{status.replaceAll('_',' ').toUpperCase()}</option>)}</select>
+            <div><div style={{fontSize:11,fontWeight:700,color:'#667085',marginBottom:4}}>Created From</div><input type="date" value={myLeadFromDate} onChange={e=>setMyLeadFromDate(e.target.value)} style={field}/></div>
+            <div><div style={{fontSize:11,fontWeight:700,color:'#667085',marginBottom:4}}>Created To</div><input type="date" value={myLeadToDate} onChange={e=>setMyLeadToDate(e.target.value)} style={field}/></div>
+            <button type="button" onClick={()=>{setMyLeadSearch('');setMyLeadCategory('all');setMyLeadFromDate('');setMyLeadToDate('');setMyLeadStatus('all');}} style={{...btn,background:'#64748b'}}>Clear Filters</button>
+          </div>
+          <div style={{fontSize:12,color:'#667085',marginTop:9}}>Showing {filteredMyLeads.length} of {leads.length} Leads</div>
+        </div>
+        {filteredMyLeads.map(leadCard)}
+        {leads.length>0&&!filteredMyLeads.length&&<div style={{padding:24,textAlign:'center',color:'#667085',background:'#fff',borderRadius:14,marginTop:14}}>Matching Leads దొరకలేదు. Search / Filters మార్చండి.</div>}
         {!leads.length&&<div style={{padding:24,textAlign:'center',color:'#667085',background:'#fff',borderRadius:14,marginTop:14}}>ఇంకా Leads లేవు. New Lead ద్వారా నమోదు చేయండి.</div>}
       </section>}
       {active==='records' && <>
