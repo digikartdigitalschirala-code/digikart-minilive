@@ -96,6 +96,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [leadMobileSearching, setLeadMobileSearching] = useState(false);
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
   const [rescheduleDrafts, setRescheduleDrafts] = useState({});
+  const [expandedFollowupLead, setExpandedFollowupLead] = useState({});
   const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:''});
   const [saleLeadId, setSaleLeadId] = useState('');
   const [saleItems, setSaleItems] = useState([emptySaleItem()]);
@@ -911,8 +912,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             {(f.followup_notes||f.customer_response)&&<div style={{fontSize:13,color:'#667085',marginTop:8,whiteSpace:'pre-wrap'}}>{f.customer_response||''}{f.followup_notes?` · ${f.followup_notes}`:''}</div>}
             <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12,alignItems:'center'}}>
               {phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}
+              {lead&&<button type="button" onClick={()=>setExpandedFollowupLead(v=>({...v,[lead.id]:!v[lead.id]}))} style={{...btn,background:expandedFollowupLead[lead.id]?'#64748b':'#1557c0'}}>{expandedFollowupLead[lead.id]?'Close Quick Follow-up':'＋ Quick Follow-up Entry'}</button>}
               {f.status!=='completed'&&<button type="button" disabled={busy} onClick={()=>updateFollowupStatus(f.id,'completed')} style={{...btn,background:'#176b43'}}>Mark Completed</button>}
             </div>
+            {lead&&expandedFollowupLead[lead.id]&&<div style={{marginTop:12,padding:10,border:'1px solid #bfd2f5',borderRadius:14,background:'#f8fbff'}}>
+              <div style={{fontSize:13,fontWeight:850,color:'#12356f',marginBottom:6}}>Customer Interaction · Quick Select</div>
+              {leadCard(lead)}
+            </div>}
             {f.status!=='completed'&&<div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:11,alignItems:'center',paddingTop:10,borderTop:'1px solid #edf0f4'}}>
               <input type="datetime-local" value={draft} onChange={e=>setRescheduleDrafts(v=>({...v,[f.id]:e.target.value}))} style={{...field,maxWidth:260}} aria-label="Reschedule date and time"/>
               <button type="button" disabled={busy||!draft} onClick={()=>rescheduleFollowup(f)} style={{...btn,background:'#244f91'}}>Reschedule</button>
