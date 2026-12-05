@@ -935,6 +935,25 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const btn = {padding:'11px 16px',border:0,borderRadius:8,background:'#e87518',color:'#fff',fontWeight:700,cursor:'pointer'};
   const panel = {background:'#fff',border:'1px solid #e5eaf2',borderRadius:13,padding:18,marginBottom:14};
   const label = (s) => <label style={{display:'block',fontSize:13,fontWeight:700,marginBottom:6,color:'#344054'}}>{s}</label>;
+  // Dashboard trend uses only records already loaded under existing RLS.
+  const nowForDashboard = new Date();
+  const monthStartForDashboard = new Date(nowForDashboard.getFullYear(), nowForDashboard.getMonth(), 1);
+  const previousMonthStartForDashboard = new Date(nowForDashboard.getFullYear(), nowForDashboard.getMonth()-1, 1);
+  const dashboardActivityRecords = [
+    ...leads.map(x=>x.created_at),
+    ...followups.map(x=>x.created_at||x.scheduled_at),
+    ...installations.map(x=>x.created_at),
+    ...exchanges.map(x=>x.created_at)
+  ].filter(Boolean).map(value=>new Date(value)).filter(date=>!Number.isNaN(date.getTime()));
+  const dashboardThisMonthCount = dashboardActivityRecords.filter(date=>date>=monthStartForDashboard && date<=nowForDashboard).length;
+  const dashboardLastMonthCount = dashboardActivityRecords.filter(date=>date>=previousMonthStartForDashboard && date<monthStartForDashboard).length;
+  const dashboardWeeklyCounts = Array.from({length:5},(_,index)=>{
+    const start = new Date(monthStartForDashboard); start.setDate(1 + index*7);
+    const end = new Date(monthStartForDashboard); end.setDate(1 + (index+1)*7);
+    return dashboardActivityRecords.filter(date=>date>=start && date<end && date<=nowForDashboard).length;
+  });
+  const dashboardMaxWeekly = Math.max(1,...dashboardWeeklyCounts);
+  const dashboardPoints = dashboardWeeklyCounts.map((value,index)=>`${28+index*76},${94-(value/dashboardMaxWeekly)*70}`).join(' ');
   return <>
     {font_tags}
     <style>{`
@@ -950,7 +969,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       .dk-content{max-width:1500px;margin:auto;padding:24px}
       .dk-welcome{background:linear-gradient(110deg,#08265f,#1755bc 70%,#7040ce);color:white;border-radius:18px;padding:24px 28px;margin:18px 0;box-shadow:0 10px 26px #133a7620}
       .dk-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:16px 0}
-      .dk-kpi{background:#fff;border:1px solid #e0e8f8;border-radius:15px;padding:16px;box-shadow:0 5px 15px #17396b0c}
+      .dk-kpi{background:linear-gradient(145deg,#fff 0%,#f4fffc 100%);border:1px solid #d8eee8;border-radius:17px;padding:16px;box-shadow:0 7px 20px #0b766b12;position:relative;overflow:hidden}
+      .dk-kpi:after{content:'';position:absolute;width:92px;height:92px;border-radius:50%;right:-38px;top:-42px;background:radial-gradient(circle,#c9f5e8 0%,#e9fbf6 58%,transparent 70%);pointer-events:none}
+      .dk-trend-panel{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(210px,1fr);gap:14px;margin-top:14px}
+      .dk-trend-chart{width:100%;height:150px;display:block;overflow:visible}
+      .dk-trend-gridline{stroke:#e6edf4;stroke-width:1;stroke-dasharray:4 5}
+      .dk-trend-line{fill:none;stroke:#10a981;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
+      .dk-trend-dot{fill:#fff;stroke:#10a981;stroke-width:3}
+      .dk-month-compare{height:10px;background:#e8eef3;border-radius:99px;overflow:hidden;margin-top:7px}
+      .dk-month-compare>div{height:100%;border-radius:99px;background:linear-gradient(90deg,#21c7a0,#087f69)}
+      @media(max-width:720px){.dk-trend-panel{grid-template-columns:1fr}.dk-trend-chart{height:130px}}
       .dk-panel{background:#fff!important;border:1px solid #e1e9f7!important;border-radius:16px!important;padding:20px!important;box-shadow:0 6px 20px #18365e0c!important}
       .dk-shell input,.dk-shell select,.dk-shell textarea{border-color:#d6dfef!important;border-radius:9px!important}
       .dk-shell button{transition:filter .15s,transform .15s}.dk-shell button:hover{filter:brightness(1.04)}
@@ -1044,6 +1072,28 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             </div>
             <div style={{fontSize:11,color:'#7b8798',marginTop:12}}>గమనిక: Employee‌కు అందుబాటులో ఉన్న Follow-up, Installation, Exchange రికార్డుల ఆధారంగా లెక్కించబడింది. అనుమతులు లేదా Database మార్పులు చేయలేదు.</div>
           </section>
+          <div className="dk-trend-panel">
+            <section className="dk-panel" style={{minWidth:0,background:'linear-gradient(145deg,#ffffff,#f2fffb)',border:'1px solid #d9eee8',borderRadius:18,padding:18}}>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+                <div><div style={{fontSize:12,fontWeight:850,color:'#0d8a70'}}>MONTHLY ACTIVITY TREND</div><h3 style={{margin:'5px 0',color:'#17366f'}}>ఈ నెల పనుల ట్రెండ్</h3><div style={{fontSize:11,color:'#71809b'}}>Leads · Follow-ups · Installations · Exchanges</div></div>
+                <div style={{fontSize:23,fontWeight:900,color:'#07866c'}}>{dashboardThisMonthCount}<span style={{fontSize:11,fontWeight:700,color:'#7b8798'}}> records</span></div>
+              </div>
+              <svg className="dk-trend-chart" viewBox="0 0 360 125" role="img" aria-label="Current month weekly activity trend">
+                {[24,59,94].map(y=><line key={y} x1="20" y1={y} x2="340" y2={y} className="dk-trend-gridline"/>)}
+                <polyline points={dashboardPoints} className="dk-trend-line"/>
+                {dashboardWeeklyCounts.map((value,index)=><circle key={index} cx={28+index*76} cy={94-(value/dashboardMaxWeekly)*70} r="5" className="dk-trend-dot"/>)}
+                {dashboardWeeklyCounts.map((value,index)=><text key={`label-${index}`} x={28+index*76} y="118" textAnchor="middle" fontSize="10" fill="#71809b">W{index+1}</text>)}
+              </svg>
+            </section>
+            <section className="dk-panel" style={{background:'linear-gradient(145deg,#fff,#fff9ed)',border:'1px solid #f2e5c9',borderRadius:18,padding:18}}>
+              <div style={{fontSize:12,fontWeight:850,color:'#bd7915'}}>MONTHLY COMPARISON</div><h3 style={{margin:'5px 0 16px',color:'#17366f'}}>ఈ నెల vs గత నెల</h3>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:12,color:'#667085'}}><span>Last Month</span><b>{dashboardLastMonthCount} records</b></div>
+              <div className="dk-month-compare"><div style={{width:`${dashboardLastMonthCount?Math.max(4,dashboardLastMonthCount/Math.max(1,dashboardThisMonthCount,dashboardLastMonthCount)*100):0}%`,background:'linear-gradient(90deg,#a9b8c9,#7f91a8)'}}/></div>
+              <div style={{display:'flex',justifyContent:'space-between',fontSize:12,color:'#667085',marginTop:16}}><span>This Month</span><b>{dashboardThisMonthCount} records</b></div>
+              <div className="dk-month-compare"><div style={{width:`${dashboardThisMonthCount?Math.max(4,dashboardThisMonthCount/Math.max(1,dashboardThisMonthCount,dashboardLastMonthCount)*100):0}%`}}/></div>
+              <div style={{marginTop:16,fontSize:11,color:'#71809b'}}>రికార్డులు మాత్రమే పోల్చబడతాయి; ఇది Sales Incentive లేదా Performance Rank కాదు.</div>
+            </section>
+          </div>
           <section className="dk-panel" style={{marginTop:14,border:'1px solid #dce6f5',borderRadius:18,padding:18,background:'#fff'}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
               <div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>MY MONTHLY ACTIVITY · PERSONAL INDICATOR</div><h3 style={{margin:'5px 0',color:'#17366f'}}>నా నెలవారీ పనితీరు</h3><div style={{fontSize:11,color:'#71809b'}}>మీ Role: {profile?.role||'Employee'} · ఈ నెలలో లోడ్ అయిన Records ఆధారంగా</div></div>
