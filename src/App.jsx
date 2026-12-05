@@ -126,6 +126,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [saleItems, setSaleItems] = useState([emptySaleItem()]);
   const [wifiRequests, setWifiRequests] = useState([]);
   const [wifiFollowupDrafts, setWifiFollowupDrafts] = useState({});
+  const [wifiDirectForm, setWifiDirectForm] = useState({name:'',mobile:'',address:'',provider:'',provider_name:'',provider_phone:'',quoted_price:'',location_url:'',remarks:''});
+  const [wifiDirectLookup, setWifiDirectLookup] = useState(null);
+  const [wifiDirectBusy, setWifiDirectBusy] = useState(false);
   const updateSaleItem = (index, patch) => setSaleItems(items => items.map((item, i) => i === index ? {...item, ...patch} : item));
   const addSaleItem = () => setSaleItems(items => [...items, emptySaleItem()]);
   const removeSaleItem = (index) => setSaleItems(items => items.length > 1 ? items.filter((_, i) => i !== index) : items);
@@ -948,6 +951,108 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     };
   }
 
+  async function lookupDirectWifiCustomer() {
+    const mobile = phoneDigits(wifiDirectForm.mobile).slice(-10);
+    if (mobile.length !== 10) { setNotice('Customer Mobile Number 10 అంకెలు నమోదు చేయండి.'); return; }
+    setWifiDirectBusy(true); setNotice(''); setWifiDirectLookup(null);
+    try {
+      const { data: customersFound, error: customerError } = await supabase
+        .from('customers').select('id,full_name,mobile_number,address').eq('mobile_number', mobile).limit(2);
+      if (customerError) throw customerError;
+      if ((customersFound || []).length > 1) throw new Error('ఈ నంబర్‌తో ఒకటి కంటే ఎక్కువ Customer Records ఉన్నాయి. Admin పరిశీలన అవసరం.');
+      const customer = customersFound?.[0] || null;
+      if (customer) {
+        const { data: existing, error: wifiError } = await supabase.from('wifi_requests')
+          .select('id,status,sale_id,sale_item_id,created_at,provider,provider_name')
+          .eq('customer_id', customer.id).in('status',['pending','installed']).order('created_at',{ascending:false}).limit(5);
+        if (wifiError) throw wifiError;
+        setWifiDirectLookup({customer, existing:existing||[]});
+        setWifiDirectForm(v=>({...v,name:customer.full_name||v.name,mobile,address:customer.address||v.address}));
+        if ((existing||[]).length) setNotice('ఈ Customer Mobile Number‌కు ఇప్పటికే WiFi Booking ఉంది. Duplicate Booking చేయకుండా Existing Record చూడండి. రెండో Connection కోసం Admin Approval Request పంపాలి.');
+        else setNotice('Existing Customer గుర్తించారు. WiFi Direct Booking నమోదు చేయవచ్చు.');
+      } else {
+        setWifiDirectLookup({customer:null,existing:[]});
+        setWifiDirectForm(v=>({...v,mobile}));
+        setNotice('ఈ నంబర్‌తో Customer Record లేదు. పేరు, చిరునామా పూర్తి చేసి Direct WiFi Booking నమోదు చేయవచ్చు.');
+      }
+    } catch(err) { setNotice('Customer / Duplicate Check కాలేదు: '+(err.message||'Unknown error')); }
+    finally { setWifiDirectBusy(false); }
+  }
+
+  async function createDirectWifiBooking(e) {
+    e.preventDefault();
+    const mobile=phoneDigits(wifiDirectForm.mobile).slice(-10);
+    if(mobile.length!==10) { setNotice('Customer Mobile Number 10 అంకెలు ఉండాలి.'); return; }
+    if(!wifiDirectLookup || phoneDigits(wifiDirectLookup.customer?.mobile_number || wifiDirectLookup.customer?.mobile || mobile).slice(-10)!==mobile) {
+      setNotice('ముందుగా Check Customer / Duplicate నొక్కండి.'); return;
+    }
+    if((wifiDirectLookup.existing||[]).length) {
+      setNotice('ఈ Customer‌కు WiFi Booking ఇప్పటికే ఉంది. రెండో Connection కోసం Admin Approval Request ఉపయోగించండి.'); return;
+    }
+    if(!wifiDirectForm.name.trim() || !wifiDirectForm.provider || phoneDigits(wifiDirectForm.provider_phone).length!==10) {
+      setNotice('Customer పేరు, WiFi Provider, Provider Phone Number తప్పనిసరి.'); return;
+    }
+    setBusy(true); setNotice('');
+    try {
+      let customer=wifiDirectLookup.customer;
+      if(!customer) {
+        const {data:createdCustomer,error:customerInsertError}=await supabase.from('customers')
+          .insert({full_name:wifiDirectForm.name.trim(),mobile_number:mobile,address:wifiDirectForm.address.trim()||null})
+          .select('id,full_name,mobile_number,address').single();
+        if(customerInsertError) throw customerInsertError;
+        customer=createdCustomer;
+      }
+      const {data:duplicate,error:duplicateError}=await supabase.from('wifi_requests')
+        .select('id,status').eq('customer_id',customer.id).in('status',['pending','installed']).limit(1);
+      if(duplicateError) throw duplicateError;
+      if(duplicate?.length) throw new Error('ఈ Customer‌కు ఇప్పటికే WiFi Booking ఉంది. Duplicate నిరోధించబడింది.');
+      const price=wifiDirectForm.quoted_price===''?null:Number(wifiDirectForm.quoted_price);
+      if(price!==null&&(!Number.isFinite(price)||price<0)) throw new Error('Quoted Price సరైనదిగా నమోదు చేయండి.');
+      const {error:insertError}=await supabase.from('wifi_requests').insert({
+        sale_id:null,sale_item_id:null,customer_id:customer.id,lead_id:null,
+        provider:wifiDirectForm.provider,provider_name:wifiDirectForm.provider_name.trim()||null,
+        provider_phone:phoneDigits(wifiDirectForm.provider_phone),quoted_price:price,
+        location_url:wifiDirectForm.location_url.trim()||null,remarks:wifiDirectForm.remarks.trim()||'Direct WiFi Service Entry',
+        status:'pending',created_by:employeeId
+      });
+      if(insertError) throw insertError;
+      setWifiDirectForm({name:'',mobile:'',address:'',provider:'',provider_name:'',provider_phone:'',quoted_price:'',location_url:'',remarks:''});
+      setWifiDirectLookup(null);
+      setNotice('Direct WiFi Booking విజయవంతంగా నమోదు అయింది. ఇప్పుడు అందరి Pending WiFi Bookingsలో కనిపిస్తుంది.');
+      await loadData();
+    } catch(err) {
+      setNotice('Direct WiFi Booking Save కాలేదు: '+(err.message||'Unknown error')+' · అవసరమైన WiFi Direct Entry SQL Migration అమలైందో చూడండి.');
+    } finally { setBusy(false); }
+  }
+
+  async function requestWifiClose(request) {
+    const reason=window.prompt('WiFi Booking Close చేయడానికి కారణం నమోదు చేయండి:');
+    if(reason===null) return;
+    if(!reason.trim()) { setNotice('Close Request కారణం తప్పనిసరి.'); return; }
+    setBusy(true); setNotice('');
+    try {
+      const {error}=await supabase.rpc('dk_request_wifi_close',{p_wifi_request_id:request.id,p_reason:reason.trim()});
+      if(error) throw error;
+      setNotice('WiFi Close Request Admin Approval‌కు పంపబడింది. Approval వచ్చే వరకు Booking Pendingగానే ఉంటుంది.');
+      await loadData();
+    } catch(err) { setNotice('Close Request పంపలేకపోయాం: '+(err.message||'Unknown error')+' · WiFi Approval SQL Migration అవసరం.'); }
+    finally { setBusy(false); }
+  }
+
+  async function requestSecondWifiConnection(request) {
+    const reason=window.prompt('రెండో WiFi Connection ఎందుకు కావాలి? కొత్త Address / Connection వివరాలు కూడా నమోదు చేయండి:');
+    if(reason===null) return;
+    if(!reason.trim()) { setNotice('Second Connection కారణం తప్పనిసరి.'); return; }
+    setBusy(true); setNotice('');
+    try {
+      const {error}=await supabase.rpc('dk_request_wifi_second_connection',{p_existing_wifi_request_id:request.id,p_reason:reason.trim()});
+      if(error) throw error;
+      setNotice('Second Connection Request Admin Approval‌కు పంపబడింది. Approval వచ్చే వరకు కొత్త Booking సృష్టించబడదు.');
+      await loadData();
+    } catch(err) { setNotice('Second Connection Request పంపలేకపోయాం: '+(err.message||'Unknown error')+' · WiFi Approval SQL Migration అవసరం.'); }
+    finally { setBusy(false); }
+  }
+
   async function claimWifiRequest(request) {
     setBusy(true); setNotice('');
     try {
@@ -1280,12 +1385,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       <aside className="dk-side">
         <div className="dk-brand">🔷 Digi Kart Digitals <span style={{display:'block',fontSize:11,fontWeight:500,opacity:.8}}>Lead & Sales Management</span></div>
         <div className="dk-person"><div className="dk-avatar">{String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</div><div className="dk-person-meta"><b>{profile?.full_name||'Employee'}</b><div style={{fontSize:12,opacity:.8}}>{profile?.role||'Employee'}</div><div style={{fontSize:11,opacity:.7}}>ID: {profile?.employee_code||'—'}</div></div></div>
-        {[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Service & Installation',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['wifi','📶','WiFi Bookings',true],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
+        {[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Pending Installations',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['wifi','📶','WiFi Bookings',true],['records','▱','Reports & My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
         <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
       </aside>
       <div className="dk-main">
         <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button type="button" onClick={()=>setCorrectionOpen(true)} style={{...btn,padding:'8px 11px',background:'#6d3cc3'}}>✎ Correction Center</button><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
-        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','⌂','Home',true],['leads','＋','New Lead',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['wifi','📶','WiFi Bookings',true],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
+        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','⌂','Home',true],['leads','＋','New Lead',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Installations',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['wifi','📶','WiFi Bookings',true],['records','▱','Reports & My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
         <div className="dk-progress-strip" role="status" aria-label="Current work progress">
           <div className="dk-progress-strip-inner">
             <div className="dk-progress-strip-label"><span className="dk-progress-pulse"></span><b>{activeProgressLabel}</b><span>{activeProgressPercent}% complete</span></div>
@@ -1569,6 +1674,27 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div><div style={{fontSize:11,fontWeight:900,color:'#0e7490',letterSpacing:1}}>DIGI KART DIGITALS · WIFI DESK</div><h3 style={{margin:'5px 0',color:'#164e63'}}>📶 WiFi Installation & Provider Follow-ups</h3><div style={{fontSize:12,color:'#64748b'}}>Provider discussion, customer location, quoted price మరియు ప్రతి Follow-up History</div></div>
           <button type='button' disabled={busy} onClick={loadData} style={{...btn,background:'#0e7490'}}>↻ Refresh</button>
         </div>
+        <details open style={{marginTop:14,padding:14,background:'#fff',border:'1px solid #bae6fd',borderRadius:13}}>
+          <summary style={{cursor:'pointer',fontWeight:900,color:'#155e75'}}>＋ Direct WiFi Service Entry · Sale లేకుండానే Customer నమోదు</summary>
+          <form onSubmit={createDirectWifiBooking} style={{marginTop:12}}>
+            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:9}}>
+              <div>{label('Customer Mobile Number *')}<input required type='tel' inputMode='numeric' maxLength={10} value={wifiDirectForm.mobile} onChange={e=>{setWifiDirectForm(v=>({...v,mobile:e.target.value.replace(/\\D/g,'').slice(0,10)}));setWifiDirectLookup(null);}} style={field} placeholder='10-digit mobile'/></div>
+              <div style={{display:'flex',alignItems:'end'}}><button type='button' disabled={wifiDirectBusy||!wifiDirectForm.mobile} onClick={lookupDirectWifiCustomer} style={{...btn,background:'#155e75',width:'100%'}}>Check Customer / Duplicate</button></div>
+              <div>{label('Customer Name *')}<input required value={wifiDirectForm.name} onChange={e=>setWifiDirectForm(v=>({...v,name:e.target.value}))} style={field}/></div>
+              <div>{label('Customer Address')}<input value={wifiDirectForm.address} onChange={e=>setWifiDirectForm(v=>({...v,address:e.target.value}))} style={field}/></div>
+              <div>{label('WiFi Provider *')}<select required value={wifiDirectForm.provider} onChange={e=>setWifiDirectForm(v=>({...v,provider:e.target.value}))} style={field}><option value=''>Select Provider</option><option value='jio'>Jio</option><option value='airtel'>Airtel</option><option value='local'>Local Provider</option></select></div>
+              <div>{label('Provider Name')}<input value={wifiDirectForm.provider_name} onChange={e=>setWifiDirectForm(v=>({...v,provider_name:e.target.value}))} style={field}/></div>
+              <div>{label('Provider Phone Number *')}<input required type='tel' inputMode='numeric' maxLength={10} value={wifiDirectForm.provider_phone} onChange={e=>setWifiDirectForm(v=>({...v,provider_phone:e.target.value.replace(/\\D/g,'').slice(0,10)}))} style={field}/></div>
+              <div>{label('Quoted Price (₹)')}<input type='number' min='0' step='0.01' value={wifiDirectForm.quoted_price} onChange={e=>setWifiDirectForm(v=>({...v,quoted_price:e.target.value}))} style={field}/></div>
+              <div style={{gridColumn:'1/-1'}}>{label('Customer WhatsApp Location Link')}<input type='url' value={wifiDirectForm.location_url} onChange={e=>setWifiDirectForm(v=>({...v,location_url:e.target.value}))} style={field}/></div>
+              <div style={{gridColumn:'1/-1'}}>{label('Initial Service Notes')}<textarea value={wifiDirectForm.remarks} onChange={e=>setWifiDirectForm(v=>({...v,remarks:e.target.value}))} style={{...field,minHeight:55}}/></div>
+            </div>
+            {wifiDirectLookup?.existing?.length>0 && <div style={{marginTop:10,padding:11,border:'1px solid #fbbf24',background:'#fffbeb',borderRadius:10,color:'#92400e',fontSize:12}}>
+              <b>Duplicate Booking గుర్తించబడింది.</b> ఈ Customer‌కు ఇప్పటికే WiFi Booking ఉంది. కొత్త Direct Booking సృష్టించలేరు. రెండో Connection కావాలంటే క్రింది Existing Bookingలో Admin Approval Request పంపండి.
+            </div>}
+            <button type='submit' disabled={busy||!wifiDirectLookup||(wifiDirectLookup.existing||[]).length>0} style={{...btn,background:'#0e7490',marginTop:10}}>＋ Save Direct WiFi Booking</button>
+          </form>
+        </details>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(125px,1fr))',gap:9,margin:'12px 0'}}>
           {[['TOTAL',wifiRequests.length,'#155e75'],['PENDING',wifiRequests.filter(x=>x.status==='pending').length,'#b7791f'],['INSTALLED',wifiRequests.filter(x=>x.status==='installed').length,'#16803c'],['CLOSED',wifiRequests.filter(x=>x.status==='closed'||x.status==='not_required').length,'#64748b']].map(([k,v,c])=><div key={k} style={{background:c,color:'#fff',padding:11,borderRadius:10}}><div style={{fontSize:10,fontWeight:850}}>{k}</div><b style={{fontSize:23}}>{v}</b></div>)}
         </div>
@@ -1579,7 +1705,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           const history=[...(request.followups||[])].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
           return <article key={request.id} style={{background:'#fff',border:'1px solid #ccecf1',borderRadius:13,padding:13,marginTop:11,boxShadow:'0 4px 14px #0e749010'}}>
             <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
-              <div><b style={{color:'#164e63'}}>{customer.full_name||'Customer'} · {customer.mobile_number||'Mobile unavailable'}</b><div style={{fontSize:12,color:'#64748b',marginTop:4}}>Sale Item: {request.sale_item_id} · Provider: {request.provider?.toUpperCase()||'—'} {request.provider_name?`· ${request.provider_name}`:''} · Provider Phone: {request.provider_phone||'—'}</div><div style={{fontSize:12,color:'#64748b'}}>Claim: {request.assigned_to===employeeId?'మీరు Claim చేశారు':request.assigned_to?'ఇతర ఉద్యోగి Claim చేశారు':'ఇంకా Claim కాలేదు'}</div><div style={{fontSize:12,color:'#64748b'}}>Quoted Price: {request.quoted_price==null?'Not recorded':`₹${request.quoted_price}`} · Follow-ups: {history.length}</div>{request.provider_phone&&<a href={`tel:${phoneDigits(request.provider_phone)}`} style={{display:'inline-block',fontSize:12,color:'#16803c',marginTop:5}}>Call Provider · {request.provider_phone}</a>} {request.location_url&&<a href={request.location_url} target='_blank' rel='noreferrer' style={{fontSize:12,color:'#0e7490'}}>Open Customer Location ↗</a>}</div>
+              <div><b style={{color:'#164e63'}}>{customer.full_name||'Customer'} · {customer.mobile_number||'Mobile unavailable'}</b><div style={{fontSize:12,color:'#64748b',marginTop:4}}>{request.sale_id?'Sale-linked Booking':'Direct Service Booking'} · {request.sale_item_id?'Sale Item: '+request.sale_item_id:'No Sale Link'} · Provider: {request.provider?.toUpperCase()||'—'} {request.provider_name?`· ${request.provider_name}`:''} · Provider Phone: {request.provider_phone||'—'}</div><div style={{fontSize:12,color:'#64748b'}}>Claim: {request.assigned_to===employeeId?'మీరు Claim చేశారు':request.assigned_to?'ఇతర ఉద్యోగి Claim చేశారు':'ఇంకా Claim కాలేదు'}</div><div style={{fontSize:12,color:'#64748b'}}>Quoted Price: {request.quoted_price==null?'Not recorded':`₹${request.quoted_price}`} · Follow-ups: {history.length}</div>{request.provider_phone&&<a href={`tel:${phoneDigits(request.provider_phone)}`} style={{display:'inline-block',fontSize:12,color:'#16803c',marginTop:5}}>Call Provider · {request.provider_phone}</a>} {request.location_url&&<a href={request.location_url} target='_blank' rel='noreferrer' style={{fontSize:12,color:'#0e7490'}}>Open Customer Location ↗</a>}</div>
               <span style={{alignSelf:'flex-start',padding:'6px 10px',borderRadius:99,fontSize:11,fontWeight:900,background:request.status==='installed'?'#dcfce7':request.status==='pending'?'#fef3c7':'#edf2f7',color:request.status==='installed'?'#166534':request.status==='pending'?'#92400e':'#475467'}}>{String(request.status||'pending').toUpperCase()}</span>
             </div>
             {request.status==='pending'&&!request.assigned_to&&<button type='button' disabled={busy} onClick={()=>claimWifiRequest(request)} style={{...btn,background:'#176b43',marginTop:10}}>✓ Claim This WiFi Booking</button>}
@@ -1598,7 +1724,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <button type='button' disabled={busy} onClick={()=>saveWifiFollowup(request)} style={{...btn,background:'linear-gradient(90deg,#0e7490,#0f9d8a)',marginTop:10}}>✓ Save New Follow-up</button>
             </details>
             {history.length>0&&<details style={{marginTop:10}}><summary style={{cursor:'pointer',fontSize:12,fontWeight:850,color:'#164e63'}}>📋 Full WiFi Follow-up History ({history.length})</summary>{history.map((h,index)=><div key={h.id} style={{padding:'9px 2px',borderTop:'1px solid #e6f3f5',fontSize:12,color:'#475569'}}><b>{new Date(h.created_at).toLocaleString('en-IN')}</b> · {String(h.installation_status||'pending').toUpperCase()}<div>Provider: {h.provider?.toUpperCase()||'—'} {h.provider_name||''} · Phone: {h.provider_phone||request.provider_phone||'—'} · Price: {h.quoted_price==null?'—':`₹${h.quoted_price}`}</div>{h.comments&&<div style={{whiteSpace:'pre-wrap'}}>Notes: {h.comments}</div>}{h.location_url&&<a href={h.location_url} target='_blank' rel='noreferrer' style={{color:'#0e7490'}}>Customer Location ↗</a>}{h.next_followup_at&&<div>Next Follow-up: {new Date(h.next_followup_at).toLocaleString('en-IN')}</div>}</div>)}</details>}
-            {request.status==='pending'&&<div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}><button type='button' disabled={busy} onClick={()=>updateWifiRequestStatus(request,'installed')} style={{...btn,background:'#16803c'}}>✓ Mark Installed</button><button type='button' disabled={busy} onClick={()=>updateWifiRequestStatus(request,'closed')} style={{...btn,background:'#64748b'}}>Close Query</button></div>}
+            {request.status==='pending'&&<div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}><button type='button' disabled={busy} onClick={()=>updateWifiRequestStatus(request,'installed')} style={{...btn,background:'#16803c'}}>✓ Mark Installed</button><button type='button' disabled={busy} onClick={()=>requestWifiClose(request)} style={{...btn,background:'#64748b'}}>Request Admin Approval to Close</button></div>}
+            {request.status==='installed'&&<button type='button' disabled={busy} onClick={()=>requestSecondWifiConnection(request)} style={{...btn,background:'#7c3aed',marginTop:10}}>＋ Request Second WiFi Connection (Admin Approval)</button>}
           </article>;
         })}
         {!wifiRequests.length&&<div style={{padding:14,marginTop:10,borderRadius:10,background:'#fff',color:'#64748b',fontSize:13}}>ఇంకా WiFi Requests లేవు. Sale Entryలో WiFi Required ఎంచుకుని Sale Save చేసిన తర్వాత ఇక్కడ కనిపిస్తాయి.</div>}
