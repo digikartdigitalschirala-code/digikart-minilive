@@ -5,6 +5,16 @@ import "./App.css";
 const ADMIN_AUTH_ID = "bcc12aef-2827-471c-a0fe-4bab52377ec1";
 const ADMIN_EMAIL = "dkadmin1@digikart.local";
 
+function formatRupees(value) { return '₹' + Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+function getTimeBasedGreeting() {
+  const hour = new Date().getHours();
+  if (hour >= 4 && hour < 12) return "శుభోదయం";
+  if (hour >= 12 && hour < 17) return "శుభ మధ్యాహ్నం";
+  if (hour >= 17 && hour < 21) return "శుభ సాయంత్రం";
+  return "శుభరాత్రి";
+}
+
 const font_tags = (
   <>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -44,7 +54,7 @@ function EmployeeHome({ profile, permissions, rolePending, permissionWarning, on
       <main style={{ maxWidth: 1050, margin: "0 auto", padding: "28px 18px" }}>
         <section style={{ background: "white", borderRadius: 16, padding: 22, boxShadow: "0 4px 18px #10265312", marginBottom: 20 }}>
           <div style={{ color: "#e87518", fontWeight: 700, fontSize: 12, letterSpacing: 1 }}>EMPLOYEE DASHBOARD</div>
-          <h1 style={{ margin: "8px 0", fontSize: 25 }}>శుభోదయం, {name} 👋</h1>
+          <h1 style={{ margin: "8px 0", fontSize: 25 }}>{getTimeBasedGreeting()}, {name} 👋</h1>
           <p style={{ margin: 0, color: "#667085" }}>Employee ID: {profile?.employee_code || "—"} &nbsp; | &nbsp; Role: {role}</p>
         </section>
         {rolePending && <div style={{ background: "#fff7e6", border: "1px solid #f3d49b", color: "#80520a", borderRadius: 12, padding: 14, marginBottom: 18, lineHeight: 1.6 }}><b>గమనిక:</b> మీ Employee Account గుర్తించబడింది. కానీ మీకు ఇంకా Role Permissions కేటాయించలేదు. Admin‌ను సంప్రదించండి. భద్రత కోసం అనుమతి లేని Modules చూపించబడవు.</div>}
@@ -71,11 +81,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [customersById, setCustomersById] = useState({});
   const [followups, setFollowups] = useState([]);
   const [contactAttempts, setContactAttempts] = useState([]);
-  const [interactionDetails, setInteractionDetails] = useState([]);
   const [attemptDrafts, setAttemptDrafts] = useState({});
-  const [editingAttempt, setEditingAttempt] = useState(null);
-  const [attemptEditDraft, setAttemptEditDraft] = useState({ method: 'call', result: '', notes: '' });
-  const [expandedAttemptHistory, setExpandedAttemptHistory] = useState({});
   const [installations, setInstallations] = useState([]);
   const [exchanges, setExchanges] = useState([]);
   const [exchangeFollowupDrafts, setExchangeFollowupDrafts] = useState({});
@@ -84,11 +90,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [adminQueries, setAdminQueries] = useState([]);
   const [incentiveRecords, setIncentiveRecords] = useState([]);
   const [incentiveAllocations, setIncentiveAllocations] = useState([]);
+  const [correctionRequests, setCorrectionRequests] = useState([]);
   const [salesRecords, setSalesRecords] = useState([]);
-  const [recordTypeFilter, setRecordTypeFilter] = useState('all');
-  const [recordSearch, setRecordSearch] = useState('');
-  const [recordFromDate, setRecordFromDate] = useState('');
-  const [recordToDate, setRecordToDate] = useState('');
+  const [salesReportRange, setSalesReportRange] = useState('month');
+  const [correctionOpen, setCorrectionOpen] = useState(false);
+  const [correctionDraft, setCorrectionDraft] = useState({module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
   const [querySubject, setQuerySubject] = useState('');
   const [queryMessage, setQueryMessage] = useState('');
   const [leadForm, setLeadForm] = useState({name:'', mobile:'', address:'', category:'TV', brand:'', details:'', source:'field_visit', expected:'', expectedTime:'', budget:'', priority:'medium', remarks:''});
@@ -103,9 +109,15 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [leadMobileSearching, setLeadMobileSearching] = useState(false);
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
   const [rescheduleDrafts, setRescheduleDrafts] = useState({});
+  const [selectedFollowupReport, setSelectedFollowupReport] = useState('all');
   const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:''});
   const [saleLeadId, setSaleLeadId] = useState('');
+  const [saleSearchMobile, setSaleSearchMobile] = useState('');
+  const [saleLeadMatches, setSaleLeadMatches] = useState([]);
+  const [saleLeadSearching, setSaleLeadSearching] = useState(false);
+  const [saleLeadSelected, setSaleLeadSelected] = useState(null);
   const [saleItems, setSaleItems] = useState([emptySaleItem()]);
+  const [saleSuccess, setSaleSuccess] = useState(null);
   const updateSaleItem = (index, patch) => setSaleItems(items => items.map((item, i) => i === index ? {...item, ...patch} : item));
   const addSaleItem = () => setSaleItems(items => [...items, emptySaleItem()]);
   const removeSaleItem = (index) => setSaleItems(items => items.length > 1 ? items.filter((_, i) => i !== index) : items);
@@ -124,16 +136,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   async function loadData() {
     if (!employeeId) return;
     setBusy(true); setNotice('');
-    const [l, f, contactResult, interactionResult, i, exchangeResult, reopenResult, queryResult, salesResult] = await Promise.all([
+    const [l, f, contactResult, i, exchangeResult, reopenResult, queryResult, awaitCorrectionResult, salesResult] = await Promise.all([
       (canLeads || canSales) ? supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source,customer:customers(id,full_name,mobile_number,address,photo_path)').order('created_at',{ascending:false}).limit(150) : Promise.resolve({data:[],error:null}),
-      canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
+      canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_by,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
-      canLeads ? supabase.from('lead_contact_interaction_details').select('*').order('created_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,item:sale_items(product_name,brand,model,detail:sale_installation_details(installation_address,customer_contact_number))').order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
       canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(full_name,mobile_number),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       supabase.from('lead_reopen_requests').select('id,lead_id,status,requester_relation,new_cycle_lead_id,created_at').eq('requester_employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
       supabase.from('employee_admin_queries').select('id,subject,message,status,admin_reply,created_at,replied_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
-      canSales ? supabase.from('sales').select('id,sale_code,customer_id,lead_id,sale_date,sale_closer_id,entered_by,status,remarks,created_at,customer:customers(full_name,mobile_number),items:sale_items(product_name,product_category,brand,model,quantity,unit_price)').or(`sale_closer_id.eq.${employeeId},entered_by.eq.${employeeId}`).order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null})
+      supabase.from('correction_requests').select('id,module,record_ref,field_name,old_value,new_value,reason,status,admin_note,created_at,reviewed_at').eq('requested_by', employeeId).order('created_at',{ascending:false}).limit(200),
+      (canSales || canExchange) ? supabase.from('sales').select('id,sale_code,sale_date,status,customer_id,lead_id,sale_closer_id,entered_by,customer:customers(full_name,mobile_number),items:sale_items(id,product_name,product_category,quantity,unit_price)').order('sale_date',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null})
     ]);
     // Use the customer row joined through the lead foreign key as a fallback.
     let customerMap = Object.fromEntries((l.data || [])
@@ -178,11 +190,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         }
       }
     }
-    const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error,queryResult.error,salesResult.error].filter(Boolean);
+    const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error,queryResult.error,awaitCorrectionResult.error,salesResult.error].filter(Boolean);
+
     if (errors.length) setNotice('డేటాబేస్ చదవడంలో సమస్య: '+errors.map(x=>x.message).join(' | '));
     if (canLeads && contactResult.error) setNotice('Contact Attempts పట్టిక చదవలేకపోయాం. Demoలో V4 SQL అమలైందో చూడాలి: ' + contactResult.error.message);
-    if (canLeads && interactionResult.error) setNotice('Interaction Details చదవలేకపోయాం. DEMOలో Contact Interaction SQL అమలు చేయాలి: ' + interactionResult.error.message);
-    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInteractionDetails(interactionResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setIncentiveAllocations(myAllocations); setIncentiveRecords(myIncentives); setSalesRecords(salesResult.data || []); setBusy(false);
+    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setCorrectionRequests(awaitCorrectionResult.data || []); setSalesRecords(salesResult.data || []); setIncentiveAllocations(myAllocations); setIncentiveRecords(myIncentives); setBusy(false);
   }
   useEffect(() => { loadData(); }, [employeeId]);
 
@@ -197,16 +209,17 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     return number ? `https://wa.me/${number}` : '#';
   }
   function leadFollowups(leadId) { return followups.filter(x => x.lead_id === leadId); }
-  function leadContactAttempts(leadId) { return contactAttempts.filter(x => x.lead_id === leadId); }
-  function interactionForAttempt(attemptId) { return interactionDetails.find(x => x.contact_attempt_id === attemptId) || {}; }
-  const emptyInteractionDraft = () => ({
-    method:'call', result:'', customer_response:'', interest_level:'', objection_reason:'',
-    required_product:'', required_brand_model:'', budget:'', purchase_timeline:'',
-    finance_required:'no', finance_provider:'', exchange_required:'no', exchange_product_details:'', quotation_status:'not_sent',
-    offer_shared:'no', home_visit_required:'no', demo_required:'no',
-    next_action:'', lost_reason:'', next_followup_at:'', remarks:''
+  // Admin assignments are represented by follow-up rows created by Admin and assigned to this employee.
+  const adminAssignedFollowups = followups.filter(f => f.task_assignee_id === employeeId && f.created_by && f.created_by !== employeeId);
+  const adminAssignedLeadIds = new Set(adminAssignedFollowups.map(f => f.lead_id));
+  const myOwnLeads = leads.filter(l => l.original_lead_owner_id === employeeId);
+  const adminAssignedLeads = leads.filter(l => adminAssignedLeadIds.has(l.id) && l.original_lead_owner_id !== employeeId);
+  const myOwnFollowups = followups.filter(f => {
+    const lead = leads.find(l => l.id === f.lead_id);
+    return lead?.original_lead_owner_id === employeeId && !adminAssignedFollowups.some(a => a.id === f.id);
   });
-  function attemptDraft(leadId) { return attemptDrafts[leadId] || emptyInteractionDraft(); }
+  function leadContactAttempts(leadId) { return contactAttempts.filter(x => x.lead_id === leadId); }
+  function attemptDraft(leadId) { return attemptDrafts[leadId] || { method: 'call', result: '', notes: '' }; }
   function updateAttemptDraft(leadId, patch) { setAttemptDrafts(current => ({ ...current, [leadId]: { ...attemptDraft(leadId), ...patch } })); }
   async function requestLeadReopen(lead) {
     const reason = window.prompt('ఈ పాత Lead‌ను మళ్లీ ప్రారంభించడానికి కారణం నమోదు చేయండి:');
@@ -344,71 +357,18 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         {['converted','closed','sold'].includes(String(lead.status||'').toLowerCase()) && (leadReopenRequest(lead.id) ? <span style={{...btn,background:'#fff4d6',color:'#8a5a00'}}>Reopen Approval Pending</span> : <button type="button" disabled={busy} onClick={()=>requestLeadReopen(lead)} style={{...btn,background:'#6b46c1',borderRadius:9}}>Request Reopen</button>)}
         <span style={{marginLeft:'auto',fontSize:11,color:ageHours<168?'#9a6700':'#667085',fontWeight:700}}>{ageHours<168?`${Math.ceil(168-ageHours)}h protection left`:'168h protection completed'}</span>
       </div>
-      <details style={{marginTop:14,border:'1px solid #bfd2f5',borderRadius:14,background:'#f8fbff',overflow:'hidden'}}>
-        <summary style={{cursor:'pointer',fontWeight:850,color:'#12356f',fontSize:14,padding:'13px 15px',background:'linear-gradient(90deg,#e6efff,#f4f8ff)'}}>＋ Record Customer Interaction <span style={{fontSize:11,fontWeight:600,color:'#64748b'}}>· Quick Select · 15–20 seconds</span></summary>
-        <div style={{padding:14}}>
-          <div style={{fontSize:12,color:'#64748b',marginBottom:10}}>Customer‌తో మాట్లాడిన తర్వాత dropdown options ఎంచుకోండి. Long message టైప్ చేయాల్సిన అవసరం లేదు.</div>
-          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(175px,1fr))',gap:10}}>
-            <div>{label('Contact Type')}<select value={draft.method} onChange={e=>updateAttemptDraft(lead.id,{method:e.target.value,result:'',customer_response:''})} style={field}><option value='call'>📞 Phone Call</option><option value='whatsapp'>🟢 WhatsApp</option></select></div>
-            <div>{label('Contact Result *')}<select required value={draft.result} onChange={e=>updateAttemptDraft(lead.id,{result:e.target.value,customer_response:e.target.value==='not_answered'||e.target.value==='busy'||e.target.value==='switched_off'||e.target.value==='no_reply'?'no_response':e.target.value==='call_later'?'call_later':e.target.value==='not_interested'?'not_interested':e.target.value==='connected'?'interested':e.target.value==='whatsapp_replied'?'need_details':''})} style={field}><option value=''>Select Result</option>{resultOptions.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
-            <div>{label('Customer Response *')}<select value={draft.customer_response} onChange={e=>updateAttemptDraft(lead.id,{customer_response:e.target.value})} style={field}><option value=''>Select Response</option>{[['interested','Interested – కొనాలి'],['different_product','Different Product కావాలి'],['call_later','Call Later'],['need_details','Details / Price కావాలి'],['not_interested','Not Interested'],['no_response','No Response']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
-            <div>{label('Interest Level')}<select value={draft.interest_level} onChange={e=>updateAttemptDraft(lead.id,{interest_level:e.target.value})} style={field}><option value=''>Select</option><option value='hot'>🔥 Hot – వెంటనే కొనాలి</option><option value='warm'>🟠 Warm – ఆలోచిస్తున్నారు</option><option value='cold'>🔵 Cold – ఆసక్తి తక్కువ</option></select></div>
-            {['interested','different_product','need_details'].includes(draft.customer_response) && <>
-              <div>{label('Required Product')}<select value={draft.required_product} onChange={e=>updateAttemptDraft(lead.id,{required_product:e.target.value})} style={field}><option value=''>Select Product</option>{['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Mixer Grinder','Microwave Oven','Geyser','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
-              <div>{label('Brand / Model')}<select value={draft.required_brand_model} onChange={e=>updateAttemptDraft(lead.id,{required_brand_model:e.target.value})} style={field}><option value=''>Select / Not Decided</option>{['Samsung','LG','Sony','Panasonic','TCL','Xiaomi','Haier','Whirlpool','Godrej','IFB','Voltas','Daikin','Blue Star','Other / Not Decided'].map(x=><option key={x}>{x}</option>)}</select></div>
-              <div>{label('Approx. Budget')}<select value={draft.budget} onChange={e=>updateAttemptDraft(lead.id,{budget:e.target.value})} style={field}><option value=''>Select Budget</option>{['Below ₹10,000','₹10,000–₹15,000','₹15,000–₹20,000','₹20,000–₹30,000','₹30,000–₹40,000','₹40,000–₹60,000','₹60,000–₹1,00,000','Above ₹1,00,000','Not Decided'].map(x=><option key={x}>{x}</option>)}</select></div>
-              <div>{label('Purchase Plan')}<select value={draft.purchase_timeline} onChange={e=>updateAttemptDraft(lead.id,{purchase_timeline:e.target.value})} style={field}><option value=''>Select Time</option><option value='immediate'>Immediately</option><option value='within_week'>Within 1 Week</option><option value='within_month'>Within 1 Month</option><option value='later'>After 1 Month</option><option value='undecided'>Not Decided</option></select></div>
-              <div>{label('Finance Required?')}<select value={draft.finance_required} onChange={e=>updateAttemptDraft(lead.id,{finance_required:e.target.value})} style={field}><option value='no'>No</option><option value='yes'>Yes</option><option value='maybe'>Need Details</option></select></div>
-              {draft.finance_required!=='no' && <div>{label('Finance Provider')}<select value={draft.finance_provider} onChange={e=>updateAttemptDraft(lead.id,{finance_provider:e.target.value})} style={field}><option value=''>Not Decided</option>{['Bajaj Finance','IDFC First','TVS Credit','Other'].map(x=><option key={x}>{x}</option>)}</select></div>}
-              <div>{label('Exchange Required?')}<select value={draft.exchange_required} onChange={e=>updateAttemptDraft(lead.id,{exchange_required:e.target.value})} style={field}><option value='no'>No</option><option value='yes'>Yes</option><option value='maybe'>Need Valuation</option></select></div>
-              {draft.exchange_required!=='no' && <div>{label('Old Product for Exchange')}<select value={draft.exchange_product_details} onChange={e=>updateAttemptDraft(lead.id,{exchange_product_details:e.target.value})} style={field}><option value=''>Select Old Product</option>{['TV','AC','Refrigerator','Washing Machine','Cooler','Other'].map(x=><option key={x}>{x}</option>)}</select></div>}
-            </>}
-            {['interested','need_details'].includes(draft.customer_response) && <>
-              <div>{label('Quotation')}<select value={draft.quotation_status} onChange={e=>updateAttemptDraft(lead.id,{quotation_status:e.target.value})} style={field}><option value='not_sent'>Not Sent</option><option value='sent'>Sent</option><option value='requested'>Customer Requested</option></select></div>
-              <div>{label('Offer Shared?')}<select value={draft.offer_shared} onChange={e=>updateAttemptDraft(lead.id,{offer_shared:e.target.value})} style={field}><option value='no'>No</option><option value='yes'>Yes</option></select></div>
-              <div>{label('Home Visit')}<select value={draft.home_visit_required} onChange={e=>updateAttemptDraft(lead.id,{home_visit_required:e.target.value})} style={field}><option value='no'>Not Required</option><option value='yes'>Required</option></select></div>
-              <div>{label('Product Demo')}<select value={draft.demo_required} onChange={e=>updateAttemptDraft(lead.id,{demo_required:e.target.value})} style={field}><option value='no'>Not Required</option><option value='yes'>Required</option></select></div>
-            </>}
-            {['interested','different_product','need_details','call_later'].includes(draft.customer_response) && <div>{label('Objection / Delay Reason')}<select value={draft.objection_reason} onChange={e=>updateAttemptDraft(lead.id,{objection_reason:e.target.value})} style={field}><option value=''>No Objection / Not Mentioned</option>{[['price_high','Price High'],['finance_issue','Finance Issue'],['family_approval','Family Approval'],['competitor_price','Other Shop Price'],['stock_check','Stock Availability'],['purchase_postponed','Purchase Postponed'],['other','Other']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>}
-            {draft.customer_response==='not_interested' && <div>{label('Lost / Objection Reason')}<select value={draft.lost_reason} onChange={e=>updateAttemptDraft(lead.id,{lost_reason:e.target.value,objection_reason:e.target.value})} style={field}><option value=''>Select Reason</option>{[['price_high','Price High'],['finance_issue','Finance Issue'],['family_approval','Family Approval'],['competitor_price','Other Shop Price'],['no_requirement','No Requirement'],['purchase_postponed','Purchase Postponed'],['product_unavailable','Product Unavailable'],['other','Other']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>}
-            {draft.customer_response==='call_later' && <div>{label('Call Later Reason')}<select value={draft.objection_reason} onChange={e=>updateAttemptDraft(lead.id,{objection_reason:e.target.value})} style={field}><option value=''>Select Reason</option><option value='busy'>Customer Busy</option><option value='family_approval'>Family Discussion</option><option value='salary_date'>After Salary Date</option><option value='purchase_postponed'>Purchase Later</option><option value='other'>Other</option></select></div>}
-            <div>{label('Next Action *')}<select value={draft.next_action} onChange={e=>updateAttemptDraft(lead.id,{next_action:e.target.value})} style={field}><option value=''>Select Next Action</option>{[['call_again','Call Again'],['whatsapp_details','Send WhatsApp Details'],['send_quotation','Send Quotation'],['home_visit','Home Visit'],['product_demo','Product Demo'],['finance_explain','Explain Finance'],['exchange_valuation','Exchange Valuation'],['no_followup','No Further Follow-up']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
-            {draft.next_action && draft.next_action!=='no_followup' && <div>{label('Next Follow-up Date & Time *')}<input type='datetime-local' required value={draft.next_followup_at} onChange={e=>updateAttemptDraft(lead.id,{next_followup_at:e.target.value})} style={field}/></div>}
-            <div>{label('Additional Remarks (Optional)')}<select value={draft.remarks} onChange={e=>updateAttemptDraft(lead.id,{remarks:e.target.value})} style={field}><option value=''>No Additional Remarks</option>{['Customer asked for best price','Asked to compare models','Family approval pending','Finance details shared','Offer details shared','Stock availability to confirm','Customer will visit store','Other – add note separately'].map(x=><option key={x}>{x}</option>)}</select></div>
-          </div>
-          <button type='button' disabled={busy || !draft.result || !draft.customer_response || !draft.next_action || (draft.next_action!=='no_followup'&&!draft.next_followup_at)} onClick={()=>createContactAttempt(lead.id)} style={{...btn,marginTop:12,background:'linear-gradient(90deg,#1557c0,#0875df)',borderRadius:10,padding:'10px 18px'}}>✓ Save Interaction & Schedule</button>
+      <details style={{marginTop:14,border:'1px solid #e6ebf2',borderRadius:12,background:'#fbfcfe',padding:12}}>
+        <summary style={{cursor:'pointer',fontWeight:800,color:'#173b70',fontSize:13}}>＋ Record Call / WhatsApp Attempt</summary>
+        <div style={{fontSize:12,color:'#64748b',marginTop:7}}>నిజంగా చేసిన Customer Contact వివరాలు నమోదు చేయండి.</div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:9,marginTop:10}}>
+          <div>{label('Contact Type')}<select value={draft.method} onChange={e=>updateAttemptDraft(lead.id,{method:e.target.value,result:''})} style={field}><option value='call'>Phone Call</option><option value='whatsapp'>WhatsApp</option></select></div>
+          <div>{label('Customer Result')}<select required value={draft.result} onChange={e=>updateAttemptDraft(lead.id,{result:e.target.value})} style={field}><option value=''>Result ఎంచుకోండి</option>{resultOptions.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
+          <div>{label('Notes')}<input value={draft.notes} onChange={e=>updateAttemptDraft(lead.id,{notes:e.target.value})} style={field} placeholder='మాట్లాడిన వివరాలు'/></div>
         </div>
+        <button type='button' disabled={busy || !draft.result} onClick={()=>createContactAttempt(lead.id)} style={{...btn,marginTop:10}}>Save Contact Attempt</button>
       </details>
-      {actualAttempts.length>0 && (() => {
-        const showAll = !!expandedAttemptHistory[lead.id];
-        const visibleAttempts = showAll ? actualAttempts : actualAttempts.slice(0,5);
-        const resultInfo = value => {
-          const map = {
-            connected:['మాట్లాడారు','success'], not_answered:['స్పందించలేదు','danger'], busy:['Line Busy','warning'], switched_off:['Phone Off','muted'],
-            call_later:['తర్వాత Call చేయమన్నారు','warning'], not_interested:['Interest లేదు','muted'],
-            whatsapp_replied:['Reply వచ్చింది','success'], no_reply:['Reply రాలేదు','danger']
-          };
-          return map[value] || [String(value||'—').replaceAll('_',' '),'muted'];
-        };
-        const tone = kind => ({success:{bg:'#dcfce7',color:'#166534'},danger:{bg:'#fee2e2',color:'#b42318'},warning:{bg:'#fef3c7',color:'#92400e'},muted:{bg:'#edf2f7',color:'#475467'}}[kind]);
-        return <section style={{marginTop:14,border:'1px solid #cbdaf2',borderRadius:15,overflow:'hidden',background:'#fff',boxShadow:'0 4px 16px rgba(25,55,105,.05)'}}>
-          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',padding:'13px 15px',background:'linear-gradient(90deg,#e6efff,#f7faff)'}}>
-            <div><div style={{fontWeight:900,color:'#102d61',fontSize:15}}>📋 Contact History <span style={{fontSize:12,color:'#64748b'}}>({actualAttempts.length})</span></div><div style={{fontSize:11,color:'#64748b',marginTop:3}}>Call / WhatsApp సంక్షిప్త Report</div></div>
-            {actualAttempts.length>5&&<button type='button' onClick={()=>setExpandedAttemptHistory(v=>({...v,[lead.id]:!v[lead.id]}))} style={{...btn,background:'#fff',color:'#174b91',border:'1px solid #b9cdf1',borderRadius:9,padding:'8px 11px'}}>{showAll?'Show Less':'Full History చూడండి'} {showAll?'↑':'→'}</button>}
-          </div>
-          <div style={{overflowX:'auto'}}><table style={{width:'100%',minWidth:650,borderCollapse:'collapse',fontSize:12}}>
-            <thead><tr style={{background:'#173d75',color:'#fff',textAlign:'left'}}>{['Date & Time','Attempt','Result','Notes','Action'].map(x=><th key={x} style={{padding:'10px 11px',fontWeight:800,whiteSpace:'nowrap'}}>{x}</th>)}</tr></thead>
-            <tbody>{visibleAttempts.map((a,index)=>{const [resultText,resultTone]=resultInfo(a.contact_result);const colors=tone(resultTone);return <tr key={a.id} style={{background:index%2?'#f8fbff':'#fff',borderBottom:'1px solid #e6edf7'}}>
-              <td style={{padding:'10px 11px',whiteSpace:'nowrap',color:'#263b5e',fontWeight:700}}>{new Date(a.attempted_at).toLocaleDateString('en-IN')}<div style={{fontSize:11,color:'#718096',fontWeight:500}}>{new Date(a.attempted_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</div></td>
-              <td style={{padding:'10px 11px',whiteSpace:'nowrap',fontWeight:750,color:a.contact_method==='call'?'#24539a':'#12805c'}}>{a.contact_method==='call'?'📞 Call':'🟢 WhatsApp'}</td>
-              <td style={{padding:'10px 11px'}}><span style={{display:'inline-block',padding:'5px 9px',borderRadius:20,background:colors.bg,color:colors.color,fontWeight:850,whiteSpace:'nowrap'}}>{resultText}</span></td>
-              <td style={{padding:'10px 11px',color:'#475467',maxWidth:260}}>{interactionForAttempt(a.id).customer_response ? `${interactionForAttempt(a.id).customer_response.replaceAll('_',' ')} · ${interactionForAttempt(a.id).required_product||''} · ${interactionForAttempt(a.id).next_action||''}` : (a.notes||'—')}</td>
-              <td style={{padding:'10px 11px'}}><button type='button' disabled={busy} onClick={()=>startEditContactAttempt(a)} title='Edit Record' style={{border:'1px solid #b9cdf1',background:'#edf4ff',color:'#174b91',borderRadius:9,padding:'7px 10px',fontWeight:850,cursor:'pointer'}}>✎ Edit</button></td>
-            </tr>})}</tbody>
-          </table></div>
-        </section>;
-      })()}
-      {history.length>0 && <details style={{marginTop:10,border:'1px solid #e2e8f0',borderRadius:12,background:'#fbfcfe',padding:12}}><summary style={{cursor:'pointer',fontSize:13,fontWeight:800,color:'#344767'}}>🗓 Scheduled Follow-up History ({history.length})</summary>{history.map(h=><div key={h.id} style={{padding:'8px 2px',borderBottom:'1px solid #edf0f4',fontSize:12,display:'flex',gap:10,flexWrap:'wrap'}}><b>{new Date(h.scheduled_at).toLocaleString('en-IN')}</b><span>{h.status==='completed'?'Completed':h.status==='cancelled'?'Cancelled':h.status==='pending'?'Pending':h.status}</span><span>{h.customer_response||''}</span><span>{h.followup_notes||''}</span></div>)}</details>}
+      {actualAttempts.length>0 && <details style={{marginTop:9}}><summary style={{cursor:'pointer',fontSize:13,fontWeight:750,color:'#344767'}}>Contact History ({actualAttempts.length})</summary>{actualAttempts.map(a=><div key={a.id} style={{padding:'7px 0',borderBottom:'1px solid #edf0f4',fontSize:12}}>{new Date(a.attempted_at).toLocaleString('en-IN')} · {a.contact_method==='call'?'Phone Call':'WhatsApp'} · {a.contact_result.replaceAll('_',' ')} · {a.notes || ''}</div>)}</details>}
+      {history.length>0 && <details style={{marginTop:9}}><summary style={{cursor:'pointer',fontSize:13,fontWeight:750,color:'#344767'}}>Scheduled Follow-up History ({history.length})</summary>{history.map(h=><div key={h.id} style={{padding:'7px 0',borderBottom:'1px solid #edf0f4',fontSize:12}}>{new Date(h.scheduled_at).toLocaleString('en-IN')} · {h.status} · {h.customer_response || ''} · {h.followup_notes || ''}</div>)}</details>}
     </article>;
   }
 
@@ -577,6 +537,39 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     finally { setBusy(false); }
   }
 
+  async function submitCorrectionRequest(e) {
+    e.preventDefault();
+    const d = correctionDraft;
+    if (!d.record_ref.trim() || !d.field_name.trim() || !d.reason.trim()) {
+      setNotice('Record Reference, Field Name మరియు Correction Reason తప్పనిసరి.');
+      return;
+    }
+    if (d.old_value === d.new_value) {
+      setNotice('పాత విలువ మరియు కొత్త విలువ ఒకేలా ఉన్నాయి.');
+      return;
+    }
+    setBusy(true); setNotice('');
+    try {
+      const { error } = await supabase.from('correction_requests').insert({
+        module: d.module,
+        record_ref: d.record_ref.trim(),
+        field_name: d.field_name.trim(),
+        old_value: d.old_value,
+        new_value: d.new_value,
+        reason: d.reason.trim(),
+        requested_by: employeeId,
+        status: 'pending'
+      });
+      if (error) throw error;
+      setCorrectionDraft({module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
+      setCorrectionOpen(false);
+      setNotice('Correction Request Admin‌కు పంపబడింది. Approval వచ్చే వరకు అసలు Record మారదు.');
+      await loadData();
+    } catch (err) {
+      setNotice('Correction Request పంపలేకపోయాం: ' + (err.message || 'Unknown error') + ' · Correction SQL Migration అమలైందో చూడండి.');
+    } finally { setBusy(false); }
+  }
+
   async function submitAdminQuery(e) {
     e.preventDefault();
     const subject = querySubject.trim();
@@ -602,93 +595,22 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
   async function createContactAttempt(leadId) {
     const draft = attemptDraft(leadId);
-    if (!draft.result || !draft.customer_response || !draft.next_action) {
-      setNotice('Contact Result, Customer Response మరియు Next Action ఎంచుకోండి.'); return;
-    }
-    if (draft.next_action !== 'no_followup' && !draft.next_followup_at) {
-      setNotice('తదుపరి Follow-up Date & Time ఎంచుకోండి.'); return;
-    }
+    if (!draft.result) { setNotice('Customer Result ఎంచుకోండి.'); return; }
     setBusy(true); setNotice('');
     try {
-      const payload = {
-        customer_response:draft.customer_response, interest_level:draft.interest_level || null,
-        objection_reason:draft.objection_reason || null, required_product:draft.required_product || null,
-        required_brand_model:draft.required_brand_model || null, budget:draft.budget || null,
-        purchase_timeline:draft.purchase_timeline || null, finance_required:draft.finance_required || 'no', finance_provider:draft.finance_provider || null,
-        exchange_product_details:draft.exchange_product_details || null, exchange_required:draft.exchange_required || 'no', quotation_status:draft.quotation_status || 'not_sent',
-        offer_shared:draft.offer_shared === 'yes', home_visit_required:draft.home_visit_required === 'yes',
-        demo_required:draft.demo_required === 'yes', next_action:draft.next_action,
-        lost_reason:draft.lost_reason || null, remarks:draft.remarks || null,
-        next_followup_at:draft.next_followup_at ? new Date(draft.next_followup_at).toISOString() : null
-      };
-      const { data, error } = await supabase.rpc('dk_save_contact_interaction', {
-        p_lead_id:leadId, p_contact_method:draft.method, p_contact_result:draft.result,
-        p_notes:draft.remarks || null, p_client_event_id:crypto.randomUUID(), p_details:payload
+      const { data, error } = await supabase.rpc('dk_record_contact_attempt', {
+        p_lead_id: leadId,
+        p_contact_method: draft.method,
+        p_contact_result: draft.result,
+        p_notes: draft.notes.trim() || null,
+        p_client_event_id: crypto.randomUUID()
       });
       if (error) throw error;
-      setAttemptDrafts(current => ({ ...current, [leadId]: emptyInteractionDraft() }));
-      setNotice(`Interaction Save అయింది. ${data?.followup_created ? 'Next Follow-up Schedule అయింది.' : 'మరింత Follow-up అవసరం లేదు.'}`);
+      setAttemptDrafts(current => ({ ...current, [leadId]: { method: draft.method, result: '', notes: '' } }));
+      setNotice(`Contact Attempt నమోదు అయింది. మొత్తం నిజమైన Attempts: ${data?.attempt_count ?? '—'}`);
       await loadData();
     } catch (err) {
-      setNotice('Interaction Save కాలేదు: ' + (err.message || 'DEMO SQL Migration అమలు చేశారా చూడండి.'));
-    } finally { setBusy(false); }
-  }
-
-  function startEditContactAttempt(attempt) {
-    setEditingAttempt(attempt);
-    const detail = interactionForAttempt(attempt.id);
-    setAttemptEditDraft({
-      method:attempt.contact_method || 'call', result:attempt.contact_result || '', notes:attempt.notes || '',
-      customer_response:detail.customer_response || '', interest_level:detail.interest_level || '',
-      objection_reason:detail.objection_reason || '', required_product:detail.required_product || '',
-      required_brand_model:detail.required_brand_model || '', budget:detail.budget || '',
-      purchase_timeline:detail.purchase_timeline || '', finance_required:detail.finance_required || 'no', finance_provider:detail.finance_provider || '',
-      exchange_product_details:detail.exchange_product_details || '', exchange_required:detail.exchange_required || 'no', quotation_status:detail.quotation_status || 'not_sent',
-      offer_shared:detail.offer_shared ? 'yes':'no', home_visit_required:detail.home_visit_required ? 'yes':'no',
-      demo_required:detail.demo_required ? 'yes':'no', next_action:detail.next_action || '',
-      lost_reason:detail.lost_reason || '', remarks:detail.remarks || ''
-    });
-  }
-
-  async function saveContactAttemptEdit() {
-    if (!editingAttempt || !attemptEditDraft.result) { setNotice('Call Result ఎంచుకోండి.'); return; }
-    setBusy(true); setNotice('');
-    try {
-      const { error } = await supabase.from('lead_contact_attempts').update({
-        contact_method: attemptEditDraft.method,
-        contact_result: attemptEditDraft.result,
-        notes: attemptEditDraft.notes.trim() || null
-      }).eq('id', editingAttempt.id);
-      if (error) throw error;
-      const detail = interactionForAttempt(editingAttempt.id);
-      if (detail.id) {
-        const { error: detailError } = await supabase.from('lead_contact_interaction_details').update({
-          customer_response:attemptEditDraft.customer_response || null,
-          interest_level:attemptEditDraft.interest_level || null,
-          objection_reason:attemptEditDraft.objection_reason || null,
-          required_product:attemptEditDraft.required_product || null,
-          required_brand_model:attemptEditDraft.required_brand_model || null,
-          budget:attemptEditDraft.budget || null,
-          purchase_timeline:attemptEditDraft.purchase_timeline || null,
-          finance_required:attemptEditDraft.finance_required || 'no', finance_provider:attemptEditDraft.finance_provider || null,
-          exchange_product_details:attemptEditDraft.exchange_product_details || null,
-          exchange_required:attemptEditDraft.exchange_required || 'no',
-          quotation_status:attemptEditDraft.quotation_status || 'not_sent',
-          offer_shared:attemptEditDraft.offer_shared === 'yes',
-          home_visit_required:attemptEditDraft.home_visit_required === 'yes',
-          demo_required:attemptEditDraft.demo_required === 'yes',
-          next_action:attemptEditDraft.next_action || null,
-          lost_reason:attemptEditDraft.lost_reason || null,
-          remarks:attemptEditDraft.remarks || null,
-          updated_at:new Date().toISOString()
-        }).eq('id',detail.id);
-        if (detailError) throw detailError;
-      }
-      setEditingAttempt(null);
-      setNotice('Contact History update అయింది.');
-      await loadData();
-    } catch (err) {
-      setNotice('Update కాలేదు: ' + (err.message || 'Permission / RLS policy check చేయండి.'));
+      setNotice('Contact Attempt సేవ్ కాలేదు: ' + (err.message || 'Unknown error'));
     } finally { setBusy(false); }
   }
 
@@ -772,8 +694,63 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     await loadData(); setBusy(false);
   }
 
+  async function searchSaleLeadByMobile() {
+    const mobile = phoneDigits(saleSearchMobile);
+    if (mobile.length !== 10) { setNotice('దయచేసి సరైన 10 అంకెల Customer Mobile Number ఇవ్వండి.'); return; }
+    setSaleLeadSearching(true); setSaleLeadMatches([]); setSaleLeadId(''); setSaleLeadSelected(null); setNotice('');
+    try {
+      const { data, error } = await supabase
+        .from('leads')
+        .select('id,lead_code,customer_id,product_category,product_brand_model,status,created_at,original_lead_owner_id,customer:customers!inner(id,full_name,mobile_number,address)')
+        .in('customer.mobile_number', [mobile, '91' + mobile, '+91' + mobile])
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (error) throw error;
+      const matches = (data || []).filter(row => phoneDigits(row.customer?.mobile_number) === mobile);
+      setSaleLeadMatches(matches);
+      if (!matches.length) setNotice('ఈ Mobile Numberకు Leads కనబడలేదు. సరైన Numberతో మళ్లీ Search చేయండి.');
+    } catch (err) {
+      setNotice('Lead Search చేయలేకపోయాం: ' + (err.message || 'Unknown error'));
+    } finally { setSaleLeadSearching(false); }
+  }
+
+  function chooseSaleLead(lead) {
+    setSaleLeadId(lead.id);
+    setSaleLeadSelected(lead);
+    const category = lead.product_category || 'TV';
+    setSaleItems(items => items.map((item,index)=>index===0 ? {...item,category,product:lead.product_brand_model || item.product} : item));
+    setNotice('');
+  }
+
+  function saleLineTotal(sale) {
+    const rows = Array.isArray(sale.items) ? sale.items : [];
+    return rows.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0), 0);
+  }
+
+  async function requestSaleUndo(sale) {
+    if (!sale?.id || !sale?.sale_code) return;
+    const reason = window.prompt(`Sale ${sale.sale_code} ను Undo చేయమని Admin‌కు Request పంపడానికి కారణం నమోదు చేయండి:`);
+    if (reason === null) return;
+    if (!reason.trim()) { setNotice('Undo Request కారణం తప్పనిసరి.'); return; }
+    setBusy(true); setNotice('');
+    try {
+      const { error } = await supabase.from('correction_requests').insert({
+        module: 'sales_undo', record_ref: sale.sale_code, field_name: 'Sale Status',
+        old_value: sale.status || 'completed', new_value: 'cancelled',
+        reason: reason.trim(), requested_by: employeeId, status: 'pending'
+      });
+      if (error) throw error;
+      setNotice(`Sale ${sale.sale_code} Undo Request Admin‌కు పంపబడింది. Approval వచ్చే వరకు Sale మరియు దాని లెక్కలు మారవు.`);
+      await loadData();
+    } catch (err) {
+      setNotice('Undo Request పంపలేకపోయాం: ' + (err.message || 'Unknown error'));
+    } finally { setBusy(false); }
+  }
+
   async function createSale(e) {
-    e.preventDefault(); setBusy(true); setNotice('');
+    e.preventDefault();
+    if (!saleLeadId || !saleLeadSelected) { setNotice('Sale Entry ముందు Customer Mobile Number Search చేసి సరైన Lead ఎంచుకోండి.'); return; }
+    setBusy(true); setNotice(''); setSaleSuccess(null);
     try {
       const chosenLead = leads.find(x => x.id === saleLeadId);
       if (!chosenLead) throw new Error('దయచేసి సరైన Lead ఎంచుకోండి.');
@@ -799,21 +776,43 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           exchange_followup_due_at: item.exchange && !item.old_received && item.exchange_due_at ? new Date(item.exchange_due_at).toISOString() : null
         };
       });
+      const customerMobile = saleSearchMobile || saleLeadSelected.customer?.mobile_number || '';
       const { data, error } = await supabase.rpc('dk_create_sale_multi', {
-        p_lead_id: chosenLead.id,
-        p_remarks: null,
-        p_items: items
+        p_lead_id: chosenLead.id, p_remarks: null, p_items: items
       });
       if (error) throw error;
+
+      // Read the employee's actual allocated incentive for this saved sale. Never estimate it in the UI.
+      let employeeIncentive = 0;
+      let incentiveStatus = 'ఇంకా Incentive Record తయారు కాలేదు';
+      let saleCode = data?.sale_code || '';
+      if (saleCode) {
+        const saleLookup = await supabase.from('sales').select('id,sale_code').eq('sale_code', saleCode).maybeSingle();
+        if (!saleLookup.error && saleLookup.data?.id) {
+          const itemLookup = await supabase.from('sale_items').select('id').eq('sale_id', saleLookup.data.id);
+          const itemIds = (itemLookup.data || []).map(x => x.id);
+          if (itemIds.length) {
+            const recordLookup = await supabase.from('incentive_records').select('id,calculation_status,payment_status').in('sale_item_id', itemIds);
+            const recordIds = (recordLookup.data || []).map(x => x.id);
+            if (recordIds.length) {
+              const allocationLookup = await supabase.from('incentive_allocations').select('amount,incentive_record_id').eq('employee_id', employeeId).in('incentive_record_id', recordIds);
+              employeeIncentive = (allocationLookup.data || []).reduce((sum, row) => sum + Number(row.amount || 0), 0);
+              const statuses = recordLookup.data || [];
+              incentiveStatus = statuses.some(x => x.calculation_status === 'pending_approval') ? 'Admin Approval Pending' : statuses.some(x => x.payment_status === 'paid') ? 'Paid' : statuses.some(x => x.calculation_status === 'approved') ? 'Approved · Payment Pending' : 'Incentive status update అవుతోంది';
+            }
+          }
+        }
+      }
       const resultItems = Array.isArray(data?.items) ? data.items : [];
       const installCount = resultItems.filter(x => x.installation_task_created).length;
       const exchangeCount = resultItems.filter(x => x.exchange_status === 'pending').length;
       const receivedCount = resultItems.filter(x => x.exchange_status === 'received').length;
-      setNotice(`Sale ${data?.sale_code || ''} విజయవంతంగా నమోదు అయింది. Products: ${resultItems.length}. Installation Tasks: ${installCount}. Exchange Pending: ${exchangeCount}. Exchange Received: ${receivedCount}. Incentive Approval Admin వద్ద తనిఖీ చేయాలి.`);
-      setSaleLeadId(''); setSaleItems([emptySaleItem()]);
+      setSaleSuccess({ saleCode, mobile: customerMobile, customerName: saleLeadSelected.customer?.full_name || 'Customer', productCount: items.length, incentive: employeeIncentive, incentiveStatus, installCount, exchangeCount, receivedCount, createdAt: new Date().toLocaleString('en-IN') });
+      setNotice('');
+      setSaleLeadId(''); setSaleLeadSelected(null); setSaleLeadMatches([]); setSaleItems([emptySaleItem()]);
       await loadData();
     } catch(err) {
-      setNotice('Sale సేవ్ కాలేదు: ' + (err.message || 'Unknown error'));
+      setNotice('❌ SALE SAVE FAILED: ' + (err.message || 'Unknown error'));
     } finally { setBusy(false); }
   }
 
@@ -855,35 +854,19 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
       </aside>
       <div className="dk-main">
-        <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
+        <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button type="button" onClick={()=>setCorrectionOpen(true)} style={{...btn,padding:'8px 11px',background:'#7c3aed'}}>✎ Correction Center</button><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
         <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['leads','⌂','Home',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','Incentives',canIncentives],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={()=>setActive(key)}><span>{ic}</span><span>{title}</span></button>)}</nav>
         <main className="dk-content">
-          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>శుభోదయం, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{new Date().toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>{getTimeBasedGreeting()}, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{new Date().toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
           <section className="dk-welcome"><div style={{fontSize:25,fontWeight:800}}>ఈరోజు మీ లక్ష్యాలను సాధిద్దాం!</div><div style={{marginTop:8,opacity:.9}}>Generate Leads · Follow-up · Close Sales · Serve Customers</div></section>
           <div className="dk-kpis">
-            <button type="button" className="dk-kpi" onClick={()=>setActive('myleads')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open My Leads"><div style={{color:'#71809b',fontSize:13}}>My Leads</div><b style={{fontSize:27}}>{leads.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW RECORDS ↗</div></button>
+            <button type="button" className="dk-kpi" onClick={()=>setActive('myleads')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open My Leads"><div style={{color:'#71809b',fontSize:13}}>My Leads</div><b style={{fontSize:27}}>{myOwnLeads.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW RECORDS ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('followups')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open Follow-up Records"><div style={{color:'#71809b',fontSize:13}}>My Follow-ups</div><b style={{fontSize:27}}>{followups.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW FOLLOW-UPS ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('installations')} disabled={!canInstall} style={{cursor:canInstall?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canInstall?1:.55}} title="Open Pending Installations"><div style={{color:'#71809b',fontSize:13}}>Pending Installations</div><b style={{fontSize:27}}>{installations.filter(x=>x.status!=='completed').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW TASKS ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('exchanges')} disabled={!canExchange} style={{cursor:canExchange?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canExchange?1:.55}} title="Open Pending Exchanges"><div style={{color:'#71809b',fontSize:13}}>Pending Exchanges</div><b style={{fontSize:27}}>{exchanges.filter(x=>x.status==='pending').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW EXCHANGES ↗</div></button>
-            <button type="button" className="dk-kpi" onClick={()=>setActive('incentives')} disabled={!canIncentives} style={{cursor:canIncentives?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canIncentives?1:.55}} title="Open My Incentives"><div style={{color:'#71809b',fontSize:13}}>My Incentives</div><b style={{fontSize:24}}>₹{incentiveAllocations.reduce((s,x)=>s+Number(x.amount||0),0).toLocaleString('en-IN')}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW INCENTIVES ↗</div></button>
+            <button type="button" className="dk-kpi" onClick={()=>setActive('incentives')} disabled={!canIncentives} style={{cursor:canIncentives?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canIncentives?1:.55}} title="Open My Incentives"><div style={{color:'#71809b',fontSize:13}}>My Incentives</div><b style={{fontSize:27}}>₹{incentiveAllocations.reduce((s,x)=>s+Number(x.amount||0),0).toLocaleString('en-IN')}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW INCENTIVES ↗</div></button>
           </div>
           <nav className="dk-content-tabs" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>{[['leads','New Lead',canLeads],['followups','Follow-ups',canLeads],['sales','Sale Entry',canSales],['installations','Installations',canInstall],['exchanges','Exchange Follow-ups',canExchange],['myleads','My Leads',canLeads],['incentives','My Incentives',canIncentives],['records','My Records',true]].filter(([, , allowed])=>allowed).map(([k,t])=><button key={k} onClick={()=>setActive(k)} style={{...btn,background:active===k?'#0b3b89':'#e4ecfb',color:active===k?'white':'#243d68'}}>{t}</button>)}</nav>
-      {editingAttempt && <div role='dialog' aria-modal='true' aria-label='Edit Contact History' style={{position:'fixed',inset:0,zIndex:1000,background:'rgba(9,25,54,.55)',display:'grid',placeItems:'center',padding:16}}>
-        <section style={{width:'min(520px,100%)',background:'#fff',borderRadius:18,boxShadow:'0 20px 60px #06173555',overflow:'hidden'}}>
-          <div style={{padding:'16px 19px',background:'linear-gradient(90deg,#173d75,#2468c7)',color:'#fff'}}><div style={{fontWeight:900,fontSize:17}}>✎ Edit Contact Record</div><div style={{fontSize:12,opacity:.85,marginTop:3}}>Contact History details సవరించండి</div></div>
-          <div style={{padding:18,display:'grid',gap:12}}>
-            <div>{label('Contact Type')}<select value={attemptEditDraft.method} onChange={e=>setAttemptEditDraft(v=>({...v,method:e.target.value,result:''}))} style={field}><option value='call'>📞 Phone Call</option><option value='whatsapp'>🟢 WhatsApp</option></select></div>
-            <div>{label('Call Result *')}<select value={attemptEditDraft.result} onChange={e=>setAttemptEditDraft(v=>({...v,result:e.target.value}))} style={field}>{(attemptEditDraft.method==='call'?[['connected','Connected'],['not_answered','Not Answered'],['busy','Busy'],['switched_off','Switched Off'],['call_later','Customer Asked to Call Later'],['not_interested','Not Interested']]:[['whatsapp_replied','WhatsApp Replied'],['no_reply','No Reply']]).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
-            <div>{label('Customer Response')}<select value={attemptEditDraft.customer_response||''} onChange={e=>setAttemptEditDraft(v=>({...v,customer_response:e.target.value}))} style={field}><option value=''>Not Recorded</option>{[['interested','Interested'],['different_product','Different Product'],['call_later','Call Later'],['need_details','Need Details'],['not_interested','Not Interested'],['no_response','No Response']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
-            <div>{label('Interest Level')}<select value={attemptEditDraft.interest_level||''} onChange={e=>setAttemptEditDraft(v=>({...v,interest_level:e.target.value}))} style={field}><option value=''>Not Set</option><option value='hot'>Hot</option><option value='warm'>Warm</option><option value='cold'>Cold</option></select></div>
-            <div>{label('Next Action')}<select value={attemptEditDraft.next_action||''} onChange={e=>setAttemptEditDraft(v=>({...v,next_action:e.target.value}))} style={field}><option value=''>Not Set</option>{[['call_again','Call Again'],['whatsapp_details','WhatsApp Details'],['send_quotation','Send Quotation'],['home_visit','Home Visit'],['product_demo','Product Demo'],['finance_explain','Finance Explanation'],['exchange_valuation','Exchange Valuation'],['no_followup','No Further Follow-up']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
-            <div>{label('Product Requirement')}<select value={attemptEditDraft.required_product||''} onChange={e=>setAttemptEditDraft(v=>({...v,required_product:e.target.value}))} style={field}><option value=''>Not Set</option>{['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Mixer Grinder','Microwave Oven','Geyser','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
-            <div>{label('Lost / Objection Reason')}<select value={attemptEditDraft.lost_reason||''} onChange={e=>setAttemptEditDraft(v=>({...v,lost_reason:e.target.value,objection_reason:e.target.value}))} style={field}><option value=''>Not Set</option>{[['price_high','Price High'],['finance_issue','Finance Issue'],['family_approval','Family Approval'],['competitor_price','Other Shop Price'],['no_requirement','No Requirement'],['purchase_postponed','Purchase Postponed'],['product_unavailable','Product Unavailable'],['other','Other']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
-            <div>{label('Additional Remarks')}<select value={attemptEditDraft.remarks||''} onChange={e=>setAttemptEditDraft(v=>({...v,remarks:e.target.value}))} style={field}><option value=''>None</option>{['Customer asked for best price','Asked to compare models','Family approval pending','Finance details shared','Offer details shared','Stock availability to confirm','Customer will visit store'].map(x=><option key={x}>{x}</option>)}</select></div>
-            <div style={{display:'flex',justifyContent:'flex-end',gap:9,flexWrap:'wrap'}}><button type='button' disabled={busy} onClick={()=>setEditingAttempt(null)} style={{...btn,background:'#eef2f7',color:'#344054'}}>Cancel</button><button type='button' disabled={busy||!attemptEditDraft.result} onClick={saveContactAttemptEdit} style={{...btn,background:'linear-gradient(90deg,#1557c0,#0875df)'}}>✓ Save Changes</button></div>
-          </div>
-        </section>
-      </div>}
       {notice && <div role="status" style={{...panel,background:'#fff8e8',borderColor:'#f0d49b',lineHeight:1.5}}>{notice}</div>}
       {active==='leads' && canLeads && <>
         <form onSubmit={createLead} style={panel}><h3>కొత్త Lead నమోదు</h3>
@@ -915,12 +898,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       </>}
       {active==='followups' && (() => {
         const buckets = {
-          overdue: followups.filter(f=>followupBucket(f)==='overdue'),
-          today: followups.filter(f=>followupBucket(f)==='today'),
-          upcoming: followups.filter(f=>followupBucket(f)==='upcoming'),
-          completed: followups.filter(f=>followupBucket(f)==='completed')
+          own: { overdue: myOwnFollowups.filter(f=>followupBucket(f)==='overdue'), today: myOwnFollowups.filter(f=>followupBucket(f)==='today'), upcoming: myOwnFollowups.filter(f=>followupBucket(f)==='upcoming'), completed: myOwnFollowups.filter(f=>followupBucket(f)==='completed') },
+          assigned: { overdue: adminAssignedFollowups.filter(f=>followupBucket(f)==='overdue'), today: adminAssignedFollowups.filter(f=>followupBucket(f)==='today'), upcoming: adminAssignedFollowups.filter(f=>followupBucket(f)==='upcoming'), completed: adminAssignedFollowups.filter(f=>followupBucket(f)==='completed') }
         };
-        const ordered = [...buckets.overdue,...buckets.today,...buckets.upcoming,...buckets.completed];
+        const ownAll = Object.values(buckets.own).flat();
+        const assignedAll = Object.values(buckets.assigned).flat();
+        const totals = { overdue: ownAll.filter(f=>followupBucket(f)==='overdue').length + assignedAll.filter(f=>followupBucket(f)==='overdue').length, today: ownAll.filter(f=>followupBucket(f)==='today').length + assignedAll.filter(f=>followupBucket(f)==='today').length, upcoming: ownAll.filter(f=>followupBucket(f)==='upcoming').length + assignedAll.filter(f=>followupBucket(f)==='upcoming').length, completed: ownAll.filter(f=>followupBucket(f)==='completed').length + assignedAll.filter(f=>followupBucket(f)==='completed').length };
+        const ordered = [...ownAll,...assignedAll];
         const renderFollowup = f => {
           const lead = leads.find(x=>x.id===f.lead_id);
           const customer = lead ? customerFor(lead) : {};
@@ -929,6 +913,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           const overdue = bucket==='overdue';
           const accent = overdue ? '#b42318' : bucket==='today' ? '#b7791f' : bucket==='completed' ? '#16803c' : '#24539a';
           const draft = rescheduleDrafts[f.id] || '';
+          const actualAttempts = lead ? leadContactAttempts(lead.id) : [];
+          const attemptDraftValue = lead ? attemptDraft(lead.id) : { method: 'call', result: '', notes: '' };
+          const attemptResultOptions = attemptDraftValue.method === 'call'
+            ? [['connected','Connected'],['not_answered','Not Answered'],['busy','Busy'],['switched_off','Switched Off'],['call_later','Customer Asked to Call Later'],['not_interested','Not Interested']]
+            : [['whatsapp_replied','WhatsApp Replied'],['no_reply','No Reply']];
+          const scheduledHistory = lead ? leadFollowups(lead.id) : [f];
           return <article key={f.id} style={{background:'#fff',border:`1px solid ${overdue?'#f2b8b8':'#e1e8f2'}`,borderLeft:`5px solid ${accent}`,borderRadius:15,padding:15,marginTop:11,boxShadow:overdue?'0 5px 20px #b4231818':'0 3px 12px #102d610a'}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:10,flexWrap:'wrap'}}>
               <div><div style={{fontWeight:850,fontSize:16,color:'#142d58'}}>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</div><div style={{fontSize:13,color:'#667085',marginTop:4}}>{lead?.product_category||'Product'} · {phone||'Mobile unavailable'}</div></div>
@@ -947,6 +937,18 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <input type="datetime-local" value={draft} onChange={e=>setRescheduleDrafts(v=>({...v,[f.id]:e.target.value}))} style={{...field,maxWidth:260}} aria-label="Reschedule date and time"/>
               <button type="button" disabled={busy||!draft} onClick={()=>rescheduleFollowup(f)} style={{...btn,background:'#244f91'}}>Reschedule</button>
             </div>}
+            {lead && <details style={{marginTop:12,border:'1px solid #e6ebf2',borderRadius:12,background:'#fbfcfe',padding:12}}>
+              <summary style={{cursor:'pointer',fontWeight:800,color:'#173b70',fontSize:13}}>＋ Record Call / WhatsApp Attempt</summary>
+              <div style={{fontSize:12,color:'#64748b',marginTop:7}}>నిజంగా చేసిన Customer Contact వివరాలు నమోదు చేయండి.</div>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:9,marginTop:10}}>
+                <div>{label('Contact Type')}<select value={attemptDraftValue.method} onChange={e=>updateAttemptDraft(lead.id,{method:e.target.value,result:''})} style={field}><option value='call'>Phone Call</option><option value='whatsapp'>WhatsApp</option></select></div>
+                <div>{label('Customer Result')}<select required value={attemptDraftValue.result} onChange={e=>updateAttemptDraft(lead.id,{result:e.target.value})} style={field}><option value=''>Result ఎంచుకోండి</option>{attemptResultOptions.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
+                <div>{label('Notes')}<input value={attemptDraftValue.notes} onChange={e=>updateAttemptDraft(lead.id,{notes:e.target.value})} style={field} placeholder='మాట్లాడిన వివరాలు'/></div>
+              </div>
+              <button type='button' disabled={busy || !attemptDraftValue.result} onClick={()=>createContactAttempt(lead.id)} style={{...btn,marginTop:10}}>Save Contact Attempt</button>
+            </details>}
+            {actualAttempts.length>0 && <details style={{marginTop:9}}><summary style={{cursor:'pointer',fontSize:13,fontWeight:750,color:'#344767'}}>Contact History ({actualAttempts.length})</summary>{actualAttempts.map(a=><div key={a.id} style={{padding:'7px 0',borderBottom:'1px solid #edf0f4',fontSize:12}}>{new Date(a.attempted_at).toLocaleString('en-IN')} · {a.contact_method==='call'?'Phone Call':'WhatsApp'} · {String(a.contact_result||'').replaceAll('_',' ')} · {a.notes || ''}</div>)}</details>}
+            {scheduledHistory.length>0 && <details style={{marginTop:9}}><summary style={{cursor:'pointer',fontSize:13,fontWeight:750,color:'#344767'}}>Scheduled Follow-up History ({scheduledHistory.length})</summary>{scheduledHistory.map(h=><div key={h.id} style={{padding:'7px 0',borderBottom:'1px solid #edf0f4',fontSize:12}}>{new Date(h.scheduled_at).toLocaleString('en-IN')} · {h.status} · {h.customer_response || ''} · {h.followup_notes || ''}</div>)}</details>}
           </article>;
         };
         return <section style={{...panel,padding:18,background:'linear-gradient(145deg,#f7faff,#eef3fb)',border:'1px solid #dbe5f3',borderRadius:20}}>
@@ -956,20 +958,27 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <button type="button" onClick={loadData} disabled={busy} style={{...btn,background:'#102d61'}}>↻ Refresh</button>
           </div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10}}>
-            {[['today','TODAY',buckets.today.length,'ఈరోజు చేయాల్సినవి','#173d75'],['overdue','OVERDUE',buckets.overdue.length,'సమయం దాటినవి','#8f2630'],['upcoming','UPCOMING',buckets.upcoming.length,'రాబోయే Follow-ups','#24539a'],['completed','COMPLETED',buckets.completed.length,'పూర్తి చేసినవి','#176b43']].map(([key,title,count,sub,bg])=><button key={key} type="button" onClick={()=>document.getElementById(`dk-followup-${key}`)?.scrollIntoView({behavior:'smooth',block:'start'})} aria-label={`${title} ${count} follow-ups చూపించు`} style={{background:bg,color:'#fff',padding:15,borderRadius:15,boxShadow:'0 5px 16px #102d6115',border:'2px solid transparent',width:'100%',textAlign:'left',cursor:'pointer',font:'inherit',transition:'transform .15s, box-shadow .15s'}} onMouseDown={e=>{e.currentTarget.style.transform='scale(.98)'}} onMouseUp={e=>{e.currentTarget.style.transform='scale(1)'}}><div style={{fontSize:11,fontWeight:900,letterSpacing:1}}>{title}</div><div style={{fontSize:30,fontWeight:900,lineHeight:1.25,marginTop:5}}>{count}</div><div style={{fontSize:11,opacity:.88}}>{sub}</div><div style={{fontSize:10,fontWeight:800,marginTop:7,opacity:.9}}>VIEW RECORDS ↓</div></button>)}
+            {[['today','TODAY',totals.today,'ఈరోజు చేయాల్సినవి','#173d75'],['overdue','OVERDUE',totals.overdue,'సమయం దాటినవి','#8f2630'],['upcoming','UPCOMING',totals.upcoming,'రాబోయే Follow-ups','#24539a'],['completed','COMPLETED',totals.completed,'పూర్తి చేసినవి','#176b43']].map(([key,title,count,sub,bg])=><button type="button" key={title} onClick={()=>setSelectedFollowupReport(key)} aria-pressed={selectedFollowupReport===key} style={{background:bg,color:'#fff',padding:15,borderRadius:15,border:selectedFollowupReport===key?'3px solid #f5c542':'2px solid transparent',boxShadow:'0 5px 16px #102d6115',cursor:'pointer',textAlign:'center'}}><div style={{fontSize:11,fontWeight:900,letterSpacing:1}}>{title}</div><div style={{fontSize:30,fontWeight:900,lineHeight:1.25,marginTop:5}}>{count}</div><div style={{fontSize:11,opacity:.88}}>{sub}</div></button>)}
           </div>
-          <div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'17px 0 8px'}}>
-            {Object.entries({overdue:'🔴 Overdue',today:'🟠 Today',upcoming:'🔵 Upcoming',completed:'🟢 Completed'}).map(([key,title])=><button key={key} type="button" onClick={()=>document.getElementById(`dk-followup-${key}`)?.scrollIntoView({behavior:'smooth',block:'start'})} style={{...btn,background:'#fff',color:'#24416d',border:'1px solid #dce5f2'}}>{title} ({buckets[key].length})</button>)}
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',marginTop:10}}>
+            <b style={{fontSize:13,color:'#17366f'}}>{selectedFollowupReport==='all'?'అన్ని Follow-ups':selectedFollowupReport==='today'?'Today Follow-ups':selectedFollowupReport==='overdue'?'Overdue Follow-ups':selectedFollowupReport==='upcoming'?'Upcoming Follow-ups':'Completed Follow-ups'}</b>
+            {selectedFollowupReport!=='all'&&<button type="button" onClick={()=>setSelectedFollowupReport('all')} style={{...btn,background:'#e8eef8',color:'#17366f'}}>Show All Follow-ups</button>}
           </div>
           {[
-            ['overdue','🔴 URGENT · OVERDUE FOLLOW-UPS',buckets.overdue],
-            ['today','🟠 TODAY’S FOLLOW-UPS',buckets.today],
-            ['upcoming','🔵 UPCOMING FOLLOW-UPS',buckets.upcoming],
-            ['completed','🟢 COMPLETED HISTORY',buckets.completed]
-          ].map(([key,title,items])=><section id={`dk-followup-${key}`} key={key} style={{marginTop:18,scrollMarginTop:18}}>
+            ['own','MY OWN LEAD FOLLOW-UPS',buckets.own],
+            ['assigned','ADMIN ASSIGNED LEAD FOLLOW-UPS',buckets.assigned]
+          ].map(([group,title,groupBuckets])=><section key={group} style={{marginTop:20,paddingTop:14,borderTop:'2px solid #dce5f2'}}>
+            <h3 style={{margin:'0 0 8px',color:group==='own'?'#17366f':'#176b43'}}>{group==='own'?'👤':'📌'} {title}</h3>
+            {[
+              ['overdue','🔴 URGENT · OVERDUE FOLLOW-UPS',groupBuckets.overdue],
+              ['today','🟠 TODAY’S FOLLOW-UPS',groupBuckets.today],
+              ['upcoming','🔵 UPCOMING FOLLOW-UPS',groupBuckets.upcoming],
+              ['completed','🟢 COMPLETED HISTORY',groupBuckets.completed]
+            ].filter(([key])=>selectedFollowupReport==='all'||key===selectedFollowupReport).map(([key,title,items])=><section id={`dk-followup-${group}-${key}`} key={key} style={{marginTop:18,scrollMarginTop:18}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><h3 style={{margin:0,color:key==='overdue'?'#a12626':'#17366f',fontSize:15}}>{title}</h3><b style={{fontSize:13,color:'#667085'}}>{items.length}</b></div>
             {items.map(renderFollowup)}
             {!items.length&&<div style={{marginTop:9,padding:16,borderRadius:12,background:'#fff',border:'1px dashed #d5deeb',color:'#7b8799',fontSize:13}}>ఈ విభాగంలో Follow-ups లేవు.</div>}
+          </section>)}
           </section>)}
           <div style={{marginTop:20,padding:14,borderRadius:13,background:'#fff',border:'1px solid #dce5f2'}}>
             <b style={{color:'#17366f'}}>+ Manual Follow-up Schedule</b>
@@ -983,9 +992,57 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           </div>
         </section>;
       })()}
+      {saleSuccess && <div role="dialog" aria-modal="true" aria-label="Sale success celebration" style={{position:'fixed',inset:0,zIndex:9999,background:'radial-gradient(circle at 50% 35%,#263f9b 0%,#10184b 52%,#080d2b 100%)',display:'grid',placeItems:'center',padding:16,overflowY:'auto'}}>
+        <style>{`
+          @keyframes dkSalePop{0%{transform:scale(.45) rotate(-8deg);opacity:0}65%{transform:scale(1.08) rotate(2deg);opacity:1}100%{transform:scale(1);opacity:1}}
+          @keyframes dkSaleGlow{0%,100%{filter:drop-shadow(0 0 8px #ffe66d)}50%{filter:drop-shadow(0 0 25px #ff4fd8)}}
+          @keyframes dkSaleConfetti{0%{transform:translateY(-12vh) rotate(0deg);opacity:1}100%{transform:translateY(105vh) rotate(760deg);opacity:0}}
+          @keyframes dkSaleShine{0%{background-position:-200% 0}100%{background-position:200% 0}}
+          .dk-sale-confetti{position:fixed;top:-25px;left:var(--x);font-size:var(--s);animation:dkSaleConfetti var(--d) linear infinite;animation-delay:var(--delay);pointer-events:none}
+          .dk-sale-hero{animation:dkSalePop .7s cubic-bezier(.2,.9,.2,1) both}
+          .dk-sale-money{animation:dkSaleGlow 1.6s ease-in-out infinite;background:linear-gradient(90deg,#fff5a8,#ffd54a,#fff,#ffb7ec,#fff5a8);background-size:200% auto;background-clip:text;-webkit-background-clip:text;color:transparent}
+          @media(prefers-reduced-motion:reduce){.dk-sale-confetti,.dk-sale-hero,.dk-sale-money{animation:none!important}}
+        `}</style>
+        {Array.from({length:34},(_,i)=><span key={i} className="dk-sale-confetti" style={{'--x':`${(i*37)%100}%`,'--s':`${16+(i%4)*7}px`,'--d':`${3.2+(i%5)*.65}s`,'--delay':`${-(i%7)*.7}s`}}>{['🎉','✨','🎊','💎','⭐','💰'][i%6]}</span>)}
+        <div className="dk-sale-hero" style={{position:'relative',zIndex:1,width:'min(620px,100%)',borderRadius:30,padding:'clamp(22px,5vw,42px)',textAlign:'center',background:'linear-gradient(145deg,#fffdf0 0%,#fff 42%,#fff0fa 100%)',border:'4px solid #ffd95a',boxShadow:'0 0 0 7px #ffffff20,0 25px 90px #0008',color:'#18245a'}}>
+          <div style={{fontSize:15,fontWeight:1000,letterSpacing:4,color:'#b36a00'}}>DIGI KART DIGITALS</div>
+          <div style={{fontSize:62,lineHeight:1.2,margin:'8px 0'}}>🏆🎉💐</div>
+          <div style={{fontSize:'clamp(34px,8vw,64px)',fontWeight:1000,letterSpacing:2,lineHeight:1.05,background:'linear-gradient(90deg,#ff6a00,#e6007e,#5b39d6)',backgroundClip:'text',WebkitBackgroundClip:'text',color:'transparent'}}>SALE!</div>
+          <div style={{fontSize:'clamp(18px,4vw,27px)',fontWeight:900,marginTop:10,color:'#142d72'}}>అద్భుతమైన విజయం! మీరు Sale సాధించారు!</div>
+          <div style={{fontSize:15,fontWeight:700,color:'#6b4a14',marginTop:8}}>మీ కష్టం… మీ విజయం… మీ EARNING! 🚀</div>
+          <div style={{margin:'22px auto 14px',padding:'18px 12px',borderRadius:22,background:'linear-gradient(120deg,#101d62,#3822a8 55%,#9b1d91)',boxShadow:'0 12px 28px #4c36a744',color:'#fff'}}>
+            <div style={{fontSize:13,fontWeight:800,letterSpacing:2,color:'#ffe99b'}}>YOUR INCENTIVE EARNING</div>
+            <div className="dk-sale-money" style={{fontSize:'clamp(42px,10vw,68px)',fontWeight:1000,lineHeight:1.25}}>₹{Number(saleSuccess.incentive||0).toLocaleString('en-IN',{maximumFractionDigits:2})}</div>
+            <div style={{fontSize:12,fontWeight:700,color:'#fff'}}>మీ ఈ Sale పై మీకు కేటాయించిన Incentive</div>
+          </div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:9,textAlign:'left',fontSize:13,marginTop:14}}>
+            <div style={{background:'#f0f5ff',padding:11,borderRadius:12}}><div style={{color:'#667085'}}>Sale Code</div><b>{saleSuccess.saleCode || 'Saved'}</b></div>
+            <div style={{background:'#f0f5ff',padding:11,borderRadius:12}}><div style={{color:'#667085'}}>Customer Mobile</div><b>{saleSuccess.mobile || '—'}</b></div>
+            <div style={{background:'#f0f5ff',padding:11,borderRadius:12}}><div style={{color:'#667085'}}>Products Sold</div><b>{saleSuccess.productCount}</b></div>
+            <div style={{background:'#f0f5ff',padding:11,borderRadius:12}}><div style={{color:'#667085'}}>Incentive Status</div><b style={{color:'#9a5b00'}}>{saleSuccess.incentiveStatus}</b></div>
+          </div>
+          <div style={{marginTop:16,fontSize:14,fontWeight:900,color:'#13804a'}}>🔥 Keep Going! మరిన్ని Sales… మరింత Incentive… మరింత Success! 🔥</div>
+          <button type="button" onClick={()=>{setSaleSuccess(null);setActive('sales');}} style={{marginTop:20,width:'100%',padding:'15px 20px',border:0,borderRadius:14,background:'linear-gradient(90deg,#ff7a00,#ed176b,#6539d7)',color:'#fff',fontSize:17,fontWeight:1000,letterSpacing:.5,cursor:'pointer',boxShadow:'0 8px 20px #d82c8055'}}>🚀 NEXT SALE START చేయండి</button>
+        </div>
+      </div>}
       {active==='sales' && canSales && <form onSubmit={createSale} style={panel}>
         <h3>Sale Entry – Multiple Products</h3>
-        <div style={{marginBottom:14}}>{label('Converted Lead *')}<select required value={saleLeadId} onChange={e=>setSaleLeadId(e.target.value)} style={field}><option value="">Lead ఎంచుకోండి</option>{leads.map(l=><option key={l.id} value={l.id}>{l.lead_code} · {l.product_category}</option>)}</select></div>
+        <section style={{background:'#f3f7ff',border:'1px solid #d6e2f5',borderRadius:12,padding:14,marginBottom:16}}>
+          <h4 style={{margin:'0 0 10px',color:'#17366f'}}>ముందుగా Customer Mobile Numberతో Lead Search చేయండి</h4>
+          <div style={{display:'grid',gridTemplateColumns:'minmax(180px,1fr) auto',gap:9,alignItems:'end'}}>
+            <div>{label('Customer Mobile Number *')}<input inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={saleSearchMobile} onChange={e=>{setSaleSearchMobile(e.target.value.replace(/\D/g,'').slice(0,10));setSaleLeadMatches([]);setSaleLeadId('');setSaleLeadSelected(null);}} style={field} placeholder="10 అంకెల Mobile Number"/></div>
+            <button type="button" disabled={saleLeadSearching || saleSearchMobile.length!==10} onClick={searchSaleLeadByMobile} style={{...btn,background:'#174b91',minHeight:42}}>{saleLeadSearching?'Searching...':'Search Leads'}</button>
+          </div>
+          {saleLeadMatches.length>0&&<div style={{marginTop:12,display:'grid',gap:8}}>
+            <b style={{fontSize:13}}>ఈ Numberకు సంబంధించిన Leads ({saleLeadMatches.length})</b>
+            {saleLeadMatches.map(lead=><button type="button" key={lead.id} onClick={()=>chooseSaleLead(lead)} style={{textAlign:'left',padding:12,borderRadius:10,border:saleLeadId===lead.id?'2px solid #16834b':'1px solid #d7e0ed',background:saleLeadId===lead.id?'#effaf3':'#fff',cursor:'pointer'}}>
+              <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><b>{lead.customer?.full_name || 'Customer'} · {lead.lead_code}</b><span style={{fontSize:11,fontWeight:700,color:saleLeadId===lead.id?'#16834b':'#667085'}}>{saleLeadId===lead.id?'SELECTED':'SELECT'}</span></div>
+              <div style={{fontSize:12,color:'#475467',marginTop:4}}>📱 {lead.customer?.mobile_number} · Product: {lead.product_category || '—'} {lead.product_brand_model || ''}</div>
+              <div style={{fontSize:11,color:'#667085',marginTop:3}}>Status: {lead.status} · Lead Date: {lead.created_at ? new Date(lead.created_at).toLocaleDateString('en-IN') : '—'}</div>
+            </button>)}
+          </div>}
+          {saleLeadSelected&&<div style={{marginTop:10,padding:11,borderRadius:9,background:'#eaf8ef',border:'1px solid #b9dfc6',fontSize:13}}><b>Selected Lead:</b> {saleLeadSelected.customer?.full_name} · {saleLeadSelected.lead_code}<br/><b>Customer Mobile:</b> {saleSearchMobile || saleLeadSelected.customer?.mobile_number || '—'}<br/>Product: {saleLeadSelected.product_category} · Owner ID: {saleLeadSelected.original_lead_owner_id}</div>}
+        </section>
         {saleItems.map((item,index)=><section key={index} style={{border:'1px solid #d8e0eb',borderRadius:12,padding:14,marginBottom:14,background:'#fbfcfe'}}>
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><h4 style={{margin:'0 0 10px'}}>Product {index+1} {index===0?'(Lead Product)':'(Additional Product)'}</h4>{saleItems.length>1&&<button type="button" onClick={()=>removeSaleItem(index)} style={{...btn,background:'#b42318',padding:'7px 10px'}}>Remove Item</button>}</div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
@@ -1006,6 +1063,18 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       </form>}
       {active==='installations' && canInstall && <section style={panel}><h3>Pending Installation Tasks ({installations.length})</h3>{installations.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #edf0f4',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><b>{t.task_code}</b><div style={{fontSize:13,color:'#344054'}}>{t.item?.product_name || 'Installation' } {t.item?.brand || ''} {t.item?.model || ''}</div><div style={{fontSize:13,color:'#667085'}}>Status: {t.status} · Created: {new Date(t.created_at).toLocaleString()}</div>{t.item?.detail?.[0]?.installation_address && <div style={{fontSize:12,color:'#475467'}}>Address: {t.item.detail[0].installation_address}</div>}{t.item?.detail?.[0]?.customer_contact_number && <div style={{fontSize:12,color:'#475467'}}>Contact: {t.item.detail[0].customer_contact_number}</div>}</div>{t.status==='pending' && <button disabled={busy} onClick={()=>claimInstallation(t.id)} style={btn}>Claim Task</button>}{t.status==='in_progress' && <span style={{fontSize:12,color:'#475467'}}>{t.current_assignee_id===employeeId?'మీరు Claim చేశారు':'ఇప్పటికే Claim అయింది'}</span>}</div>)}{!installations.length&&<p>Pending Installation Tasks లేవు.</p>}</section>}
       {active==='exchanges' && canExchange && <section style={panel}><h3>Exchange Collection Follow-ups</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:10,marginBottom:14}}>{[['Total',exchanges.length],['Pending',exchanges.filter(x=>x.status==='pending').length],['Received',exchanges.filter(x=>x.status==='received').length],['Overdue',exchanges.filter(x=>x.status==='pending' && x.followup_due_at && new Date(x.followup_due_at)<new Date()).length]].map(([k,v])=><div key={k} style={{background:'#f5f7fb',padding:12,borderRadius:9}}><div style={{fontSize:12,color:'#667085'}}>{k}</div><b style={{fontSize:22}}>{v}</b></div>)}</div>{exchanges.map(x=>{const draft=exchangeFollowupDrafts[x.id]||{notes:'',next_at:''};return <article key={x.id} style={{borderTop:'1px solid #e5eaf2',padding:'13px 0'}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{x.exchange_code} · {x.customer?.full_name||'Customer'} · {x.sale?.sale_code||'Sale'}</b><b style={{color:x.status==='received'?'#16803c':'#b54708'}}>{x.status==='received'?'RECEIVED':'PENDING'}</b></div><div style={{fontSize:13,lineHeight:1.7,marginTop:6}}>Mobile: {x.customer?.mobile_number||'—'}<br/>Old Product: {x.old_product_name} · {x.old_brand_model}<br/>Condition: {x.old_product_condition}<br/>Description: {x.old_product_description}<br/>Follow-up Due: {x.followup_due_at?new Date(x.followup_due_at).toLocaleString('en-IN'):'Not set'}{x.received_at?` · Received: ${new Date(x.received_at).toLocaleString('en-IN')}`:''}</div>{x.status==='pending' && <><div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:8}}>{x.current_assignee_id===employeeId?<b style={{fontSize:12,color:'#067647'}}>Claimed by you</b>:<button disabled={busy} onClick={()=>claimExchange(x.id)} style={btn}>Claim Follow-up</button>}<button disabled={busy} onClick={()=>markExchangeReceived(x.id)} style={{...btn,background:'#16803c'}}>Mark Received</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:8,marginTop:10}}><input placeholder="Follow-up remarks *" value={draft.notes} onChange={e=>setExchangeFollowupDrafts(v=>({...v,[x.id]:{...draft,notes:e.target.value}}))} style={field}/><input type="datetime-local" value={draft.next_at} onChange={e=>setExchangeFollowupDrafts(v=>({...v,[x.id]:{...draft,next_at:e.target.value}}))} style={field}/><button disabled={busy} onClick={()=>addExchangeFollowup(x.id)} style={btn}>Save Follow-up</button></div></>}</article>})}{!exchanges.length&&<p>Exchange Records లేవు.</p>}</section>}
+      {active==='myleads' && canLeads && <section style={{...panel,padding:20,background:'#f8faff',border:'1px solid #e1e8f3',borderRadius:18}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:4}}>
+          <div><div style={{fontSize:11,fontWeight:850,letterSpacing:1.5,color:'#b1842d'}}>DIGI KART DIGITALS · SALES PIPELINE</div><h3 style={{margin:'5px 0 0',fontSize:22,color:'#102d61'}}>My Leads</h3><div style={{fontSize:13,color:'#667085',marginTop:4}}>మీరు నమోదు చేసిన Leads మరియు Customer Follow-up వివరాలు</div></div>
+          <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+            <span style={{padding:'10px 14px',borderRadius:12,background:'#102d61',color:'#fff',fontWeight:800}}>Own Leads: {myOwnLeads.length}</span>
+            <span style={{padding:'10px 14px',borderRadius:12,background:'#176b43',color:'#fff',fontWeight:800}}>Admin Assigned: {adminAssignedLeads.length}</span>
+          </div>
+          <button type="button" onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'Refresh Leads'}</button>
+        </div>
+        <section style={{marginTop:16}}><h3 style={{color:'#17366f'}}>1. My Own Leads ({myOwnLeads.length})</h3>{myOwnLeads.map(leadCard)}{!myOwnLeads.length&&<p style={{color:'#667085'}}>మీ స్వంత Leads లేవు.</p>}</section>
+        <section style={{marginTop:22,borderTop:'1px solid #e1e8f3',paddingTop:14}}><h3 style={{color:'#176b43'}}>2. Admin Assigned Leads ({adminAssignedLeads.length})</h3><p style={{fontSize:13,color:'#667085'}}>Admin మీకు Follow-up కోసం కేటాయించిన ఇతర Employees Leads.</p>{adminAssignedLeads.map(leadCard)}{!adminAssignedLeads.length&&<p style={{color:'#667085'}}>Admin నుంచి మీకు Leads Assign కాలేదు.</p>}</section>
+      </section>}
       {active==='incentives' && canIncentives && (() => {
         const amountFor = (recordId) => incentiveAllocations.filter(a=>a.incentive_record_id===recordId).reduce((sum,a)=>sum+Number(a.amount||0),0);
         const pending = incentiveRecords.filter(r=>r.calculation_status==='pending_approval');
@@ -1013,64 +1082,35 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         const paid = incentiveRecords.filter(r=>r.payment_status==='paid');
         const total = incentiveRecords.reduce((sum,r)=>sum+amountFor(r.id),0);
         const money = value => '₹' + Number(value||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
-        return <section style={{...panel,padding:18,borderRadius:18}}>
-          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><div><h3 style={{margin:'0 0 5px'}}>My Incentives · నా Incentives</h3><p style={{margin:0,color:'#667085',fontSize:13}}>మీ Employee ID కి కేటాయించిన Incentive వివరాలు మాత్రమే</p></div><button type="button" disabled={busy} onClick={loadData} style={{...btn,background:'#174b91'}}>↻ Refresh</button></div>
-          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10,marginTop:16}}>
-            {[['Pending Approval',pending.reduce((s,r)=>s+amountFor(r.id),0),'#a15c00'],['Approved · Unpaid',approved.reduce((s,r)=>s+amountFor(r.id),0),'#1756a9'],['Paid',paid.reduce((s,r)=>s+amountFor(r.id),0),'#16803c'],['Total Incentive',total,'#102d61']].map(([title,value,color])=><div key={title} style={{background:'#f5f8ff',border:'1px solid #e2e9f5',borderRadius:12,padding:14}}><div style={{fontSize:12,color:'#667085'}}>{title}</div><b style={{display:'block',fontSize:22,color,marginTop:5}}>{money(value)}</b></div>)}
+        return <section style={panel}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><div><h3 style={{margin:'0 0 5px'}}>My Incentives</h3><p style={{margin:0,color:'#667085',fontSize:13}}>మీకు కేటాయించిన Incentive వివరాలు మాత్రమే</p></div><button type="button" disabled={busy} onClick={loadData} style={{...btn,background:'#174b91'}}>Refresh</button></div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:10,marginTop:16}}>
+            {[["Pending Approval",pending.reduce((s,r)=>s+amountFor(r.id),0),'#a15c00'],["Approved",approved.reduce((s,r)=>s+amountFor(r.id),0),'#1756a9'],["Paid",paid.reduce((s,r)=>s+amountFor(r.id),0),'#16803c'],["Total Incentive",total,'#102d61']].map(([title,value,color])=><div key={title} style={{background:'#f5f8ff',border:'1px solid #e2e9f5',borderRadius:12,padding:14}}><div style={{fontSize:12,color:'#667085'}}>{title}</div><b style={{display:'block',fontSize:22,color,marginTop:5}}>{money(value)}</b></div>)}
           </div>
           <h3 style={{marginTop:22}}>Incentive History ({incentiveRecords.length})</h3>
           {incentiveRecords.map(r=>{const item=Array.isArray(r.item)?r.item[0]:r.item;const sale=Array.isArray(item?.sale)?item.sale[0]:item?.sale;const allocation=incentiveAllocations.filter(a=>a.incentive_record_id===r.id);const personal=amountFor(r.id);return <article key={r.id} style={{border:'1px solid #e2e8f0',borderRadius:12,padding:14,marginTop:10,background:'#fff'}}>
             <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{sale?.sale_code||'Sale'} · {item?.product_name||item?.product_category||'Product'}</b><b style={{color:r.calculation_status==='approved'?'#16803c':r.calculation_status==='rejected'?'#b42318':'#a15c00'}}>{String(r.calculation_status||'pending_approval').replaceAll('_',' ').toUpperCase()}</b></div>
             <div style={{fontSize:13,color:'#667085',lineHeight:1.8,marginTop:6}}>Sale Date: {sale?.sale_date?new Date(sale.sale_date).toLocaleDateString('en-IN'):'—'} · Qty: {item?.quantity||1}<br/>Your Allocation: <b style={{color:'#102d61'}}>{money(personal)}</b><br/>Payment: <b>{String(r.payment_status||'pending').toUpperCase()}</b>{r.reopen_incentive_mode?` · Reopen Rule: ${r.reopen_incentive_mode}`:''}{Number(r.special_bonus_amount||0)>0?` · Includes special bonus: ${money(r.special_bonus_amount)}`:''}</div>
-            {allocation.map(a=><div key={a.id} style={{fontSize:11,color:'#7a8495'}}>{String(a.allocation_type||'').replaceAll('_',' ')} · {a.percentage}% · {money(a.amount)}</div>)}
+            {allocation.map(a=><div key={a.id} style={{fontSize:11,color:'#7a8495'}}>{a.allocation_type.replaceAll('_',' ')} · {a.percentage}% · {money(a.amount)}</div>)}
           </article>})}
           {!incentiveRecords.length && <div style={{padding:18,marginTop:10,borderRadius:10,background:'#f6f8fc',color:'#667085'}}>ఇంకా Incentive Records లేవు. Sale పూర్తయి Admin Incentive Rate అమలులోకి వచ్చిన తర్వాత ఇక్కడ కనిపిస్తాయి.</div>}
           <p style={{fontSize:11,color:'#8a94a6',marginTop:14}}>గమనిక: Pending Approval మొత్తం చెల్లించదగిన మొత్తం కాదు. Admin Approval మరియు Payment నమోదు అయిన తర్వాతే Paid స్థితి మారుతుంది.</p>
         </section>;
       })()}
-      {active==='myleads' && canLeads && <section style={{...panel,padding:20,background:'#f8faff',border:'1px solid #e1e8f3',borderRadius:18}}>
-        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:4}}>
-          <div><div style={{fontSize:11,fontWeight:850,letterSpacing:1.5,color:'#b1842d'}}>DIGI KART DIGITALS · SALES PIPELINE</div><h3 style={{margin:'5px 0 0',fontSize:22,color:'#102d61'}}>My Leads</h3><div style={{fontSize:13,color:'#667085',marginTop:4}}>మీరు నమోదు చేసిన Leads మరియు Customer Follow-up వివరాలు</div></div>
-          <div style={{padding:'10px 16px',borderRadius:13,background:'#102d61',color:'#fff',textAlign:'center',minWidth:76}}><div style={{fontSize:24,fontWeight:850,lineHeight:1.1}}>{leads.length}</div><div style={{fontSize:10,letterSpacing:1}}>TOTAL LEADS</div></div>
-          <button type="button" onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'Refresh Leads'}</button>
-        </div>
-        {leads.map(leadCard)}
-        {!leads.length&&<div style={{padding:24,textAlign:'center',color:'#667085',background:'#fff',borderRadius:14,marginTop:14}}>ఇంకా Leads లేవు. New Lead ద్వారా నమోదు చేయండి.</div>}
-      </section>}
-      {active==='records' && (() => {
-        const norm = v => String(v ?? '').toLowerCase();
-        const matches = (type, row, dateValue, searchable) => {
-          if (recordTypeFilter !== 'all' && recordTypeFilter !== type) return false;
-          const q = recordSearch.trim().toLowerCase();
-          if (q && !searchable.some(v => norm(v).includes(q))) return false;
-          const d = dateValue ? new Date(dateValue) : null;
-          if (recordFromDate && (!d || d < new Date(recordFromDate+'T00:00:00'))) return false;
-          if (recordToDate && (!d || d > new Date(recordToDate+'T23:59:59'))) return false;
-          return true;
-        };
-        const leadRows = leads.filter(x=>matches('leads',x,x.created_at,[x.lead_code,x.product_category,x.product_brand_model,customerFor(x).full_name,customerFor(x).mobile_number]));
-        const followRows = followups.filter(x=>{const lead=leads.find(l=>l.id===x.lead_id);const c=lead?customerFor(lead):{};return matches('followups',x,x.scheduled_at,[lead?.lead_code,c.full_name,c.mobile_number,x.status,x.followup_notes,x.customer_response]);});
-        const saleRows = salesRecords.filter(x=>matches('sales',x,x.sale_date||x.created_at,[x.sale_code,x.id,x.status,x.customer?.full_name,x.customer?.mobile_number,x.items?.map?.(i=>i.product_name).join(' ')]));
-        const installRows = installations.filter(x=>matches('installations',x,x.created_at,[x.task_code,x.status,x.item?.product_name,x.item?.brand,x.item?.model]));
-        const exchangeRows = exchanges.filter(x=>matches('exchanges',x,x.created_at,[x.exchange_code,x.sale?.sale_code,x.customer?.full_name,x.customer?.mobile_number,x.old_product_name,x.old_brand_model,x.status]));
-        const incentiveRows = incentiveRecords.filter(x=>{const item=Array.isArray(x.item)?x.item[0]:x.item;const sale=Array.isArray(item?.sale)?item.sale[0]:item?.sale;return matches('incentives',x,x.calculated_at,[sale?.sale_code,item?.product_name,item?.product_category,x.calculation_status,x.payment_status]);});
-        const total = leadRows.length+followRows.length+saleRows.length+installRows.length+exchangeRows.length+incentiveRows.length;
-        const recordCard={border:'1px solid #e4eaf3',borderRadius:11,padding:12,marginTop:9,background:'#fff'};
-        return <>
-          <section style={{...panel,background:'#f8faff'}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap',alignItems:'center'}}><div><h3 style={{margin:'0 0 5px'}}>My Records · నా పూర్తి Records</h3><div style={{fontSize:13,color:'#667085'}}>Leads · Sales · Follow-ups · Installations · Exchanges · Incentives</div></div><button type="button" onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'↻ Refresh Records'}</button></div>
-            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(115px,1fr))',gap:8,marginTop:14}}>{[['Leads',leads.length],['Sales',salesRecords.length],['Follow-ups',followups.length],['Installations',installations.length],['Exchanges',exchanges.length],['Incentives',incentiveRecords.length]].map(([t,n])=><div key={t} style={{background:'#fff',border:'1px solid #e2e8f0',borderRadius:10,padding:10,textAlign:'center'}}><b style={{fontSize:20,color:'#173d7a'}}>{n}</b><div style={{fontSize:11,color:'#667085'}}>{t}</div></div>)}</div>
-            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:9,marginTop:14}}><input value={recordSearch} onChange={e=>setRecordSearch(e.target.value)} placeholder="Search Name / Mobile / Lead ID / Sale ID / Product" style={field}/><select value={recordTypeFilter} onChange={e=>setRecordTypeFilter(e.target.value)} style={field}><option value="all">All Record Types</option><option value="leads">Leads</option><option value="sales">Sales</option><option value="followups">Follow-ups</option><option value="installations">Installations</option><option value="exchanges">Exchanges</option><option value="incentives">Incentives</option></select><input type="date" value={recordFromDate} onChange={e=>setRecordFromDate(e.target.value)} style={field}/><input type="date" value={recordToDate} onChange={e=>setRecordToDate(e.target.value)} style={field}/><button type="button" onClick={()=>{setRecordSearch('');setRecordTypeFilter('all');setRecordFromDate('');setRecordToDate('');}} style={{...btn,background:'#66758b'}}>Clear Filters</button></div>
-            <div style={{fontSize:12,color:'#667085',marginTop:9}}>Filtered Records: {total}</div>
-          </section>
-          {(recordTypeFilter==='all'||recordTypeFilter==='leads')&&<section style={panel}><h3>Lead Records ({leadRows.length})</h3>{leadRows.map(leadCard)}{!leadRows.length&&<p style={{color:'#667085'}}>ఈ Filter కి Lead Records లేవు.</p>}</section>}
-          {(recordTypeFilter==='all'||recordTypeFilter==='sales')&&<section style={panel}><h3>Sales Records ({saleRows.length})</h3>{saleRows.map(x=><article key={x.id} style={recordCard}><b>{x.sale_code||`Sale ${String(x.id||'').slice(0,8)}`}</b><div style={{fontSize:13,lineHeight:1.8,color:'#475467'}}>Sale Date: {x.sale_date?new Date(x.sale_date).toLocaleDateString('en-IN'):'—'} · Status: {x.status||'—'}<br/>Customer: {x.customer?.full_name||'—'} · Mobile: {x.customer?.mobile_number||'—'}<br/>Products: {(x.items||[]).map(i=>`${i.product_name||i.product_category} × ${i.quantity||1}`).join(', ')||'—'}<br/>Sale Closer: {x.sale_closer_id===employeeId?'You':'—'} · Entered By: {x.entered_by===employeeId?'You':'—'}</div></article>)}{!saleRows.length&&<p style={{color:'#667085'}}>Sales Records అందుబాటులో లేవు లేదా మీ Employee Permission / RLS వాటిని చూపడం లేదు.</p>}</section>}
-          {(recordTypeFilter==='all'||recordTypeFilter==='followups')&&<section style={panel}><h3>Follow-up Records ({followRows.length})</h3>{followRows.map(f=>{const lead=leads.find(x=>x.id===f.lead_id);const customer=lead?customerFor(lead):{};const phone=customer.mobile_number||'';return <article key={f.id} style={recordCard}><b>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</b><div style={{fontSize:13,margin:'5px 0',lineHeight:1.7}}>{new Date(f.scheduled_at).toLocaleString('en-IN')} · {f.status} · {f.followup_notes||f.customer_response||'—'}<br/>Mobile: {phone||'—'}</div>{phone&&<div style={{display:'flex',gap:8}}><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></div>}</article>})}{!followRows.length&&<p style={{color:'#667085'}}>Follow-up Records లేవు.</p>}</section>}
-          {(recordTypeFilter==='all'||recordTypeFilter==='installations')&&<section style={panel}><h3>Installation Records ({installRows.length})</h3>{installRows.map(x=><article key={x.id} style={recordCard}><b>{x.task_code||'Installation Task'} · {x.item?.product_name||'Product'}</b><div style={{fontSize:13,color:'#475467',marginTop:5}}>Status: {x.status||'—'} · Created: {x.created_at?new Date(x.created_at).toLocaleDateString('en-IN'):'—'}<br/>Brand / Model: {x.item?.brand||'—'} {x.item?.model||''}</div></article>)}{!installRows.length&&<p style={{color:'#667085'}}>Installation Records లేవు లేదా Permission లేదు.</p>}</section>}
-          {(recordTypeFilter==='all'||recordTypeFilter==='exchanges')&&<section style={panel}><h3>Exchange Records ({exchangeRows.length})</h3>{exchangeRows.map(x=><article key={x.id} style={recordCard}><b>{x.exchange_code||'Exchange'} · {x.customer?.full_name||'Customer'} · {x.sale?.sale_code||'Sale'}</b><div style={{fontSize:13,color:'#475467',marginTop:5}}>Mobile: {x.customer?.mobile_number||'—'}<br/>Old Product: {x.old_product_name||'—'} · {x.old_brand_model||''}<br/>Status: {x.status||'—'} · Due: {x.followup_due_at?new Date(x.followup_due_at).toLocaleDateString('en-IN'):'—'}</div></article>)}{!exchangeRows.length&&<p style={{color:'#667085'}}>Exchange Records లేవు లేదా Permission లేదు.</p>}</section>}
-          {(recordTypeFilter==='all'||recordTypeFilter==='incentives')&&<section style={panel}><h3>Incentive Records ({incentiveRows.length})</h3>{incentiveRows.map(x=>{const item=Array.isArray(x.item)?x.item[0]:x.item;const sale=Array.isArray(item?.sale)?item.sale[0]:item?.sale;const amount=incentiveAllocations.filter(a=>a.incentive_record_id===x.id).reduce((v,a)=>v+Number(a.amount||0),0);return <article key={x.id} style={recordCard}><b>{sale?.sale_code||'Sale'} · {item?.product_name||item?.product_category||'Product'}</b><div style={{fontSize:13,color:'#475467',marginTop:5}}>Your Incentive: ₹{amount.toLocaleString('en-IN')} · {x.calculation_status||'pending'} · Payment: {x.payment_status||'pending'}</div></article>})}{!incentiveRows.length&&<p style={{color:'#667085'}}>Incentive Records లేవు లేదా Incentive Permission లేదు.</p>}</section>}
-        </>;
-      })()}
-
+      {active==='records' && <>
+        <section style={panel}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><div><h3 style={{margin:'0 0 5px'}}>Sales Records & Reports</h3><p style={{margin:0,color:'#667085',fontSize:12}}>మీకు Database అనుమతి ఉన్న Sales మాత్రమే ఇక్కడ కనిపిస్తాయి.</p></div><button onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'Refresh Records'}</button></div>
+          <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:14}}>{[['today','Today'],['month','This Month'],['all','All Records']].map(([v,t])=><button type="button" key={v} onClick={()=>setSalesReportRange(v)} style={{...btn,background:salesReportRange===v?'#174b91':'#e8eef9',color:salesReportRange===v?'#fff':'#243d68'}}>{t}</button>)}</div>
+          {(() => { const now=new Date(); const rows=salesRecords.filter(x=>{if(salesReportRange==='all')return true;const d=new Date(x.sale_date+'T00:00:00');return salesReportRange==='today'?d.toDateString()===now.toDateString():(d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear());}); const completed=rows.filter(x=>x.status==='completed'); const total=completed.reduce((a,x)=>a+saleLineTotal(x),0); const byEmployee=Object.values(completed.reduce((acc,x)=>{const key=x.sale_closer_id||x.entered_by||'unknown';if(!acc[key])acc[key]={id:key,count:0,total:0};acc[key].count++;acc[key].total+=saleLineTotal(x);return acc;},{})); return <><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10,marginTop:14}}><div style={{padding:13,borderRadius:12,background:'#eef5ff'}}><div style={{fontSize:11,color:'#52627a'}}>SALES COUNT</div><b style={{fontSize:22,color:'#174b91'}}>{completed.length}</b></div><div style={{padding:13,borderRadius:12,background:'#ecfbf3'}}><div style={{fontSize:11,color:'#52627a'}}>SALES VALUE</div><b style={{fontSize:22,color:'#16803c'}}>{formatRupees(total)}</b></div><div style={{padding:13,borderRadius:12,background:'#fff6e8'}}><div style={{fontSize:11,color:'#52627a'}}>CANCELLED</div><b style={{fontSize:22,color:'#a15c00'}}>{rows.filter(x=>x.status==='cancelled').length}</b></div></div>{permissions?.['sales.manage']===true||permissions?.['employees.manage']===true?<div style={{marginTop:16}}><b>Employee-wise Sales (Employee ID)</b>{byEmployee.map(e=><div key={e.id} style={{display:'flex',justifyContent:'space-between',gap:10,padding:'8px 0',borderBottom:'1px solid #edf0f4',fontSize:12}}><span>{e.id}</span><b>{e.count} Sales · {formatRupees(e.total)}</b></div>)}</div>:null}</>; })()}
+          <h4 style={{margin:'20px 0 8px'}}>Sales List ({salesRecords.length})</h4>
+          {salesRecords.map(sale=>{const customer=Array.isArray(sale.customer)?sale.customer[0]:sale.customer;const items=Array.isArray(sale.items)?sale.items:[];const pendingUndo=correctionRequests.some(r=>r.module==='sales_undo'&&r.record_ref===sale.sale_code&&r.status==='pending');return <article key={sale.id} style={{border:'1px solid #e1e8f3',borderRadius:12,padding:13,marginTop:9,background:'#fff'}}><div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><b style={{color:'#12366e'}}>{sale.sale_code}</b><b style={{fontSize:11,color:sale.status==='completed'?'#16803c':sale.status==='cancelled'?'#b42318':'#9a6700'}}>{String(sale.status||'unknown').toUpperCase()}</b></div><div style={{fontSize:12,color:'#667085',marginTop:5}}>{new Date(sale.sale_date+'T00:00:00').toLocaleDateString('en-IN')} · {customer?.full_name||'Customer'} · {customer?.mobile_number||'Mobile N/A'}</div><div style={{fontSize:13,marginTop:7}}>{items.map((it,i)=><div key={it.id||i}>{it.product_name||it.product_category} × {it.quantity} · {formatRupees(Number(it.quantity||0)*Number(it.unit_price||0))}</div>)}</div><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap',marginTop:9}}><b>Sale Total: {formatRupees(saleLineTotal(sale))}</b>{sale.status==='completed'&&<button type="button" disabled={busy||pendingUndo} onClick={()=>requestSaleUndo(sale)} style={{...btn,background:pendingUndo?'#fff1cf':'#a83232',color:pendingUndo?'#80520a':'#fff'}}>{pendingUndo?'Undo Approval Pending':'Request Undo'}</button>}</div></article>})}
+          {!salesRecords.length&&<p style={{color:'#667085'}}>Sales Records లేవు లేదా మీకు Sales View Permission లేదు.</p>}
+          <p style={{fontSize:11,color:'#8a5a00',background:'#fff7e8',padding:10,borderRadius:9,marginTop:12}}>Undo Request పంపితే Sale వెంటనే Cancel కాదు. Admin పరిశీలించి, Payment, Incentive, Stock, Exchange, Installation, Follow-up ప్రభావాలను సరిచూసిన తర్వాతే రద్దు చేయాలి. పాత Sale రికార్డు Delete చేయకూడదు.</p>
+        </section>
+        <section style={panel}><h3>My Records</h3><p>Leads: {leads.length} · Follow-ups: {followups.length} · Sales: {salesRecords.length}</p></section>
+        <section style={panel}><h3>నా Lead Records ({leads.length})</h3>{leads.map(leadCard)}{!leads.length&&<p>మీకు సంబంధించిన Leads లేవు.</p>}</section>
+        <section style={panel}><h3>నా Follow-up Records ({followups.length})</h3>{followups.map(f=>{const lead=leads.find(x=>x.id===f.lead_id);const customer=lead?customerFor(lead):{};const phone=customer.mobile_number||'';return <div key={f.id} style={{padding:'10px 0',borderBottom:'1px solid #edf0f4'}}><b>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</b><div style={{fontSize:13,margin:'5px 0'}}>{new Date(f.scheduled_at).toLocaleString('en-IN')} · {f.status} · {f.followup_notes||f.customer_response||'—'}</div>{phone&&<div style={{display:'flex',gap:8}}><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></div>}</div>})}{!followups.length&&<p>Follow-ups లేవు.</p>}</section>
+      </>}
       {active==='queries' && <section style={panel}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
           <div><h3 style={{margin:'0 0 5px'}}>Request to Admin</h3><p style={{margin:0,color:'#667085',fontSize:13}}>మీకు ఏదైనా సందేహం, సమస్య లేదా సహాయం అవసరమైతే Admin‌కు పంపండి.</p></div>
@@ -1092,6 +1132,23 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       </section>}
       {busy && <p style={{color:'#667085'}}>దయచేసి వేచి ఉండండి…</p>}
           </main>
+      {correctionOpen && <div role="dialog" aria-modal="true" aria-label="Global Correction Request" onClick={()=>setCorrectionOpen(false)} style={{position:'fixed',inset:0,zIndex:10000,background:'#07152dcc',display:'flex',alignItems:'center',justifyContent:'center',padding:14}}>
+        <section onClick={e=>e.stopPropagation()} style={{width:'min(680px,100%)',maxHeight:'90vh',overflowY:'auto',background:'#fff',borderRadius:18,padding:20,boxShadow:'0 20px 70px #0006'}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10}}><div><div style={{fontSize:11,fontWeight:800,color:'#a87922',letterSpacing:1}}>DIGI KART DIGITALS · GLOBAL CONTROL</div><h3 style={{margin:'5px 0'}}>Request a Correction</h3><p style={{margin:0,fontSize:12,color:'#667085'}}>అన్ని Modulesలోని తప్పు వివరాల సవరణ కోసం Admin‌కు Request పంపండి.</p></div><button type="button" onClick={()=>setCorrectionOpen(false)} style={{border:0,background:'#eef2f7',borderRadius:9,padding:'8px 12px',fontSize:20}}>×</button></div>
+          <form onSubmit={submitCorrectionRequest} style={{marginTop:16,display:'grid',gap:11}}>
+            <div>{label('Module *')}<select value={correctionDraft.module} onChange={e=>setCorrectionDraft(v=>({...v,module:e.target.value}))} style={field}><option value="leads">Leads / Customers</option><option value="followups">Follow-ups</option><option value="sales">Sales Entry</option><option value="exchanges">Exchange</option><option value="installations">Installations / Service</option><option value="attendance">Attendance</option><option value="incentives">Incentives</option><option value="employees">Employee Records</option><option value="other">Other</option></select></div>
+            <div>{label('Record Reference / Code / ID *')}<input required value={correctionDraft.record_ref} onChange={e=>setCorrectionDraft(v=>({...v,record_ref:e.target.value}))} style={field} placeholder="ఉదా: LED-... / Sale Code / Task Code"/></div>
+            <div>{label('ఏ Field తప్పుగా ఉంది? *')}<input required value={correctionDraft.field_name} onChange={e=>setCorrectionDraft(v=>({...v,field_name:e.target.value}))} style={field} placeholder="ఉదా: Customer Name / Date / Status"/></div>
+            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}><div>{label('ప్రస్తుత విలువ')}<textarea value={correctionDraft.old_value} onChange={e=>setCorrectionDraft(v=>({...v,old_value:e.target.value}))} rows={3} style={field}/></div><div>{label('సరైన విలువ *')}<textarea required value={correctionDraft.new_value} onChange={e=>setCorrectionDraft(v=>({...v,new_value:e.target.value}))} rows={3} style={field}/></div></div>
+            <div>{label('Correction ఎందుకు కావాలి? *')}<textarea required maxLength={3000} value={correctionDraft.reason} onChange={e=>setCorrectionDraft(v=>({...v,reason:e.target.value}))} rows={3} style={field} placeholder="తప్పు ఎలా జరిగింది, ఎందుకు సరిచేయాలి వివరించండి"/></div>
+            <div style={{background:'#fff7e8',border:'1px solid #f0d7a7',padding:11,borderRadius:10,fontSize:12,color:'#80520a'}}>గమనిక: Request పంపిన వెంటనే అసలు Record మారదు. Admin పరిశీలించి Approve / Reject చేస్తారు. Before / After వివరాలు Correction Historyలో భద్రపరచబడతాయి.</div>
+            <div style={{display:'flex',gap:9,flexWrap:'wrap'}}><button type="submit" disabled={busy} style={{...btn,background:'#6d3cc3'}}>{busy?'Sending...':'Submit Correction Request'}</button><button type="button" onClick={()=>setCorrectionOpen(false)} style={{...btn,background:'#667085'}}>Cancel</button></div>
+          </form>
+          <h4 style={{margin:'22px 0 8px'}}>My Correction Requests ({correctionRequests.length})</h4>
+          {correctionRequests.map(r=><article key={r.id} style={{border:'1px solid #e5eaf2',borderRadius:10,padding:11,marginTop:8}}><div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><b>{String(r.module).toUpperCase()} · {r.record_ref}</b><b style={{fontSize:11,color:r.status==='approved'?'#16803c':r.status==='rejected'?'#b42318':'#a15c00'}}>{String(r.status).toUpperCase()}</b></div><div style={{fontSize:12,color:'#475467',marginTop:5}}>{r.field_name}: {r.old_value||'—'} → {r.new_value}</div><div style={{fontSize:11,color:'#667085',marginTop:4}}>Reason: {r.reason} · {new Date(r.created_at).toLocaleString('en-IN')}</div>{r.admin_note&&<div style={{fontSize:12,marginTop:5}}>Admin Note: {r.admin_note}</div>}</article>)}
+          {!correctionRequests.length&&<p style={{fontSize:12,color:'#667085'}}>ఇంకా Correction Requests లేవు.</p>}
+        </section>
+      </div>}
       {customerPopupOpen && <div role="dialog" aria-modal="true" aria-label="Customer 360 profile" onClick={()=>closeCustomer360()} style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(5,16,39,.76)',backdropFilter:'blur(7px)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
           <section className="dk-c360-modal" onClick={e=>e.stopPropagation()} style={{width:'min(980px, calc(100vw - 24px))',maxWidth:'calc(100vw - 24px)',maxHeight:'calc(100dvh - 24px)',overflowY:'auto',overflowX:'hidden',borderRadius:22,background:'linear-gradient(145deg,#fff 0%,#f4f7ff 60%,#fffaf0 100%)',boxShadow:'0 24px 80px #0008',border:'1px solid #d7b66d',boxSizing:'border-box'}}>
             <style>{`
@@ -1163,6 +1220,48 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 }
 
 
+function AdminCorrectionInbox({ onClose }) {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [noteDrafts, setNoteDrafts] = useState({});
+  const [error, setError] = useState('');
+  async function refresh() {
+    setLoading(true); setError('');
+    const { data, error } = await supabase.from('correction_requests')
+      .select('id,module,record_ref,field_name,old_value,new_value,reason,status,admin_note,requested_by,created_at')
+      .order('created_at',{ascending:false}).limit(300);
+    if (error) setError(error.message); else setRows(data || []);
+    setLoading(false);
+  }
+  useEffect(()=>{refresh();},[]);
+  async function decide(row,status) {
+    const note = (noteDrafts[row.id] || '').trim();
+    if (status === 'rejected' && !note) { setError('Reject చేయడానికి కారణం తప్పనిసరి.'); return; }
+    setLoading(true); setError('');
+    const { error } = await supabase.from('correction_requests').update({
+      status, admin_note: note || null, reviewed_at: new Date().toISOString()
+    }).eq('id',row.id).eq('status','pending');
+    if (error) setError(error.message);
+    await refresh();
+  }
+  return <div style={{position:'fixed',inset:0,zIndex:100001,background:'#07152de8',display:'flex',justifyContent:'center',alignItems:'center',padding:12}}>
+    <section style={{width:'min(1000px,100%)',maxHeight:'92vh',overflow:'auto',background:'#f7f9fd',borderRadius:16,padding:18}}>
+      <div style={{display:'flex',justifyContent:'space-between',gap:10,alignItems:'center',flexWrap:'wrap'}}><div><h2 style={{margin:0,color:'#102d61'}}>Global Correction Center</h2><p style={{margin:'5px 0',fontSize:13,color:'#667085'}}>All Modules · Before / After · Approval History</p></div><div style={{display:'flex',gap:8}}><button onClick={refresh} style={{padding:9}}>Refresh</button><button onClick={onClose} style={{padding:9}}>Close</button></div></div>
+      {error&&<p style={{background:'#fff0f0',color:'#a12626',padding:10,borderRadius:8}}>{error}</p>}
+      {loading&&<p>Loading...</p>}
+      {rows.map(r=><article key={r.id} style={{background:'#fff',border:'1px solid #e2e8f0',borderRadius:12,padding:14,marginTop:10}}>
+        <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{String(r.module).toUpperCase()} · {r.record_ref} · {r.field_name}</b><b style={{color:r.status==='approved'?'#16803c':r.status==='rejected'?'#b42318':'#a15c00'}}>{String(r.status).toUpperCase()}</b></div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:8,marginTop:10}}><div style={{background:'#fff4f1',padding:10,borderRadius:8}}><b>Before</b><p style={{whiteSpace:'pre-wrap',margin:'5px 0'}}>{r.old_value||'—'}</p></div><div style={{background:'#effaf3',padding:10,borderRadius:8}}><b>Requested After</b><p style={{whiteSpace:'pre-wrap',margin:'5px 0'}}>{r.new_value}</p></div></div>
+        <p style={{fontSize:13,color:'#475467'}}>Reason: {r.reason}</p><div style={{fontSize:11,color:'#667085'}}>Requested: {new Date(r.created_at).toLocaleString('en-IN')} · Employee ID: {r.requested_by}</div>
+        {r.admin_note&&<p style={{fontSize:12}}>Admin Note: {r.admin_note}</p>}
+        {r.status==='pending'&&<><textarea value={noteDrafts[r.id]||''} onChange={e=>setNoteDrafts(v=>({...v,[r.id]:e.target.value}))} placeholder="Admin note / rejection reason" rows={2} style={{width:'100%',marginTop:9,padding:9,border:'1px solid #ccd4e0',borderRadius:8,boxSizing:'border-box'}}/><div style={{display:'flex',gap:8,marginTop:8}}><button onClick={()=>decide(r,'approved')} style={{background:'#16803c',color:'#fff',border:0,borderRadius:8,padding:'9px 13px'}}>Approve</button><button onClick={()=>decide(r,'rejected')} style={{background:'#b42318',color:'#fff',border:0,borderRadius:8,padding:'9px 13px'}}>Reject</button></div></>}
+      </article>)}
+      {!loading&&!rows.length&&<p>No correction requests found.</p>}
+      <p style={{fontSize:11,color:'#8a94a6'}}>Approval records the decision. It does not automatically modify the source record in this first release; approved corrections must be applied using the module's authorized edit workflow.</p>
+    </section>
+  </div>;
+}
+
 function AdminQueryInbox({ onClose }) {
   const [rows, setRows] = useState([]);
   const [replyDrafts, setReplyDrafts] = useState({});
@@ -1221,6 +1320,7 @@ export default function App() {
   const [profileState, setProfileState] = useState({ loading: false, admin: false, profile: null, permissions: {}, rolePending: false, permissionWarning: false, error: "" });
   const dashboardFrame = useRef(null);
   const [adminQueryOpen, setAdminQueryOpen] = useState(false);
+  const [adminCorrectionOpen, setAdminCorrectionOpen] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -1398,9 +1498,10 @@ export default function App() {
     if (profileState.error) return <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#f3f6fb", fontFamily: "Noto Sans Telugu, Nirmala UI, Gautami, sans-serif", padding: 20 }}><div style={{ background: "white", padding: 24, borderRadius: 14, maxWidth: 480 }}><h3>Login వివరాలు</h3><p>{profileState.error}</p><button onClick={handleLogout}>Logout</button></div></div>;
     if (profileState.admin) {
       return <>
-        <div style={{ position: "fixed", top: 10, right: 10, zIndex: 99999, display: "flex", alignItems: "center", gap: 12, background: "white", padding: "8px 12px", borderRadius: 10, boxShadow: "0 2px 10px #0002" }}><span style={{ color: "#14213d", fontWeight: "bold" }}>Admin Logged In</span><button onClick={()=>setAdminQueryOpen(true)} style={{background:'#174b91',color:'#fff',border:0,borderRadius:7,padding:'8px 10px'}}>Employee Requests</button><button onClick={handleLogout}>Logout</button></div>
+        <div style={{ position: "fixed", top: 10, right: 10, zIndex: 99999, display: "flex", alignItems: "center", gap: 12, background: "white", padding: "8px 12px", borderRadius: 10, boxShadow: "0 2px 10px #0002" }}><span style={{ color: "#14213d", fontWeight: "bold" }}>Admin Logged In</span><button onClick={()=>setAdminQueryOpen(true)} style={{background:'#174b91',color:'#fff',border:0,borderRadius:7,padding:'8px 10px'}}>Employee Requests</button><button onClick={()=>setAdminCorrectionOpen(true)} style={{background:'#6d3cc3',color:'#fff',border:0,borderRadius:7,padding:'8px 10px'}}>Correction Center</button><button onClick={handleLogout}>Logout</button></div>
         <iframe ref={dashboardFrame} src="/digi-kart-dashboard.html" title="Digi Kart Admin Dashboard" style={{ position: "fixed", inset: 0, width: "100%", height: "100%", border: "none" }} />
         {adminQueryOpen && <AdminQueryInbox onClose={()=>setAdminQueryOpen(false)} />}
+        {adminCorrectionOpen && <AdminCorrectionInbox onClose={()=>setAdminCorrectionOpen(false)} />}
       </>;
     }
     return <EmployeeWorkspace profile={profileState.profile} permissions={profileState.permissions} onLogout={handleLogout} />;
