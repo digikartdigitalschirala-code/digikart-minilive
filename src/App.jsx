@@ -119,10 +119,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
   const [rescheduleDrafts, setRescheduleDrafts] = useState({});
   const [expandedFollowupLead, setExpandedFollowupLead] = useState({});
-  const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:''});
+  const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:'', wifi_required:false, wifi_provider:'', wifi_provider_name:'', wifi_price:'', wifi_location_url:'', wifi_remarks:''});
   const [saleLeadId, setSaleLeadId] = useState('');
   const [saleCustomerSearch, setSaleCustomerSearch] = useState('');
   const [saleItems, setSaleItems] = useState([emptySaleItem()]);
+  const [wifiRequests, setWifiRequests] = useState([]);
+  const [wifiFollowupDrafts, setWifiFollowupDrafts] = useState({});
   const updateSaleItem = (index, patch) => setSaleItems(items => items.map((item, i) => i === index ? {...item, ...patch} : item));
   const addSaleItem = () => setSaleItems(items => [...items, emptySaleItem()]);
   const removeSaleItem = (index) => setSaleItems(items => items.length > 1 ? items.filter((_, i) => i !== index) : items);
@@ -197,6 +199,14 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       canSales ? supabase.from('sales').select('id,sale_code,lead_id,customer_id,sale_date,sale_closer_id,entered_by,status,remarks,created_at,customer:customers(full_name,mobile_number),items:sale_items(*)').or(`sale_closer_id.eq.${employeeId},entered_by.eq.${employeeId}`).order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canIncentives ? supabase.from('incentive_allocations').select('id,incentive_record_id,employee_id,allocation_type,percentage,amount,created_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null})
     ]);
+    // WiFi installation requests and their repeated provider follow-ups. These tables are added by the separate WiFi migration.
+    if (canSales) {
+      const wifiResult = await supabase.from('wifi_requests')
+        .select('id,sale_id,sale_item_id,customer_id,lead_id,provider,provider_name,quoted_price,location_url,remarks,status,created_at,updated_at,followups:wifi_followups(id,provider,provider_name,quoted_price,location_url,comments,installation_status,next_followup_at,created_at,created_by)')
+        .order('created_at',{ascending:false}).limit(300);
+      if (wifiResult.error) setNotice('WiFi Follow-up వివరాలు చదవలేకపోయాం. WiFi SQL Migration అమలైందో చూడండి: ' + wifiResult.error.message);
+      setWifiRequests(wifiResult.data || []);
+    } else setWifiRequests([]);
     // Employee's own correction requests. RLS limits this list to the signed-in employee.
     // Resolve original Lead Owner names for Sale Entry display. This is a
     // read-only lookup; existing RLS remains authoritative and failures are non-blocking.
@@ -920,6 +930,72 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     await loadData(); setBusy(false);
   }
 
+
+  function wifiDraftFor(requestId) {
+    return wifiFollowupDrafts[requestId] || {
+      provider: '', provider_name: '', quoted_price: '', location_url: '',
+      comments: '', installation_status: 'pending', next_followup_at: ''
+    };
+  }
+
+  async function saveWifiFollowup(request) {
+    const draft = wifiDraftFor(request.id);
+    if (!String(draft.comments || '').trim() && !String(draft.provider_name || '').trim() && !String(draft.quoted_price || '').trim() && !String(draft.location_url || '').trim()) {
+      setNotice('WiFi Follow-up కోసం కనీసం ఒక వివరమైనా నమోదు చేయండి.');
+      return;
+    }
+    setBusy(true); setNotice('');
+    try {
+      const payload = {
+        wifi_request_id: request.id,
+        provider: draft.provider || request.provider || 'local',
+        provider_name: String(draft.provider_name || request.provider_name || '').trim() || null,
+        quoted_price: draft.quoted_price === '' ? null : Number(draft.quoted_price),
+        location_url: String(draft.location_url || request.location_url || '').trim() || null,
+        comments: String(draft.comments || '').trim() || null,
+        installation_status: draft.installation_status || 'pending',
+        next_followup_at: draft.next_followup_at ? new Date(draft.next_followup_at).toISOString() : null,
+        created_by: employeeId
+      };
+      if (payload.quoted_price !== null && (!Number.isFinite(payload.quoted_price) || payload.quoted_price < 0)) {
+        throw new Error('WiFi Price సరైన మొత్తంగా నమోదు చేయండి.');
+      }
+      const { error: followupError } = await supabase.from('wifi_followups').insert(payload);
+      if (followupError) throw followupError;
+
+      const updatePayload = {
+        provider: payload.provider,
+        provider_name: payload.provider_name,
+        quoted_price: payload.quoted_price,
+        location_url: payload.location_url,
+        status: payload.installation_status,
+        updated_at: new Date().toISOString()
+      };
+      const { error: updateError } = await supabase.from('wifi_requests')
+        .update(updatePayload).eq('id', request.id);
+      if (updateError) throw updateError;
+
+      setWifiFollowupDrafts(current => ({...current, [request.id]: {
+        provider: '', provider_name: '', quoted_price: '', location_url: '',
+        comments: '', installation_status: payload.installation_status, next_followup_at: ''
+      }}));
+      setNotice('WiFi Follow-up History విజయవంతంగా Save అయింది.');
+      await loadData();
+    } catch (err) {
+      setNotice('WiFi Follow-up Save కాలేదు: ' + (err.message || 'Unknown error') + ' · WiFi SQL Migration అమలైందో తనిఖీ చేయండి.');
+    } finally { setBusy(false); }
+  }
+
+  async function updateWifiRequestStatus(request, status) {
+    setBusy(true); setNotice('');
+    const { error } = await supabase.from('wifi_requests')
+      .update({status, updated_at:new Date().toISOString()}).eq('id', request.id);
+    if (error) setNotice('WiFi Status మార్చలేకపోయాం: ' + error.message);
+    else setNotice(status === 'installed' ? 'WiFi Installation పూర్తయినట్లు నమోదు అయింది.' : 'WiFi Query Close అయింది.');
+    await loadData();
+    setBusy(false);
+  }
+
   async function createSale(e) {
     e.preventDefault(); setBusy(true); setNotice('');
     try {
@@ -932,6 +1008,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         if (!Number.isFinite(Number(item.down_payment || 0)) || Number(item.down_payment || 0) < 0) throw new Error(`Product ${index + 1}: Down Payment సరిగా నమోదు చేయండి.`);
         if (item.installation && (!item.installation_address.trim() || !item.contact.trim())) throw new Error(`Product ${index + 1}: Installation కోసం Address మరియు Contact తప్పనిసరి.`);
         if (item.exchange && (!item.old_product_name.trim() || !item.old_brand_model.trim() || !item.old_condition.trim() || !item.old_description.trim())) throw new Error(`Product ${index + 1}: Exchange పాత Product వివరాలన్నీ తప్పనిసరి.`);
+        if (item.wifi_required && !['jio','airtel','local'].includes(item.wifi_provider)) throw new Error(`Product ${index + 1}: WiFi Provider ఎంచుకోండి.`);
+        if (item.wifi_required && item.wifi_price !== '' && (!Number.isFinite(Number(item.wifi_price)) || Number(item.wifi_price) < 0)) throw new Error(`Product ${index + 1}: WiFi Price సరిచూడండి.`);
         return {
           product_category: item.category.trim(), product_name: item.product.trim(),
           brand: item.brand.trim() || null, model: item.model.trim() || null,
@@ -954,10 +1032,35 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       });
       if (error) throw error;
       const resultItems = Array.isArray(data?.items) ? data.items : [];
+      let wifiSaveWarning = '';
+      const wifiPayload = resultItems.map((resultItem, index) => {
+        const draft = saleItems[index];
+        if (!draft?.wifi_required) return null;
+        if (!resultItem?.sale_item_id || !data?.sale_id) throw new Error('Sale సేవ్ అయింది, కానీ WiFi కోసం Sale Item ID రాలేదు. Admin‌తో తనిఖీ చేయండి.');
+        return {
+          sale_id: data.sale_id,
+          sale_item_id: resultItem.sale_item_id,
+          customer_id: chosenLead.customer_id,
+          lead_id: chosenLead.id,
+          provider: draft.wifi_provider,
+          provider_name: draft.wifi_provider_name.trim() || null,
+          quoted_price: draft.wifi_price === '' ? null : Number(draft.wifi_price),
+          location_url: draft.wifi_location_url.trim() || null,
+          remarks: draft.wifi_remarks.trim() || null,
+          status: 'pending',
+          created_by: employeeId
+        };
+      }).filter(Boolean);
+      if (wifiPayload.length) {
+        const { error: wifiInsertError } = await supabase.from('wifi_requests').insert(wifiPayload);
+        if (wifiInsertError) {
+          wifiSaveWarning = ` WiFi Request మాత్రం Save కాలేదు: ${wifiInsertError.message}. WiFi SQL Migration / Permissions తనిఖీ చేయండి.`;
+        }
+      }
       const installCount = resultItems.filter(x => x.installation_task_created).length;
       const exchangeCount = resultItems.filter(x => x.exchange_status === 'pending').length;
       const receivedCount = resultItems.filter(x => x.exchange_status === 'received').length;
-      setNotice(`Sale ${data?.sale_code || ''} విజయవంతంగా నమోదు అయింది. Products: ${resultItems.length}. Installation Tasks: ${installCount}. Exchange Pending: ${exchangeCount}. Exchange Received: ${receivedCount}. Incentive Approval Admin వద్ద తనిఖీ చేయాలి.`);
+      setNotice(`Sale ${data?.sale_code || ''} విజయవంతంగా నమోదు అయింది. Products: ${resultItems.length}. Installation Tasks: ${installCount}. Exchange Pending: ${exchangeCount}. Exchange Received: ${receivedCount}. WiFi Requests: ${wifiPayload.length - (wifiSaveWarning ? wifiPayload.length : 0)}.${wifiSaveWarning} Incentive Approval Admin వద్ద తనిఖీ చేయాలి.`);
       setSaleLeadId(''); setSaleCustomerSearch(''); setSaleItems([emptySaleItem()]);
       await loadData();
     } catch(err) {
@@ -1386,13 +1489,64 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <div>{label('Unit Price *')}<input type="number" min="0" step="0.01" required value={item.unit_price} onChange={e=>updateSaleItem(index,{unit_price:e.target.value})} style={field}/></div>
             <div>{label('Down Payment')}<input type="number" min="0" step="0.01" value={item.down_payment} onChange={e=>updateSaleItem(index,{down_payment:e.target.value})} style={field}/></div>
           </div>
-          <div style={{display:'flex',gap:18,flexWrap:'wrap',margin:'13px 0'}}><label><input type="checkbox" checked={item.installation} onChange={e=>updateSaleItem(index,{installation:e.target.checked})}/> Installation Required</label><label><input type="checkbox" checked={item.exchange} onChange={e=>updateSaleItem(index,{exchange:e.target.checked,old_received:false})}/> Old Product Exchange?</label></div>
+          <div style={{display:'flex',gap:18,flexWrap:'wrap',margin:'13px 0'}}><label><input type="checkbox" checked={item.installation} onChange={e=>updateSaleItem(index,{installation:e.target.checked})}/> Installation Required</label><label><input type="checkbox" checked={item.exchange} onChange={e=>updateSaleItem(index,{exchange:e.target.checked,old_received:false})}/> Old Product Exchange?</label><label style={{fontWeight:800,color:'#087e8b'}}><input type="checkbox" checked={item.wifi_required} onChange={e=>updateSaleItem(index,{wifi_required:e.target.checked})}/> 📶 WiFi Required?</label></div>
           {item.installation&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10,marginBottom:12}}><div>{label('Serial Number')}<input value={item.serial} onChange={e=>updateSaleItem(index,{serial:e.target.value})} style={field}/></div><div>{label('Order Reference')}<input value={item.order_ref} onChange={e=>updateSaleItem(index,{order_ref:e.target.value})} style={field}/></div><div>{label('Customer Contact *')}<input required value={item.contact} onChange={e=>updateSaleItem(index,{contact:e.target.value})} style={field}/></div><div style={{gridColumn:'1/-1'}}>{label('Installation Address *')}<textarea required value={item.installation_address} onChange={e=>updateSaleItem(index,{installation_address:e.target.value})} style={{...field,minHeight:60}}/></div></div>}
           {item.exchange&&<section style={{background:'#fff9ed',border:'1px solid #f1d6a8',borderRadius:9,padding:12,marginTop:10}}><h4 style={{margin:'0 0 10px'}}>Old Product Exchange Details</h4><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}><div>{label('Old Product Name *')}<input required value={item.old_product_name} onChange={e=>updateSaleItem(index,{old_product_name:e.target.value})} style={field}/></div><div>{label('Brand / Model *')}<input required value={item.old_brand_model} onChange={e=>updateSaleItem(index,{old_brand_model:e.target.value})} style={field}/></div><div>{label('Product Condition *')}<select required value={item.old_condition} onChange={e=>updateSaleItem(index,{old_condition:e.target.value})} style={field}><option value="">Condition ఎంచుకోండి</option><option value="working">Working</option><option value="minor_issue">Minor Issue</option><option value="not_working">Not Working</option><option value="damaged">Damaged</option><option value="other">Other</option></select></div><div style={{gridColumn:'1/-1'}}>{label('Description / Remarks *')}<textarea required value={item.old_description} onChange={e=>updateSaleItem(index,{old_description:e.target.value})} style={{...field,minHeight:60}}/></div></div><div style={{marginTop:10}}><label><input type="checkbox" checked={item.old_received} onChange={e=>updateSaleItem(index,{old_received:e.target.checked})}/> Old Product Received at Sale Time</label>{!item.old_received&&<div style={{marginTop:8}}>{label('Follow-up Due Date (optional)')}<input type="datetime-local" value={item.exchange_due_at} onChange={e=>updateSaleItem(index,{exchange_due_at:e.target.value})} style={field}/></div>}</div></section>}
+
+          {item.wifi_required&&<section style={{background:'linear-gradient(135deg,#ecfeff,#f0fdfa)',border:'1px solid #67e8f9',borderRadius:12,padding:13,marginTop:10}}>
+            <h4 style={{margin:'0 0 10px',color:'#0e7490'}}>📶 WiFi Provider & Installation Details</h4>
+            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
+              <div>{label('WiFi Provider *')}<select required value={item.wifi_provider} onChange={e=>updateSaleItem(index,{wifi_provider:e.target.value})} style={field}><option value=''>Provider ఎంచుకోండి</option><option value='jio'>Jio</option><option value='airtel'>Airtel</option><option value='local'>Local Provider</option></select></div>
+              <div>{label('Provider Name')}<input value={item.wifi_provider_name} onChange={e=>updateSaleItem(index,{wifi_provider_name:e.target.value})} placeholder='Provider / Contact Person పేరు' style={field}/></div>
+              <div>{label('WiFi Price (₹)')}<input type='number' min='0' step='0.01' value={item.wifi_price} onChange={e=>updateSaleItem(index,{wifi_price:e.target.value})} placeholder='Provider చెప్పిన ధర' style={field}/></div>
+              <div style={{gridColumn:'1/-1'}}>{label('Customer WhatsApp Location Link')}<input type='url' value={item.wifi_location_url} onChange={e=>updateSaleItem(index,{wifi_location_url:e.target.value})} placeholder='WhatsApp location link paste చేయండి' style={field}/></div>
+              <div style={{gridColumn:'1/-1'}}>{label('WiFi Comments / Provider Discussion')}<textarea value={item.wifi_remarks} onChange={e=>updateSaleItem(index,{wifi_remarks:e.target.value})} placeholder='Providerతో మాట్లాడిన వివరాలు, availability, plan...' style={{...field,minHeight:65}}/></div>
+            </div>
+            <div style={{fontSize:11,color:'#0e7490',marginTop:8}}>WiFi Query ప్రత్యేకంగా Pendingగా ట్రాక్ అవుతుంది. Providerతో తదుపరి చర్చలను WiFi Follow-up Historyలో ఎన్నిసార్లయినా నమోదు చేయవచ్చు.</div>
+          </section>}
           <div style={{marginTop:10}}>{label('Product Remarks')}<input value={item.remarks} onChange={e=>updateSaleItem(index,{remarks:e.target.value})} style={field}/></div>
         </section>)}
         <div style={{display:'flex',gap:10,flexWrap:'wrap'}}><button type="button" onClick={addSaleItem} disabled={busy} style={{...btn,background:'#176b43'}}>+ Add Item</button><button type="submit" disabled={busy} style={btn}>{busy?'Saving...':'Save Complete Sale'}</button></div>
       </form>}
+
+      {active==='sales' && canSales && <section style={{...panel,marginTop:16,border:'1px solid #a5f3fc',background:'linear-gradient(145deg,#f0fdff,#ffffff)',borderRadius:16}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+          <div><div style={{fontSize:11,fontWeight:900,color:'#0e7490',letterSpacing:1}}>DIGI KART DIGITALS · WIFI DESK</div><h3 style={{margin:'5px 0',color:'#164e63'}}>📶 WiFi Installation & Provider Follow-ups</h3><div style={{fontSize:12,color:'#64748b'}}>Provider discussion, customer location, quoted price మరియు ప్రతి Follow-up History</div></div>
+          <button type='button' disabled={busy} onClick={loadData} style={{...btn,background:'#0e7490'}}>↻ Refresh</button>
+        </div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(125px,1fr))',gap:9,margin:'12px 0'}}>
+          {[['TOTAL',wifiRequests.length,'#155e75'],['PENDING',wifiRequests.filter(x=>x.status==='pending').length,'#b7791f'],['INSTALLED',wifiRequests.filter(x=>x.status==='installed').length,'#16803c'],['CLOSED',wifiRequests.filter(x=>x.status==='closed'||x.status==='not_required').length,'#64748b']].map(([k,v,c])=><div key={k} style={{background:c,color:'#fff',padding:11,borderRadius:10}}><div style={{fontSize:10,fontWeight:850}}>{k}</div><b style={{fontSize:23}}>{v}</b></div>)}
+        </div>
+        {wifiRequests.map(request=>{
+          const draft=wifiDraftFor(request.id);
+          const requestLead=leads.find(x=>x.id===request.lead_id);
+          const customer=requestLead ? customerFor(requestLead) : {};
+          const history=[...(request.followups||[])].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+          return <article key={request.id} style={{background:'#fff',border:'1px solid #ccecf1',borderRadius:13,padding:13,marginTop:11,boxShadow:'0 4px 14px #0e749010'}}>
+            <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
+              <div><b style={{color:'#164e63'}}>{customer.full_name||'Customer'} · {customer.mobile_number||'Mobile unavailable'}</b><div style={{fontSize:12,color:'#64748b',marginTop:4}}>Sale Item: {request.sale_item_id} · Provider: {request.provider?.toUpperCase()||'—'} {request.provider_name?`· ${request.provider_name}`:''}</div><div style={{fontSize:12,color:'#64748b'}}>Quoted Price: {request.quoted_price==null?'Not recorded':`₹${request.quoted_price}`} · Follow-ups: {history.length}</div>{request.location_url&&<a href={request.location_url} target='_blank' rel='noreferrer' style={{fontSize:12,color:'#0e7490'}}>Open Customer Location ↗</a>}</div>
+              <span style={{alignSelf:'flex-start',padding:'6px 10px',borderRadius:99,fontSize:11,fontWeight:900,background:request.status==='installed'?'#dcfce7':request.status==='pending'?'#fef3c7':'#edf2f7',color:request.status==='installed'?'#166534':request.status==='pending'?'#92400e':'#475467'}}>{String(request.status||'pending').toUpperCase()}</span>
+            </div>
+            {request.remarks&&<div style={{marginTop:8,padding:9,background:'#f0fdfa',borderRadius:8,fontSize:12,color:'#475569'}}>Initial Notes: {request.remarks}</div>}
+            <details style={{marginTop:10}}><summary style={{cursor:'pointer',fontSize:12,fontWeight:850,color:'#0e7490'}}>＋ Add Provider Follow-up / Update</summary>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:9,marginTop:10}}>
+                <div>{label('Provider')}<select value={draft.provider} onChange={e=>setWifiFollowupDrafts(v=>({...v,[request.id]:{...wifiDraftFor(request.id),provider:e.target.value}}))} style={field}><option value=''>Keep Current</option><option value='jio'>Jio</option><option value='airtel'>Airtel</option><option value='local'>Local Provider</option></select></div>
+                <div>{label('Provider Name')}<input value={draft.provider_name} onChange={e=>setWifiFollowupDrafts(v=>({...v,[request.id]:{...wifiDraftFor(request.id),provider_name:e.target.value}}))} style={field}/></div>
+                <div>{label('Latest WiFi Price (₹)')}<input type='number' min='0' step='0.01' value={draft.quoted_price} onChange={e=>setWifiFollowupDrafts(v=>({...v,[request.id]:{...wifiDraftFor(request.id),quoted_price:e.target.value}}))} style={field}/></div>
+                <div style={{gridColumn:'1/-1'}}>{label('Customer WhatsApp Location Link')}<input type='url' value={draft.location_url} onChange={e=>setWifiFollowupDrafts(v=>({...v,[request.id]:{...wifiDraftFor(request.id),location_url:e.target.value}}))} style={field}/></div>
+                <div>{label('Installation Status')}<select value={draft.installation_status} onChange={e=>setWifiFollowupDrafts(v=>({...v,[request.id]:{...wifiDraftFor(request.id),installation_status:e.target.value}}))} style={field}><option value='pending'>Pending / Provider Discussion</option><option value='installed'>Installed Successfully</option><option value='closed'>Query Closed – Not Installed</option></select></div>
+                <div>{label('Next Follow-up Date & Time')}<input type='datetime-local' value={draft.next_followup_at} onChange={e=>setWifiFollowupDrafts(v=>({...v,[request.id]:{...wifiDraftFor(request.id),next_followup_at:e.target.value}}))} style={field}/></div>
+                <div style={{gridColumn:'1/-1'}}>{label('Follow-up Comments *')}<textarea value={draft.comments} onChange={e=>setWifiFollowupDrafts(v=>({...v,[request.id]:{...wifiDraftFor(request.id),comments:e.target.value}}))} placeholder='Providerతో ఎప్పుడు మాట్లాడారు? ధర / Coverage / Installation తేదీ / Customer response...' style={{...field,minHeight:65}}/></div>
+              </div>
+              <button type='button' disabled={busy} onClick={()=>saveWifiFollowup(request)} style={{...btn,background:'linear-gradient(90deg,#0e7490,#0f9d8a)',marginTop:10}}>✓ Save New Follow-up</button>
+            </details>
+            {history.length>0&&<details style={{marginTop:10}}><summary style={{cursor:'pointer',fontSize:12,fontWeight:850,color:'#164e63'}}>📋 Full WiFi Follow-up History ({history.length})</summary>{history.map((h,index)=><div key={h.id} style={{padding:'9px 2px',borderTop:'1px solid #e6f3f5',fontSize:12,color:'#475569'}}><b>{new Date(h.created_at).toLocaleString('en-IN')}</b> · {String(h.installation_status||'pending').toUpperCase()}<div>Provider: {h.provider?.toUpperCase()||'—'} {h.provider_name||''} · Price: {h.quoted_price==null?'—':`₹${h.quoted_price}`}</div>{h.comments&&<div style={{whiteSpace:'pre-wrap'}}>Notes: {h.comments}</div>}{h.location_url&&<a href={h.location_url} target='_blank' rel='noreferrer' style={{color:'#0e7490'}}>Customer Location ↗</a>}{h.next_followup_at&&<div>Next Follow-up: {new Date(h.next_followup_at).toLocaleString('en-IN')}</div>}</div>)}</details>}
+            {request.status==='pending'&&<div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}><button type='button' disabled={busy} onClick={()=>updateWifiRequestStatus(request,'installed')} style={{...btn,background:'#16803c'}}>✓ Mark Installed</button><button type='button' disabled={busy} onClick={()=>updateWifiRequestStatus(request,'closed')} style={{...btn,background:'#64748b'}}>Close Query</button></div>}
+          </article>;
+        })}
+        {!wifiRequests.length&&<div style={{padding:14,marginTop:10,borderRadius:10,background:'#fff',color:'#64748b',fontSize:13}}>ఇంకా WiFi Requests లేవు. Sale Entryలో WiFi Required ఎంచుకుని Sale Save చేసిన తర్వాత ఇక్కడ కనిపిస్తాయి.</div>}
+      </section>}
+
       {active==='installations' && canInstall && <section style={panel}><h3>Pending Installation Tasks ({installations.length})</h3>{installations.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #edf0f4',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><b>{t.task_code}</b><div style={{fontSize:13,color:'#344054'}}>{t.item?.product_name || 'Installation' } {t.item?.brand || ''} {t.item?.model || ''}</div><div style={{fontSize:13,color:'#667085'}}>Status: {t.status} · Created: {new Date(t.created_at).toLocaleString()}</div>{t.item?.detail?.[0]?.installation_address && <div style={{fontSize:12,color:'#475467'}}>Address: {t.item.detail[0].installation_address}</div>}{t.item?.detail?.[0]?.customer_contact_number && <div style={{fontSize:12,color:'#475467'}}>Contact: {t.item.detail[0].customer_contact_number}</div>}</div>{t.status==='pending' && <button disabled={busy} onClick={()=>claimInstallation(t.id)} style={btn}>Claim Task</button>}{t.status==='in_progress' && <span style={{fontSize:12,color:'#475467'}}>{t.current_assignee_id===employeeId?'మీరు Claim చేశారు':'ఇప్పటికే Claim అయింది'}</span>}</div>)}{!installations.length&&<p>Pending Installation Tasks లేవు.</p>}</section>}
       {active==='exchanges' && canExchange && <section style={{...panel,padding:20,background:'#f8faff',border:'1px solid #e1e8f3',borderRadius:18}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:12}}><div><div style={{fontSize:11,fontWeight:850,letterSpacing:1.4,color:'#b1842d'}}>DIGI KART DIGITALS · EXCHANGE DESK</div><h3 style={{margin:'5px 0',fontSize:22,color:'#102d61'}}>Exchange Collection Follow-ups</h3><div style={{fontSize:13,color:'#667085'}}>Customer / Mobile / Product / Date ద్వారా Pending Exchange వెతకండి</div></div><button type="button" onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'↻ Refresh'}</button></div>
