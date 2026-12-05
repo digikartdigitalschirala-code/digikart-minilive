@@ -1013,6 +1013,45 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       .dk-progress-type-count{font-size:10px;color:#78869c}.dk-progress-type-count b{color:#17366f;font-size:11px}
       @media(max-width:850px){.dk-progress-strip{padding:7px 12px}.dk-progress-type-grid{grid-template-columns:1fr}}
       @media(max-width:560px){.dk-avatar{width:42px;height:42px}.dk-content{padding:10px}.dk-welcome{padding:18px}.dk-top{height:58px}.dk-top> b{font-size:12px}.dk-top button{padding:8px 10px!important}.dk-mobile-nav button{padding:9px 11px;font-size:12px}.dk-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.dk-kpi{padding:13px}.dk-welcome{font-size:14px}.dk-content h2{font-size:20px!important}}
+      /* Vivid premium dashboard palette: stronger contrast without changing data or actions */
+      .dk-shell{background:linear-gradient(135deg,#e8f2ff 0%,#f3edff 48%,#e8fbf5 100%)}
+      .dk-side{background:linear-gradient(180deg,#071f52 0%,#123f83 58%,#075b72 100%)}
+      .dk-nav.active{background:linear-gradient(100deg,#00a6d7,#315be8 58%,#7b3fe4)!important;box-shadow:0 8px 22px #2764e955!important}
+      .dk-top{background:linear-gradient(90deg,#ffffff,#f0f7ff)!important;border-bottom:1px solid #c8dcf7!important}
+      .dk-content{background:radial-gradient(ellipse at 85% 0%,#e0f5ff80,transparent 38%)}
+      .dk-welcome{background:linear-gradient(110deg,#092b70 0%,#087eae 48%,#6b35c9 100%)!important;box-shadow:0 12px 30px #1456a640!important;border:1px solid #6eb9ff66;position:relative;overflow:hidden}
+      .dk-welcome:after{content:'';position:absolute;width:210px;height:210px;right:-65px;top:-105px;border:26px solid #ffffff18;border-radius:50%;box-shadow:0 0 0 24px #ffffff0d,0 0 0 52px #ffffff08;pointer-events:none}
+      .dk-kpi{background:linear-gradient(145deg,#ffffff 0%,#edf8ff 100%)!important;border:1px solid #b9d8f7!important;box-shadow:0 9px 24px #1e5aa51c!important;transition:transform .2s,box-shadow .2s!important}
+      .dk-kpi:nth-child(1){background:linear-gradient(145deg,#e5f6ff,#ffffff 72%)!important;border-color:#8bcdf4!important}
+      .dk-kpi:nth-child(2){background:linear-gradient(145deg,#f0eaff,#ffffff 72%)!important;border-color:#c4a6fa!important}
+      .dk-kpi:nth-child(3){background:linear-gradient(145deg,#fff3df,#ffffff 72%)!important;border-color:#f3c27c!important}
+      .dk-kpi:nth-child(4){background:linear-gradient(145deg,#ffe9ed,#ffffff 72%)!important;border-color:#f4a8bb!important}
+      .dk-kpi:nth-child(5){background:linear-gradient(145deg,#e6fff1,#ffffff 72%)!important;border-color:#8adbb0!important}
+      .dk-kpi:hover{transform:translateY(-3px);box-shadow:0 14px 28px #174d8730!important}
+      .dk-kpi>div:first-child{color:#405879!important;font-weight:800!important}
+      .dk-kpi>b{color:#102f69!important;text-shadow:0 1px #fff}
+      .dk-kpi>div:last-child{color:#1765c7!important}
+      .dk-progress-dashboard{background:linear-gradient(135deg,#ffffff 0%,#eaf4ff 48%,#e7fff5 100%)!important;border:1px solid #a9c9ee!important;box-shadow:0 12px 28px #1c4d8420!important}
+      .dk-progress-ring{background:conic-gradient(#00b894 0%,#11a8e8 48%,#7654e8 var(--progress-value),#dce9f7 0)!important;box-shadow:0 5px 18px #1e9bc533}
+      .dk-progress-main-fill{background:linear-gradient(90deg,#08a9df,#00bd91 55%,#7555e8)!important}
+      .dk-progress-stats>div:nth-child(1){background:linear-gradient(135deg,#e3fff1,#fff)!important;border-color:#9cdec0!important}
+      .dk-progress-stats>div:nth-child(2){background:linear-gradient(135deg,#fff1df,#fff)!important;border-color:#f1c78e!important}
+      .dk-progress-stats>div:nth-child(3){background:linear-gradient(135deg,#eeeaff,#fff)!important;border-color:#c7b5f5!important}
+      .dk-progress-type-card:nth-child(1){background:linear-gradient(145deg,#e8f7ff,#fff)!important;border-color:#a5d7f4!important}
+      .dk-progress-type-card:nth-child(2){background:linear-gradient(145deg,#e8fff4,#fff)!important;border-color:#9fe0bd!important}
+      .dk-progress-type-card:nth-child(3){background:linear-gradient(145deg,#fff4e5,#fff)!important;border-color:#f0cd98!important}
+      .dk-trend-panel>.dk-panel:first-child{background:linear-gradient(145deg,#e8f7ff,#fff 75%)!important;border:1px solid #9ccff2!important;box-shadow:0 10px 26px #0879b51c!important}
+      .dk-trend-panel>.dk-panel:last-child{background:linear-gradient(145deg,#fff1e3,#fff 75%)!important;border:1px solid #f1c58d!important;box-shadow:0 10px 26px #c77b2018!important}
+      .dk-trend-line{stroke:#087fe2!important;stroke-width:4!important;filter:drop-shadow(0 2px 3px #087fe255)}
+      .dk-trend-dot{stroke:#087fe2!important;stroke-width:3.5!important;fill:#fff!important}
+      .dk-trend-gridline{stroke:#b8d2ec!important;stroke-dasharray:3 4!important}
+      .dk-month-compare>div{background:linear-gradient(90deg,#00b894,#0787df,#7654e8)!important}
+      .dk-month-compare{background:#dce8f5!important}
+      .dk-month-compare:first-of-type>div{background:linear-gradient(90deg,#f3a43b,#ec6b46)!important}
+      .dk-trend-panel h3{color:#123b78!important}
+      .dk-progress-strip{background:linear-gradient(90deg,#f4fbffed,#f5f0ffed)!important;border-bottom:1px solid #cbdcf1!important}
+      .dk-monthly-personal{background:linear-gradient(120deg,#eaf3ff 0%,#f2edff 48%,#e7fff5 100%)!important;border:1px solid #b6c9f1!important;box-shadow:0 12px 28px #5142a51c!important}
+      @media(max-width:560px){.dk-kpi{min-height:92px}.dk-progress-dashboard{padding:14px!important}.dk-trend-panel{gap:10px}}
     `}</style>
     <div className="dk-shell">
       <aside className="dk-side">
@@ -1094,7 +1133,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <div style={{marginTop:16,fontSize:11,color:'#71809b'}}>రికార్డులు మాత్రమే పోల్చబడతాయి; ఇది Sales Incentive లేదా Performance Rank కాదు.</div>
             </section>
           </div>
-          <section className="dk-panel" style={{marginTop:14,border:'1px solid #dce6f5',borderRadius:18,padding:18,background:'#fff'}}>
+          <section className="dk-panel dk-monthly-personal" style={{marginTop:14,border:'1px solid #dce6f5',borderRadius:18,padding:18,background:'#fff'}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
               <div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>MY MONTHLY ACTIVITY · PERSONAL INDICATOR</div><h3 style={{margin:'5px 0',color:'#17366f'}}>నా నెలవారీ పనితీరు</h3><div style={{fontSize:11,color:'#71809b'}}>మీ Role: {profile?.role||'Employee'} · ఈ నెలలో లోడ్ అయిన Records ఆధారంగా</div></div>
               <div style={{fontSize:26,fontWeight:900,color:'#1765e8'}}>{(() => {
