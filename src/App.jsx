@@ -146,6 +146,22 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     return { type, total: rows.length, done: rows.filter(x => x.done).length };
   });
 
+  // Page-aware progress: show a relevant completion rate on task pages;
+  // use overall work progress on pages without a completion workflow.
+  const activeProgressType = active === 'followups' ? 'Follow-up'
+    : active === 'installations' ? 'Installation'
+    : active === 'exchanges' ? 'Exchange' : null;
+  const activeProgressItem = activeProgressType
+    ? workProgressByType.find(x => x.type === activeProgressType)
+    : null;
+  const activeProgressPercent = activeProgressItem
+    ? (activeProgressItem.total ? Math.round(activeProgressItem.done / activeProgressItem.total * 100) : 0)
+    : workProgressPercent;
+  const activeProgressLabel = activeProgressType || 'Overall Work';
+  const activeProgressRemaining = activeProgressItem
+    ? Math.max(0, activeProgressItem.total - activeProgressItem.done)
+    : Math.max(0, workProgressTotal - workProgressDone);
+
   useEffect(() => {
     const allowedTabs = [canLeads ? 'leads' : null, canLeads ? 'myleads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, canIncentives ? 'incentives' : null, 'records', 'queries'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
@@ -943,6 +959,31 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       .dk-mobile-nav button.active{background:linear-gradient(100deg,#0878ff,#2866df);color:#fff;box-shadow:0 4px 12px #1454a633}
       .dk-mobile-nav::-webkit-scrollbar{height:3px}.dk-mobile-nav::-webkit-scrollbar-thumb{background:#b8c9e8;border-radius:5px}
       @media(max-width:850px){.dk-side{display:none}.dk-mobile-nav{display:flex}.dk-content-tabs{display:none!important}.dk-content{padding:14px}.dk-top{padding:0 14px}}
+      .dk-progress-strip{position:sticky;top:0;z-index:19;background:rgba(255,255,255,.96);backdrop-filter:blur(10px);border-bottom:1px solid #e3eaf5;padding:7px 24px}
+      .dk-progress-strip-inner{max-width:1500px;margin:0 auto;display:flex;align-items:center;gap:12px}
+      .dk-progress-strip-label{display:flex;align-items:center;gap:7px;white-space:nowrap;font-size:11px;color:#52627d}
+      .dk-progress-strip-label b{color:#17366f}.dk-progress-pulse{width:8px;height:8px;border-radius:50%;background:#16a36a;box-shadow:0 0 0 4px #16a36a1a}
+      .dk-progress-strip-track{height:7px;flex:1;min-width:50px;background:#e8eef8;border-radius:99px;overflow:hidden}
+      .dk-progress-strip-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#1684d8,#16a36a);transition:width .3s ease}
+      .dk-progress-strip-left{font-size:11px;color:#78869c;white-space:nowrap}
+      .dk-progress-heading{display:flex;justify-content:space-between;align-items:center;gap:16px}
+      .dk-progress-ring{width:82px;height:82px;flex:none;border-radius:50%;display:grid;place-items:center;background:conic-gradient(#16a36a var(--progress-value),#e5edf7 0);position:relative}
+      .dk-progress-ring:before{content:'';position:absolute;inset:7px;background:#fff;border-radius:50%}
+      .dk-progress-ring-center{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;line-height:1.15}
+      .dk-progress-ring-center b{font-size:19px;color:#17366f}.dk-progress-ring-center span{font-size:9px;color:#78869c;margin-top:3px}
+      .dk-progress-main-track{height:11px;background:#e5edf7;border-radius:99px;overflow:hidden;margin-top:14px}
+      .dk-progress-main-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#1684d8,#16a36a);transition:width .35s ease}
+      .dk-progress-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+      .dk-progress-stats>div{background:#fff;border:1px solid #e7edf6;border-radius:11px;padding:9px;text-align:center;display:flex;flex-direction:column;gap:2px}
+      .dk-progress-stats b{font-size:19px;color:#17366f}.dk-progress-stats span{font-size:10px;color:#78869c}
+      .dk-progress-type-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:11px}
+      .dk-progress-type-card{background:#fff;border:1px solid #e4ebf5;border-radius:12px;padding:11px;min-width:0}
+      .dk-progress-type-top,.dk-progress-type-count{display:flex;justify-content:space-between;align-items:center;gap:6px}
+      .dk-progress-type-top{font-size:11px;color:#52627d;font-weight:700}.dk-progress-type-top b{font-size:13px}
+      .dk-progress-type-track{height:6px;background:#edf1f7;border-radius:99px;overflow:hidden;margin:9px 0 7px}
+      .dk-progress-type-track>div{height:100%;border-radius:99px;transition:width .3s ease}
+      .dk-progress-type-count{font-size:10px;color:#78869c}.dk-progress-type-count b{color:#17366f;font-size:11px}
+      @media(max-width:850px){.dk-progress-strip{padding:7px 12px}.dk-progress-type-grid{grid-template-columns:1fr}}
       @media(max-width:560px){.dk-avatar{width:42px;height:42px}.dk-content{padding:10px}.dk-welcome{padding:18px}.dk-top{height:58px}.dk-top> b{font-size:12px}.dk-top button{padding:8px 10px!important}.dk-mobile-nav button{padding:9px 11px;font-size:12px}.dk-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.dk-kpi{padding:13px}.dk-welcome{font-size:14px}.dk-content h2{font-size:20px!important}}
     `}</style>
     <div className="dk-shell">
@@ -954,7 +995,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       </aside>
       <div className="dk-main">
         <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button type="button" onClick={()=>setCorrectionOpen(true)} style={{...btn,padding:'8px 11px',background:'#6d3cc3'}}>✎ Correction Center</button><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
-        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['leads','⌂','Home',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav>
+        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['leads','⌂','Home',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
+        <div className="dk-progress-strip" role="status" aria-label="Current work progress">
+          <div className="dk-progress-strip-inner">
+            <div className="dk-progress-strip-label"><span className="dk-progress-pulse"></span><b>{activeProgressLabel}</b><span>{activeProgressPercent}% complete</span></div>
+            <div className="dk-progress-strip-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={activeProgressPercent} aria-label={`${activeProgressLabel} completion`}>
+              <div className="dk-progress-strip-fill" style={{width:`${activeProgressPercent}%`}} />
+            </div>
+            <span className="dk-progress-strip-left">{activeProgressRemaining} pending</span>
+          </div>
+        </div>
         <main className="dk-content">
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>శుభోదయం, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{new Date().toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
           <section className="dk-welcome"><div style={{fontSize:25,fontWeight:800}}>ఈరోజు మీ లక్ష్యాలను సాధిద్దాం!</div><div style={{marginTop:8,opacity:.9}}>Generate Leads · Follow-up · Close Sales · Serve Customers</div></section>
@@ -965,18 +1015,33 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <button type="button" className="dk-kpi" onClick={()=>setActive('exchanges')} disabled={!canExchange} style={{cursor:canExchange?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canExchange?1:.55}} title="Open Pending Exchanges"><div style={{color:'#71809b',fontSize:13}}>Pending Exchanges</div><b style={{fontSize:27}}>{exchanges.filter(x=>x.status==='pending').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW EXCHANGES ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('incentives')} disabled={!canIncentives} style={{cursor:canIncentives?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canIncentives?1:.55}} title="Open My Incentives"><div style={{color:'#71809b',fontSize:13}}>My Incentives</div><b style={{fontSize:24}}>₹{myIncentiveAllocations.reduce((sum,x)=>sum+Number(x.amount||0),0).toLocaleString('en-IN')}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW INCENTIVES ↗</div></button>
           </div>
-          <section className="dk-panel" aria-label="Employee Work Progress" style={{marginTop:16,background:'#fff',border:'1px solid #dce6f5',borderRadius:16,padding:18,boxShadow:'0 6px 20px #18365e0c'}}>
-            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
-              <div><div style={{fontSize:12,fontWeight:800,color:'#5373a8',letterSpacing:.5}}>EMPLOYEE WORK PROGRESS</div><h3 style={{margin:'5px 0 0',color:'#17366f'}}>పని పూర్తి శాతం</h3></div>
-              <div style={{fontSize:28,fontWeight:900,color:'#1763b1'}}>{workProgressPercent}%</div>
+          <section className="dk-panel dk-progress-dashboard" aria-label="Employee Work Progress" style={{marginTop:16,background:'linear-gradient(135deg,#ffffff 0%,#f4f8ff 58%,#f1fbf6 100%)',border:'1px solid #dce6f5',borderRadius:18,padding:18,boxShadow:'0 8px 24px #18365e12'}}>
+            <div className="dk-progress-heading">
+              <div><div style={{fontSize:12,fontWeight:800,color:'#5373a8',letterSpacing:.6}}>EMPLOYEE WORK PROGRESS</div><h3 style={{margin:'5px 0 0',color:'#17366f'}}>పని పూర్తి శాతం</h3><div style={{fontSize:11,color:'#71809b',marginTop:3}}>పూర్తయిన పనులు · ఇంకా చేయాల్సిన పనులు</div></div>
+              <div className="dk-progress-ring" style={{'--progress-value':`${workProgressPercent}%`}}>
+                <div className="dk-progress-ring-center"><b>{workProgressPercent}%</b><span>Completed</span></div>
+              </div>
             </div>
-            <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={workProgressPercent} aria-label="Overall work completion" style={{height:12,background:'#e8eef8',borderRadius:99,overflow:'hidden',marginTop:13}}>
-              <div style={{width:`${workProgressPercent}%`,height:'100%',background:'linear-gradient(90deg,#1763b1,#20a36b)',borderRadius:99,transition:'width .25s ease'}}/>
+            <div className="dk-progress-main-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={workProgressPercent} aria-label="Overall work completion">
+              <div className="dk-progress-main-fill" style={{width:`${workProgressPercent}%`}}/>
             </div>
-            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:9,marginTop:13}}>
-              {workProgressByType.map(item=><div key={item.type} style={{padding:11,border:'1px solid #e5ebf5',borderRadius:11,background:'#f8faff'}}><div style={{fontSize:12,color:'#667085'}}>{item.type}</div><b style={{fontSize:18,color:'#17366f'}}>{item.done} / {item.total}</b><div style={{fontSize:11,color:'#667085'}}>Completed</div></div>)}
+            <div className="dk-progress-stats">
+              <div><b>{workProgressDone}</b><span>Completed</span></div>
+              <div><b>{Math.max(0,workProgressTotal-workProgressDone)}</b><span>Pending</span></div>
+              <div><b>{workProgressTotal}</b><span>Total Tasks</span></div>
             </div>
-            <div style={{fontSize:11,color:'#7b8798',marginTop:10}}>గమనిక: ప్రస్తుతం Employee Workspace‌లో లోడ్ అయిన Follow-up, Installation, Exchange రికార్డుల ఆధారంగా లెక్కించబడింది. కొత్త Database Table లేదా Permission మార్పు లేదు.</div>
+            <div className="dk-progress-type-grid">
+              {workProgressByType.map((item,index)=>{
+                const percent=item.total?Math.round(item.done/item.total*100):0;
+                const tone=['#1684d8','#16a36a','#d58a19'][index];
+                return <div key={item.type} className="dk-progress-type-card">
+                  <div className="dk-progress-type-top"><span>{item.type}</span><b style={{color:tone}}>{percent}%</b></div>
+                  <div className="dk-progress-type-track"><div style={{width:`${percent}%`,background:tone}}/></div>
+                  <div className="dk-progress-type-count"><b>{item.done} / {item.total}</b><span>{Math.max(0,item.total-item.done)} pending</span></div>
+                </div>;
+              })}
+            </div>
+            <div style={{fontSize:11,color:'#7b8798',marginTop:12}}>గమనిక: Employee‌కు అందుబాటులో ఉన్న Follow-up, Installation, Exchange రికార్డుల ఆధారంగా లెక్కించబడింది. అనుమతులు లేదా Database మార్పులు చేయలేదు.</div>
           </section>
       {editingAttempt && <div role='dialog' aria-modal='true' aria-label='Edit Contact History' style={{position:'fixed',inset:0,zIndex:1000,background:'rgba(9,25,54,.55)',display:'grid',placeItems:'center',padding:16}}>
         <section style={{width:'min(520px,100%)',background:'#fff',borderRadius:18,boxShadow:'0 20px 60px #06173555',overflow:'hidden'}}>
