@@ -186,12 +186,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     : Math.max(0, workProgressTotal - workProgressDone);
 
   useEffect(() => {
-    const allowedTabs = ['dashboard', canLeads ? 'leads' : null, canLeads ? 'myleads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, canIncentives ? 'incentives' : null, 'wifi', 'records', 'queries'].filter(Boolean);
+    const allowedTabs = ['dashboard', canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'wifi', canIncentives ? 'incentives' : null, 'reports', 'records', 'queries'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
-  }, [canLeads, canSales, canInstall, canExchange, active]);
+  }, [canLeads, canSales, canInstall, canExchange, canIncentives, active]);
 
   function navigateToTab(tab) {
-    const allowed = { dashboard: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, records: true, queries: true };
+    const allowed = { dashboard: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, reports: true, records: true, queries: true };
     if (!allowed[tab]) return;
     setNotice('');
     setActive(tab);
@@ -206,7 +206,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_interaction_details').select('*').order('created_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,item:sale_items(product_name,brand,model,detail:sale_installation_details(installation_address,customer_contact_number))').order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
-      canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(full_name,mobile_number),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
+      canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(id,full_name,mobile_number,address,photo_path),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       supabase.from('lead_reopen_requests').select('id,lead_id,status,requester_relation,new_cycle_lead_id,created_at').eq('requester_employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
       supabase.from('employee_admin_queries').select('id,subject,message,status,admin_reply,created_at,replied_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
       canViewSales ? supabase.from('sales').select('id,sale_code,lead_id,customer_id,sale_date,sale_closer_id,entered_by,status,remarks,created_at,customer:customers(full_name,mobile_number),items:sale_items(*)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
@@ -351,12 +351,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     setCustomerPopupOpen(false);
   }
 
-  async function openCustomer360FromLead(lead) {
-    let customer = customerFor(lead) || {};
-    const customerId = customer.id || lead?.customer_id || null;
+  async function openCustomer360FromCustomer(inputCustomer = {}) {
+    let customer = inputCustomer || {};
+    const customerId = customer.id || null;
     let mobile = customer.mobile_number || '';
 
-    // Always open the profile shell first; a missing joined relation must not silently block the click.
+    // Open the profile immediately; then enrich it from the customer record and history.
     setLeadCustomerHistory(null);
     setLeadCustomerMatch({
       id: customerId,
@@ -365,12 +365,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       address: customer.address || '',
       photo_path: customer.photo_path || ''
     });
-    setLeadForm(current => ({
-      ...current,
-      name: customer.full_name || '',
-      mobile,
-      address: customer.address || ''
-    }));
+    setLeadForm(current => ({...current, name: customer.full_name || '', mobile, address: customer.address || ''}));
     setLeadMobileChecked(true);
     setCustomerPhotoFile(null);
     setCustomerPhotoStatus('');
@@ -379,35 +374,15 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     setNotice('');
 
     try {
-      // Recover customer details by the lead's FK when the nested join/cache is missing.
-      if ((!customer.id || !mobile) && customerId) {
-        const { data, error } = await supabase
-          .from('customers')
+      if (customerId && (!mobile || !customer.full_name || !customer.address || !customer.photo_path)) {
+        const { data, error } = await supabase.from('customers')
           .select('id,full_name,mobile_number,address,photo_path')
-          .eq('id', customerId)
-          .maybeSingle();
+          .eq('id', customerId).maybeSingle();
         if (error) throw error;
         if (data) customer = { ...customer, ...data };
         mobile = customer.mobile_number || mobile;
       }
 
-      if (!customerId || !mobile) {
-        setNotice('Customer Profile తెరుచుకుంది. కానీ Customer ID / Mobile Number వివరాలు అందుబాటులో లేవు.');
-        setLeadCustomerMatch({
-          id: customerId,
-          full_name: customer.full_name || '',
-          mobile_number: mobile,
-          address: customer.address || '',
-          photo_path: customer.photo_path || ''
-        });
-        setLeadForm(current => ({...current, name: customer.full_name || '', mobile, address: customer.address || ''}));
-        return;
-      }
-
-      const { data: customerPhotoData } = customer.photo_path
-        ? await supabase.storage.from('customer-photos').createSignedUrl(customer.photo_path, 3600)
-        : { data: null };
-      const signedUrl = customerPhotoData?.signedUrl || customer.photo_signed_url || '';
       setLeadCustomerMatch({
         id: customer.id || customerId,
         full_name: customer.full_name || '',
@@ -416,8 +391,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         photo_path: customer.photo_path || ''
       });
       setLeadForm(current => ({...current, name: customer.full_name || '', mobile, address: customer.address || ''}));
-      setCustomerPhotoPreview(signedUrl);
 
+      const { data: customerPhotoData } = customer.photo_path
+        ? await supabase.storage.from('customer-photos').createSignedUrl(customer.photo_path, 3600)
+        : { data: null };
+      setCustomerPhotoPreview(customerPhotoData?.signedUrl || customer.photo_signed_url || '');
+
+      if (!mobile) {
+        setNotice('Customer Profile తెరుచుకుంది. కానీ Mobile Number అందుబాటులో లేదు కాబట్టి History చూపించలేకపోయాం.');
+        return;
+      }
       const { data, error } = await supabase.rpc('dk_search_customer_lead_history', { p_mobile_number: mobile });
       if (error) throw error;
       setLeadCustomerHistory(data || null);
@@ -425,6 +408,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       setLeadCustomerHistory(null);
       setNotice('Customer Profile తెరుచుకుంది, కానీ History చదవలేకపోయాం: ' + (err.message || 'Unknown error'));
     }
+  }
+
+  async function openCustomer360FromLead(lead) {
+    const customer = customerFor(lead) || {};
+    await openCustomer360FromCustomer({ ...customer, id: customer.id || lead?.customer_id || null });
   }
 
   function isSystemOperationNote(note) {
@@ -1385,12 +1373,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       <aside className="dk-side">
         <div className="dk-brand">🔷 Digi Kart Digitals <span style={{display:'block',fontSize:11,fontWeight:500,opacity:.8}}>Lead & Sales Management</span></div>
         <div className="dk-person"><div className="dk-avatar">{String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</div><div className="dk-person-meta"><b>{profile?.full_name||'Employee'}</b><div style={{fontSize:12,opacity:.8}}>{profile?.role||'Employee'}</div><div style={{fontSize:11,opacity:.7}}>ID: {profile?.employee_code||'—'}</div></div></div>
-        {[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Pending Installations',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['wifi','📶','WiFi Bookings',true],['records','▱','Reports & My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
+        {[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['reports','▥','My Reports',true],['records','▤','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
         <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
       </aside>
       <div className="dk-main">
         <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button type="button" onClick={()=>setCorrectionOpen(true)} style={{...btn,padding:'8px 11px',background:'#6d3cc3'}}>✎ Correction Center</button><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
-        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','⌂','Home',true],['leads','＋','New Lead',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Installations',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['wifi','📶','WiFi Bookings',true],['records','▱','Reports & My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
+        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['reports','▥','My Reports',true],['records','▤','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={`${key}-${title}`} className={active===key?'active':''} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
         <div className="dk-progress-strip" role="status" aria-label="Current work progress">
           <div className="dk-progress-strip-inner">
             <div className="dk-progress-strip-label"><span className="dk-progress-pulse"></span><b>{activeProgressLabel}</b><span>{activeProgressPercent}% complete</span></div>
@@ -1744,7 +1732,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <button type="button" onClick={()=>{setExchangeSearch('');setExchangeCategoryFilter('all');setExchangeStatusFilter('all');setExchangeFromDate('');setExchangeToDate('');}} style={{...btn,background:'#64748b'}}>Clear Filters</button>
         </div><div style={{fontSize:12,color:'#667085',marginTop:9}}>Showing {filteredExchanges.length} of {exchanges.length} Exchange Records</div></div>
         {filteredExchanges.map(x=>{const draft=exchangeFollowupDrafts[x.id]||{notes:'',next_at:''};const phone=x.customer?.mobile_number||'';return <article key={x.id} style={{background:'#fff',border:'1px solid #e2e8f0',borderRadius:14,padding:14,marginBottom:11}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{x.exchange_code} · {x.customer?.full_name||'Customer'} · {x.sale?.sale_code||'Sale'}</b><b style={{color:x.status==='received'?'#16803c':'#b54708'}}>{String(x.status||'pending').toUpperCase()}</b></div><div style={{fontSize:13,lineHeight:1.7,marginTop:6}}>Mobile: <b>{phone||'—'}</b><br/>Old Product: {x.old_product_name} · {x.old_brand_model}<br/>New Product: {x.item?.product_name||'—'} · {x.item?.brand||''} {x.item?.model||''}<br/>Condition: {x.old_product_condition}<br/>Description: {x.old_product_description}<br/>Follow-up Due: {x.followup_due_at?new Date(x.followup_due_at).toLocaleString('en-IN'):'Not set'}{x.received_at?` · Received: ${new Date(x.received_at).toLocaleString('en-IN')}`:''}</div>
-          <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}>{phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>☎ Call Customer</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}{x.status==='pending'&&(x.current_assignee_id===employeeId?<b style={{fontSize:12,color:'#067647',alignSelf:'center'}}>Claimed by you</b>:<button type="button" disabled={busy} onClick={()=>claimExchange(x.id)} style={btn}>Claim Follow-up</button>)}{x.status==='pending'&&<button type="button" disabled={busy} onClick={()=>markExchangeReceived(x.id)} style={{...btn,background:'#16803c'}}>Mark Received</button>}</div>
+          <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}><button type="button" onClick={()=>openCustomer360FromCustomer(x.customer||{})} style={{...btn,background:'#173d75'}}>👤 Customer Profile</button>{phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>☎ Call Customer</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}{x.status==='pending'&&(x.current_assignee_id===employeeId?<b style={{fontSize:12,color:'#067647',alignSelf:'center'}}>Claimed by you</b>:<button type="button" disabled={busy} onClick={()=>claimExchange(x.id)} style={btn}>Claim Follow-up</button>)}{x.status==='pending'&&<button type="button" disabled={busy} onClick={()=>markExchangeReceived(x.id)} style={{...btn,background:'#16803c'}}>Mark Received</button>}</div>
           {x.status==='pending'&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:8,marginTop:10,paddingTop:10,borderTop:'1px solid #edf0f4'}}><input placeholder="Follow-up remarks *" value={draft.notes} onChange={e=>setExchangeFollowupDrafts(v=>({...v,[x.id]:{...draft,notes:e.target.value}}))} style={field}/><input type="datetime-local" value={draft.next_at} onChange={e=>setExchangeFollowupDrafts(v=>({...v,[x.id]:{...draft,next_at:e.target.value}}))} style={field}/><button type="button" disabled={busy} onClick={()=>addExchangeFollowup(x.id)} style={btn}>Save Follow-up</button></div>}
         </article>})}{!filteredExchanges.length&&<p style={{padding:20,textAlign:'center',color:'#667085',background:'#fff',borderRadius:12}}>{exchanges.length?'ఈ Filters కు సరిపోయే Exchange Records లేవు.':'Exchange Records లేవు.'}</p>}</section>}
       {active==='incentives' && canIncentives && (() => {
@@ -1793,6 +1781,25 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         {filteredMyLeads.map(leadCard)}
         {leads.length>0&&!filteredMyLeads.length&&<div style={{padding:24,textAlign:'center',color:'#667085',background:'#fff',borderRadius:14,marginTop:14}}>Matching Leads దొరకలేదు. Search / Filters మార్చండి.</div>}
         {!leads.length&&<div style={{padding:24,textAlign:'center',color:'#667085',background:'#fff',borderRadius:14,marginTop:14}}>ఇంకా Leads లేవు. New Lead ద్వారా నమోదు చేయండి.</div>}
+      </section>}
+      {active==='reports' && <section style={panel}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+          <div><h3 style={{margin:'0 0 5px'}}>My Reports · నా పనితీరు నివేదికలు</h3><p style={{margin:0,color:'#667085',fontSize:13}}>మీ Account‌కు అందుబాటులో ఉన్న Leads, Sales, Follow-ups, Installations, Exchanges, WiFi మరియు Incentive రికార్డుల సారాంశం.</p></div>
+          <button type='button' onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'↻ Refresh Report'}</button>
+        </div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10,marginTop:18}}>
+          {[
+            ['Leads',leads.length,'leads'],['Sales',salesRecords.length,'sales'],['Follow-ups',followups.length,'followups'],
+            ['Pending Installations',installations.filter(x=>!['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length,'installations'],
+            ['Exchange Records',exchanges.length,'exchanges'],['WiFi Bookings',wifiRequests.length,'wifi'],
+            ['My Incentives',myIncentiveAllocations.length,'incentives']
+          ].map(([title,count,key])=><button key={key} type='button' onClick={()=>navigateToTab(key)} style={{textAlign:'left',background:'#f7faff',border:'1px solid #dce7f5',borderRadius:13,padding:15,cursor:'pointer',color:'#17366f'}}><div style={{fontSize:12,color:'#667085',fontWeight:750}}>{title}</div><div style={{fontSize:27,fontWeight:900,marginTop:5}}>{count}</div><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:4}}>OPEN DETAILS ↗</div></button>)}
+        </div>
+        <div style={{marginTop:16,padding:14,borderRadius:12,background:'#f8fafc',border:'1px solid #e2e8f0'}}>
+          <b style={{color:'#17366f'}}>Report Notes</b>
+          <p style={{margin:'7px 0 0',fontSize:12,color:'#667085',lineHeight:1.6}}>ఈ నివేదికలో కనిపించే సంఖ్యలు ప్రస్తుతం మీకు అనుమతించిన Database Records ఆధారంగా ఉంటాయి. ఏదైనా విభాగంలో వివరాలు కనిపించకపోతే సంబంధిత Permission / RLS access కూడా కారణం కావచ్చు. పూర్తి Search, Date Filters మరియు CSV Export కోసం My Records తెరవండి.</p>
+          <button type='button' onClick={()=>navigateToTab('records')} style={{...btn,marginTop:12,background:'#176b43'}}>Open My Records & CSV Export →</button>
+        </div>
       </section>}
       {active==='records' && <>
         <section style={panel}>
