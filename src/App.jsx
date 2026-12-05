@@ -65,7 +65,7 @@ function EmployeeHome({ profile, permissions, rolePending, permissionWarning, on
 }
 
 function EmployeeWorkspace({ profile, permissions, onLogout }) {
-  const [active, setActive] = useState('leads');
+  const [active, setActive] = useState('dashboard');
   const [leads, setLeads] = useState([]);
   const [reopenRequests, setReopenRequests] = useState([]);
   const [customersById, setCustomersById] = useState({});
@@ -163,12 +163,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     : Math.max(0, workProgressTotal - workProgressDone);
 
   useEffect(() => {
-    const allowedTabs = [canLeads ? 'leads' : null, canLeads ? 'myleads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, canIncentives ? 'incentives' : null, 'records', 'queries'].filter(Boolean);
+    const allowedTabs = ['dashboard', canLeads ? 'leads' : null, canLeads ? 'myleads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, canIncentives ? 'incentives' : null, 'records', 'queries'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
   }, [canLeads, canSales, canInstall, canExchange, active]);
 
   function navigateToTab(tab) {
-    const allowed = { leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, records: true, queries: true };
+    const allowed = { dashboard: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, records: true, queries: true };
     if (!allowed[tab]) return;
     setNotice('');
     setActive(tab);
@@ -990,12 +990,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       <aside className="dk-side">
         <div className="dk-brand">🔷 Digi Kart Digitals <span style={{display:'block',fontSize:11,fontWeight:500,opacity:.8}}>Lead & Sales Management</span></div>
         <div className="dk-person"><div className="dk-avatar">{String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</div><div className="dk-person-meta"><b>{profile?.full_name||'Employee'}</b><div style={{fontSize:12,opacity:.8}}>{profile?.role||'Employee'}</div><div style={{fontSize:11,opacity:.7}}>ID: {profile?.employee_code||'—'}</div></div></div>
-        {[['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Service & Installation',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
+        {[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Service & Installation',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
         <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
       </aside>
       <div className="dk-main">
         <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button type="button" onClick={()=>setCorrectionOpen(true)} style={{...btn,padding:'8px 11px',background:'#6d3cc3'}}>✎ Correction Center</button><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
-        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['leads','⌂','Home',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
+        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','⌂','Home',true],['leads','＋','New Lead',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
         <div className="dk-progress-strip" role="status" aria-label="Current work progress">
           <div className="dk-progress-strip-inner">
             <div className="dk-progress-strip-label"><span className="dk-progress-pulse"></span><b>{activeProgressLabel}</b><span>{activeProgressPercent}% complete</span></div>
@@ -1006,6 +1006,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           </div>
         </div>
         <main className="dk-content">
+          {active==='dashboard' && <>
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>శుభోదయం, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{new Date().toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
           <section className="dk-welcome"><div style={{fontSize:25,fontWeight:800}}>ఈరోజు మీ లక్ష్యాలను సాధిద్దాం!</div><div style={{marginTop:8,opacity:.9}}>Generate Leads · Follow-up · Close Sales · Serve Customers</div></section>
           <div className="dk-kpis">
@@ -1043,6 +1044,38 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             </div>
             <div style={{fontSize:11,color:'#7b8798',marginTop:12}}>గమనిక: Employee‌కు అందుబాటులో ఉన్న Follow-up, Installation, Exchange రికార్డుల ఆధారంగా లెక్కించబడింది. అనుమతులు లేదా Database మార్పులు చేయలేదు.</div>
           </section>
+          <section className="dk-panel" style={{marginTop:14,border:'1px solid #dce6f5',borderRadius:18,padding:18,background:'#fff'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+              <div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>MY MONTHLY ACTIVITY · PERSONAL INDICATOR</div><h3 style={{margin:'5px 0',color:'#17366f'}}>నా నెలవారీ పనితీరు</h3><div style={{fontSize:11,color:'#71809b'}}>మీ Role: {profile?.role||'Employee'} · ఈ నెలలో లోడ్ అయిన Records ఆధారంగా</div></div>
+              <div style={{fontSize:26,fontWeight:900,color:'#1765e8'}}>{(() => {
+                const isService = /service|technician|install/i.test(String(profile?.role||''));
+                const thisMonth = (v) => { const d=new Date(v||0); const n=new Date(); return d.getFullYear()===n.getFullYear() && d.getMonth()===n.getMonth(); };
+                const monthLeads=leads.filter(x=>thisMonth(x.created_at));
+                const monthFollow=followups.filter(x=>thisMonth(x.created_at||x.scheduled_at));
+                const monthSales=salesRecords.filter(x=>thisMonth(x.sale_date||x.created_at));
+                const monthInst=installations.filter(x=>thisMonth(x.created_at));
+                const monthEx=exchanges.filter(x=>thisMonth(x.created_at));
+                const ratio=(done,total)=>total?done/total:0;
+                const doneFollow=monthFollow.filter(x=>['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length;
+                const doneInst=monthInst.filter(x=>['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length;
+                const doneEx=monthEx.filter(x=>['received','completed','collected','closed'].includes(String(x.status||'').toLowerCase())||!!x.received_at).length;
+                const salesRatio=ratio(monthSales.length,Math.max(monthSales.length,monthLeads.length));
+                const score=isService
+                  ? Math.round(ratio(doneInst,monthInst.length)*55 + ratio(doneEx,monthEx.length)*25 + ratio(doneFollow,monthFollow.length)*20)
+                  : Math.round(ratio(doneFollow,monthFollow.length)*25 + salesRatio*45 + ratio(doneInst+doneEx,monthInst.length+monthEx.length)*10 + (monthLeads.length?20:0));
+                return `${score}/100`;
+              })()}</div>
+            </div>
+            <div style={{marginTop:12,background:'#e9eff7',height:10,borderRadius:99,overflow:'hidden'}}><div style={{height:'100%',width:(() => {
+              const isService=/service|technician|install/i.test(String(profile?.role||''));
+              const m=(v)=>{const d=new Date(v||0),n=new Date();return d.getFullYear()===n.getFullYear()&&d.getMonth()===n.getMonth()};
+              const f=followups.filter(x=>m(x.created_at||x.scheduled_at)),s=salesRecords.filter(x=>m(x.sale_date||x.created_at)),i=installations.filter(x=>m(x.created_at)),e=exchanges.filter(x=>m(x.created_at));
+              const r=(d,t)=>t?d/t:0,fd=f.filter(x=>['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length,id=i.filter(x=>['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length,ed=e.filter(x=>['received','completed','collected','closed'].includes(String(x.status||'').toLowerCase())||!!x.received_at).length;
+              return `${Math.round(isService?r(id,i.length)*55+r(ed,e.length)*25+r(fd,f.length)*20:r(fd,f.length)*25+r(s.length,Math.max(s.length,leads.filter(x=>m(x.created_at)).length))*45+r(id+ed,i.length+e.length)*10+(leads.some(x=>m(x.created_at))?20:0))}%`;
+            })(),background:'linear-gradient(90deg,#1765e8,#16a36a)',borderRadius:99}}/></div>
+            <div style={{fontSize:11,color:'#78869c',marginTop:9}}>గమనిక: ఇది వ్యక్తిగత ప్రాథమిక సూచిక మాత్రమే; Admin Team Score / Rank‌కు సమానం కాదు. ఉద్యోగులందరికీ పూర్తి Ranking చూపించడానికి RLS‌ను దాటకుండా సురక్షితమైన read-only RPC అవసరం.</div>
+          </section>
+          </>}
       {editingAttempt && <div role='dialog' aria-modal='true' aria-label='Edit Contact History' style={{position:'fixed',inset:0,zIndex:1000,background:'rgba(9,25,54,.55)',display:'grid',placeItems:'center',padding:16}}>
         <section style={{width:'min(520px,100%)',background:'#fff',borderRadius:18,boxShadow:'0 20px 60px #06173555',overflow:'hidden'}}>
           <div style={{padding:'16px 19px',background:'linear-gradient(90deg,#173d75,#2468c7)',color:'#fff'}}><div style={{fontWeight:900,fontSize:17}}>✎ Edit Contact Record</div><div style={{fontSize:12,opacity:.85,marginTop:3}}>Contact History details సవరించండి</div></div>
@@ -1584,7 +1617,7 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE'];
       if (!supported.includes(request.type)) return;
 
       if (!session || !profileState.admin) {
@@ -1608,6 +1641,26 @@ export default function App() {
           if (error) throw error;
           dashboardFrame.current?.contentWindow?.postMessage({ type: 'DK_DECIDE_REOPEN_REQUEST_RESULT', requestId: request.requestId, success: true, data }, window.location.origin);
         } catch (error) { dashboardFrame.current?.contentWindow?.postMessage({ type: 'DK_DECIDE_REOPEN_REQUEST_RESULT', requestId: request.requestId, success: false, error: error.message || 'Decision failed' }, window.location.origin); }
+        return;
+      }
+
+      if (request.type === 'DK_GET_PERFORMANCE') {
+        try {
+          const [employeesResult, leadsResult, followupsResult, salesResult, installationsResult, exchangesResult] = await Promise.all([
+            supabase.from('employees').select('id,employee_code,full_name,role,status').eq('status','active').order('full_name').limit(500),
+            supabase.from('leads').select('id,original_lead_owner_id,created_at,status').order('created_at',{ascending:false}).limit(5000),
+            supabase.from('lead_followups').select('id,task_assignee_id,status,created_at,scheduled_at,completed_at').order('created_at',{ascending:false}).limit(5000),
+            supabase.from('sales').select('id,sale_closer_id,entered_by,sale_date,created_at,status').order('created_at',{ascending:false}).limit(5000),
+            supabase.from('installation_tasks').select('id,current_assignee_id,status,created_at').order('created_at',{ascending:false}).limit(5000),
+            supabase.from('exchange_records').select('id,current_assignee_id,status,received_at,created_at').order('created_at',{ascending:false}).limit(5000)
+          ]);
+          const failed = [employeesResult,leadsResult,followupsResult,salesResult,installationsResult,exchangesResult].find(x=>x.error);
+          if (failed) throw failed.error;
+          const data = { employees:employeesResult.data||[], leads:leadsResult.data||[], followups:followupsResult.data||[], sales:salesResult.data||[], installations:installationsResult.data||[], exchanges:exchangesResult.data||[] };
+          dashboardFrame.current?.contentWindow?.postMessage({type:'DK_GET_PERFORMANCE_RESULT',requestId:request.requestId,success:true,data},window.location.origin);
+        } catch (error) {
+          dashboardFrame.current?.contentWindow?.postMessage({type:'DK_GET_PERFORMANCE_RESULT',requestId:request.requestId,success:false,error:error.message||'Performance data load failed'},window.location.origin);
+        }
         return;
       }
 
