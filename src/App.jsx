@@ -93,6 +93,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [exchangeToDate, setExchangeToDate] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [leadSuccess, setLeadSuccess] = useState(null);
   const [correctionRequests, setCorrectionRequests] = useState([]);
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionDraft, setCorrectionDraft] = useState({module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
@@ -130,6 +131,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const canInstall = permissions?.['installation.manage'] === true || permissions?.['employees.manage'] === true;
   const canExchange = canSales || permissions?.['reports.view_permitted'] === true;
   const canIncentives = permissions?.['incentives.view_permitted'] === true || permissions?.['employees.manage'] === true;
+
+  useEffect(() => {
+    if (!leadSuccess) return undefined;
+    const timer = window.setTimeout(() => setLeadSuccess(null), 4800);
+    return () => window.clearTimeout(timer);
+  }, [leadSuccess]);
 
   // Work progress is calculated only from records already loaded under the
   // employee's existing Supabase/RLS permissions; no new table or RPC is used.
@@ -647,7 +654,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       }
       setLeadForm({name:'',mobile:'',address:'',category:'TV',brand:'',details:'',source:'field_visit',expected:'',expectedTime:'',budget:'',priority:'medium',remarks:''});
       setLeadMobileChecked(false); setLeadCustomerMatch(null); setLeadCustomerHistory(null); closeCustomer360(); setCustomerPhotoFile(null); setCustomerPhotoPreview('');
-      setNotice(`Lead ${rpcResult.lead_code || ''} విజయవంతంగా నమోదు అయింది.${rpcResult.customer_reused ? ' పాత Customer Recordనే ఉపయోగించాం.' : ' కొత్త Customer Record సృష్టించాం.'}${autoFollowupMessage}`); await loadData();
+      setNotice('');
+      setLeadSuccess({
+        leadCode: rpcResult.lead_code || '',
+        customerName: leadForm.name.trim(),
+        mobile: leadForm.mobile.trim(),
+        category: leadForm.category,
+        customerReused: !!rpcResult.customer_reused,
+        followupMessage: autoFollowupMessage
+      });
+      await loadData();
     } catch(err) {
       const message = err.message || 'Unknown error';
       if (message.includes('DUPLICATE_LEAD')) setNotice('ఈ Mobile Number + Product Categoryకు ఇప్పటికే Active Lead ఉంది. క్రింది Customer Lead Historyలో పాత Lead‌ను చూడండి.');
@@ -1013,6 +1029,22 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       .dk-progress-type-count{font-size:10px;color:#78869c}.dk-progress-type-count b{color:#17366f;font-size:11px}
       @media(max-width:850px){.dk-progress-strip{padding:7px 12px}.dk-progress-type-grid{grid-template-columns:1fr}}
       @media(max-width:560px){.dk-avatar{width:42px;height:42px}.dk-content{padding:10px}.dk-welcome{padding:18px}.dk-top{height:58px}.dk-top> b{font-size:12px}.dk-top button{padding:8px 10px!important}.dk-mobile-nav button{padding:9px 11px;font-size:12px}.dk-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.dk-kpi{padding:13px}.dk-welcome{font-size:14px}.dk-content h2{font-size:20px!important}}
+      @keyframes dkSuccessBackdrop{from{opacity:0}to{opacity:1}}
+      @keyframes dkSuccessPop{0%{opacity:0;transform:translateY(22px) scale(.88)}65%{opacity:1;transform:translateY(-3px) scale(1.015)}100%{opacity:1;transform:translateY(0) scale(1)}}
+      @keyframes dkSuccessCheck{0%{stroke-dashoffset:52}100%{stroke-dashoffset:0}}
+      @keyframes dkSuccessShine{0%{transform:translateX(-130%) rotate(18deg)}100%{transform:translateX(230%) rotate(18deg)}}
+      .dk-success-backdrop{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;padding:18px;background:rgba(5,20,48,.62);backdrop-filter:blur(7px);animation:dkSuccessBackdrop .22s ease-out}
+      .dk-success-card{position:relative;width:min(440px,100%);overflow:hidden;border:1px solid rgba(255,255,255,.8);border-radius:26px;background:linear-gradient(155deg,#fff 0%,#f5fffb 55%,#f0f6ff 100%);box-shadow:0 28px 90px rgba(2,16,45,.38);text-align:center;padding:30px 26px 24px;animation:dkSuccessPop .48s cubic-bezier(.2,.85,.25,1)}
+      .dk-success-card:before{content:'';position:absolute;inset:-40% auto -40% -35%;width:35%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent);animation:dkSuccessShine 1.15s .25s ease-out both;pointer-events:none}
+      .dk-success-icon{width:86px;height:86px;margin:0 auto 14px;border-radius:26px;display:grid;place-items:center;background:linear-gradient(145deg,#00b77a,#00d5a0);box-shadow:0 12px 28px rgba(0,183,122,.28);transform:rotate(-5deg)}
+      .dk-success-check{width:48px;height:48px;fill:none;stroke:#fff;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+      .dk-success-check path{stroke-dasharray:52;stroke-dashoffset:52;animation:dkSuccessCheck .42s .25s ease-out forwards}
+      .dk-success-meta{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:18px 0;text-align:left}
+      .dk-success-meta>div{min-width:0;padding:11px 12px;border:1px solid #dceee8;border-radius:13px;background:rgba(255,255,255,.82)}
+      .dk-success-meta small{display:block;color:#728198;font-size:10px;font-weight:800;letter-spacing:.5px;text-transform:uppercase}
+      .dk-success-meta b{display:block;margin-top:4px;color:#17366f;font-size:13px;overflow-wrap:anywhere}
+      @media(max-width:480px){.dk-success-card{padding:25px 17px 19px;border-radius:22px}.dk-success-meta{gap:7px}.dk-success-meta>div{padding:9px}}
+      @media(prefers-reduced-motion:reduce){.dk-success-backdrop,.dk-success-card,.dk-success-card:before,.dk-success-check path{animation:none!important}}
       /* Vivid premium dashboard palette: stronger contrast without changing data or actions */
       .dk-shell{background:linear-gradient(135deg,#e8f2ff 0%,#f3edff 48%,#e8fbf5 100%)}
       .dk-side{background:linear-gradient(180deg,#071f52 0%,#123f83 58%,#075b72 100%)}
@@ -1054,6 +1086,27 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       @media(max-width:560px){.dk-kpi{min-height:92px}.dk-progress-dashboard{padding:14px!important}.dk-trend-panel{gap:10px}}
     `}</style>
     <div className="dk-shell">
+      {leadSuccess && <div className="dk-success-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setLeadSuccess(null);}}>
+        <section className="dk-success-card" role="dialog" aria-modal="true" aria-labelledby="dk-lead-success-title">
+          <div style={{position:'absolute',top:13,right:15,color:'#8a9ab0',fontSize:11,fontWeight:800}}>AUTO CLOSE · 5s</div>
+          <div className="dk-success-icon"><svg className="dk-success-check" viewBox="0 0 52 52" aria-hidden="true"><path d="M11 27 L21 37 L42 15"/></svg></div>
+          <div style={{fontSize:11,fontWeight:900,letterSpacing:1.7,color:'#07966c'}}>SUCCESSFULLY SAVED</div>
+          <h2 id="dk-lead-success-title" style={{margin:'7px 0 5px',fontSize:25,fontWeight:900,color:'#12346a'}}>Lead Saved Successfully!</h2>
+          <div style={{fontSize:15,fontWeight:700,color:'#16805f'}}>కొత్త Lead విజయవంతంగా నమోదు అయింది 🎉</div>
+          <div className="dk-success-meta">
+            <div><small>Lead ID</small><b>{leadSuccess.leadCode || 'Saved'}</b></div>
+            <div><small>Product</small><b>{leadSuccess.category}</b></div>
+            <div><small>Customer</small><b>{leadSuccess.customerName || '—'}</b></div>
+            <div><small>Mobile Number</small><b>{leadSuccess.mobile || '—'}</b></div>
+          </div>
+          <div style={{padding:'10px 12px',borderRadius:12,background:leadSuccess.customerReused?'#eef5ff':'#edfbf4',color:leadSuccess.customerReused?'#24539a':'#16734f',fontSize:12,fontWeight:750,lineHeight:1.55}}>
+            {leadSuccess.customerReused?'✓ Existing Customer Record linked':'✓ New Customer Record created'}
+            {leadSuccess.followupMessage && <div style={{marginTop:4,fontWeight:650}}>{leadSuccess.followupMessage}</div>}
+          </div>
+          <button type="button" onClick={()=>setLeadSuccess(null)} style={{...btn,width:'100%',marginTop:17,padding:'12px 18px',borderRadius:12,background:'linear-gradient(100deg,#087bdb,#00a978)',boxShadow:'0 7px 18px rgba(0,145,130,.2)'}}>✓ సరే · Continue</button>
+          <div style={{fontSize:10,color:'#8996a8',marginTop:10}}>Digi Kart Digitals · Lead Management</div>
+        </section>
+      </div>}
       <aside className="dk-side">
         <div className="dk-brand">🔷 Digi Kart Digitals <span style={{display:'block',fontSize:11,fontWeight:500,opacity:.8}}>Lead & Sales Management</span></div>
         <div className="dk-person"><div className="dk-avatar">{String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</div><div className="dk-person-meta"><b>{profile?.full_name||'Employee'}</b><div style={{fontSize:12,opacity:.8}}>{profile?.role||'Employee'}</div><div style={{fontSize:11,opacity:.7}}>ID: {profile?.employee_code||'—'}</div></div></div>
