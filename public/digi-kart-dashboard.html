@@ -50,6 +50,29 @@
 <div class="card"><div class="cardtitle"><h3>◉ &nbsp; Lead Conversion</h3><span class="sub">ఈ నెల</span></div><div style="display:flex;align-items:center;justify-content:center;gap:18px;min-height:145px"><div style="width:130px;height:130px;border-radius:50%;background:conic-gradient(#0b9d58 0 36%,#2784ee 36% 78%,#f5a623 78% 91%,#dce3ee 91%);display:grid;place-items:center"><div style="width:82px;height:82px;border-radius:50%;background:#fff;display:grid;place-items:center;text-align:center;font-weight:850;font-size:22px">36%<small style="display:block;font-size:9px;color:#758198;font-weight:500">Conversion</small></div></div><div class="sub" style="line-height:2.1">🟢 Converted 36%<br>🔵 Follow-up 42%<br>🟠 Not Interested 13%<br>⚪ Other 9%</div></div></div>
 <div class="card quickcard"><div class="cardtitle"><h3>⚡ &nbsp; Today's Tasks</h3><span class="sub">అన్నీ చూడండి ›</span></div><div class="taskrow">☎ &nbsp; Pending Follow-ups <span class="pill">12</span></div><div class="taskrow">⚒ &nbsp; Service Callbacks <span class="pill">3</span></div><div class="taskrow">▣ &nbsp; Pending Installations <span class="pill">5</span></div><div class="taskrow">★ &nbsp; Approval Requests <span class="pill">4</span></div></div></div>
 <div class="grid midgrid"><div class="card"><div class="cardtitle"><h3>🎯 &nbsp; ఈ నెల లక్ష్యం & ప్రగతి</h3><span class="sub">67%</span></div><div class="targetnums"><div><small>నెల లక్ష్యం</small><b>₹10,00,000</b></div><div><small>ప్రస్తుత Sales</small><b style="color:#0b9d58">₹6,72,000</b></div></div><div class="progress"><i style="width:67%"></i></div><div class="sub" style="margin-top:9px">లక్ష్యానికి ఇంకా ₹3,28,000 అవసరం</div></div><div class="card"><div class="cardtitle"><h3>✓ &nbsp; నేటి ముఖ్య పనులు</h3><span class="sub">వివరాలు ›</span></div><div class="taskrow">Follow-up చేయాల్సిన Leads <span class="pill">12</span></div><div class="taskrow">Pending Service Calls <span class="pill">3</span></div><div class="taskrow">Pending Incentive Review <span class="pill">5</span></div><div class="taskrow">ఈ రోజు Target Reminder <span style="color:#0b9d58">✓</span></div></div><div class="card leadercard"><div class="cardtitle"><h3>🏆 &nbsp; Top Performer</h3><span class="sub">ఈ వారం</span></div><div class="leader"><img src="admin-avatar.png" alt="Employee photo"><div><b>Prasad</b><small>Sales Executive · Rank #1</small></div><div class="amount">₹3,45,000<small>48 Sales</small></div></div><div class="leader"><img src="admin-avatar.png" alt="Employee photo"><div><b>Employee 02</b><small>Sales Executive · Rank #2</small></div><div class="amount">₹2,86,000<small>39 Sales</small></div></div></div></div>
+
+<section class="card" id="performancePanel" style="margin-bottom:15px;border:1px solid #dbe6f5;background:linear-gradient(135deg,#fff,#f4f8ff)">
+  <div class="cardtitle" style="flex-wrap:wrap">
+    <div><h3>🏆 Employee Performance & Motivation</h3><span class="sub">Role-based score · Team Ranking · Monthly Comparison</span></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <select id="performancePeriod" class="filter" aria-label="Performance month"><option value="current">ఈ నెల</option><option value="previous">గత నెల</option></select>
+      <select id="performanceEmployee" class="filter" aria-label="Filter employee"><option value="all">All Employees</option></select>
+      <button id="refreshPerformance" class="filter" type="button">↻ Refresh</button>
+    </div>
+  </div>
+  <div id="performanceMessage" class="employee-note" style="margin:0 0 12px">Live Employee Performance Data లోడ్ చేయడానికి Refresh క్లిక్ చేయండి.</div>
+  <div class="grid kpis" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:13px">
+    <div class="card kpi"><div class="kpihead">Team Average Score</div><strong id="perfTeamAverage">—</strong><div class="trend">Selected Period</div></div>
+    <div class="card kpi"><div class="kpihead">Active Employees</div><strong id="perfActiveEmployees">—</strong><div class="trend">Employee Records</div></div>
+    <div class="card kpi"><div class="kpihead">Completed Tasks</div><strong id="perfCompletedTasks">—</strong><div class="trend">Assigned Work</div></div>
+  </div>
+  <div class="grid" style="grid-template-columns:1.1fr .9fr;gap:14px">
+    <div class="card"><div class="cardtitle"><h3>🥇 Top Performer Ranking</h3><span class="sub">Score / 100</span></div><div id="performanceRanking"><div class="employee-empty">Performance data కోసం వేచి ఉంది…</div></div></div>
+    <div class="card"><div class="cardtitle"><h3>📊 Last Month vs This Month</h3><span class="sub">Team Average</span></div><div id="performanceComparison" class="sub">Live data వచ్చిన తర్వాత పోలిక కనిపిస్తుంది.</div><div id="performanceBars" style="margin-top:14px"></div></div>
+  </div>
+  <p class="sub" style="margin:12px 0 0">గమనిక: ప్రస్తుత Appలో ఉన్న Employees, Leads, Follow-ups, Sales, Installations, Exchanges రికార్డుల ఆధారంగా ప్రాథమిక Role-based score. Attendance, customer quality వంటి కొలవని అంశాలు స్కోర్‌లో కలపలేదు. ఇది Incentive calculation కాదు.</p>
+</section>
+
 <div class="grid lower"><div class="card"><div class="cardtitle"><h3>▥ &nbsp; వారాల వారీ Sales</h3><span class="sub">ఈ నెల</span></div><div class="bars"><div class="barcol"><b>68K</b><div class="bar" style="height:42%"></div>Week 1</div><div class="barcol"><b>72K</b><div class="bar" style="height:50%"></div>Week 2</div><div class="barcol"><b>92K</b><div class="bar" style="height:70%"></div>Week 3</div><div class="barcol"><b>1.1L</b><div class="bar best" style="height:90%"></div>Week 4</div></div></div><div class="card"><div class="cardtitle"><h3>◉ &nbsp; Lead Sources</h3><span class="sub">ఈ నెల</span></div><div style="display:flex;align-items:center;gap:20px;padding:12px 0"><div style="width:112px;height:112px;border-radius:50%;background:conic-gradient(#1765e8 0 42%,#0b9d58 42% 70%,#f5aa24 70% 86%,#9b43d4 86% 94%,#b9c3d2 94%);display:grid;place-items:center"><div style="width:68px;height:68px;border-radius:50%;background:#fff;display:grid;place-items:center;text-align:center;font-size:18px;font-weight:800">356<small style="font-size:9px;color:#71809b">Total</small></div></div><div class="sub" style="line-height:2">🔵 Walk-in – 42%<br>🟢 Field Lead – 28%<br>🟠 Campaign – 16%<br>🟣 Referral – 8%<br>⚪ Other – 6%</div></div></div></div>
 <div class="card" style="margin-bottom:15px"><div class="cardtitle"><h3>⚡ &nbsp; Quick Actions</h3><span class="sub">మీకు అవసరమైన పనులు</span></div><div class="grid quick"><div class="action"><i style="color:#0b9d58">⊕</i>కొత్త Lead</div><div class="action"><i style="color:#1765e8">🛒</i>Sale Entry</div><div class="action"><i style="color:#7c3aed">⚒</i>Service Record</div><div class="action"><i style="color:#e07a1a">☎</i>Follow-up</div><div class="action"><i style="color:#c0268d">▣</i>Installation</div><div class="action"><i style="color:#0b8f98">₹</i>Payments</div><div class="action"><i style="color:#1765e8">▤</i>Reports</div></div></div>
 <div class="grid activity"><div class="card"><div class="cardtitle"><h3>◷ &nbsp; Recent Activities</h3><span class="sub">అన్నీ చూడండి ›</span></div><div class="activityrow"><span class="symbol">🛒</span><div>Sale Recorded – INV#7842<small>₹43,000 · Prasad</small></div><time>5 నిమిషాల క్రితం</time></div><div class="activityrow"><span class="symbol">⚒</span><div>Service Updated – SRV#7642<small>Status changed</small></div><time>12 నిమిషాల క్రితం</time></div><div class="activityrow"><span class="symbol">▣</span><div>Installation Booked – INS#4389<small>Provider assigned</small></div><time>18 నిమిషాల క్రితం</time></div><div class="activityrow"><span class="symbol">♟</span><div>New Lead Assigned – LEAD#11876<small>Follow-up task created</small></div><time>25 నిమిషాల క్రితం</time></div></div><div class="card"><div class="cardtitle"><h3>♧ &nbsp; Notifications</h3><span class="sub">అన్నీ చూడండి ›</span></div><div class="activityrow"><span class="symbol">🎁</span><div>Incentive Approval<small>5 approvals need review</small></div><time>Now</time></div><div class="activityrow"><span class="symbol">▦</span><div>Installation Reminder<small>3 bookings scheduled</small></div><time>Today</time></div><div class="activityrow"><span class="symbol">⚠</span><div>Service Callback<small>2 callbacks overdue</small></div><time>Today</time></div></div></div>
@@ -174,6 +197,139 @@
     }
   });
 
+
+  const performanceMessage = document.getElementById('performanceMessage');
+  const performancePeriod = document.getElementById('performancePeriod');
+  const performanceEmployee = document.getElementById('performanceEmployee');
+  const performanceRanking = document.getElementById('performanceRanking');
+  let performanceData = null;
+
+  function requestPerformance(){
+    performanceMessage.textContent='Live Performance Data లోడ్ అవుతోంది…';
+    sendToApp('DK_GET_PERFORMANCE',{});
+  }
+  function monthBounds(which){
+    const now=new Date();
+    const start=which==='previous'?new Date(now.getFullYear(),now.getMonth()-1,1):new Date(now.getFullYear(),now.getMonth(),1);
+    const end=which==='previous'?new Date(now.getFullYear(),now.getMonth(),1):new Date(now.getFullYear(),now.getMonth()+1,1);
+    return {start:start,end:end};
+  }
+  function inMonth(value,bounds){
+    if(!value)return false;
+    const d=new Date(value);
+    return !Number.isNaN(d.getTime())&&d>=bounds.start&&d<bounds.end;
+  }
+  function scoreEmployees(data,period){
+    const bounds=monthBounds(period);
+    const employees=data.employees||[];
+    const metrics=employees.map(emp=>{
+      const ownLeads=(data.leads||[]).filter(x=>x.original_lead_owner_id===emp.id&&inMonth(x.created_at,bounds));
+      const ownFollow=(data.followups||[]).filter(x=>x.task_assignee_id===emp.id&&inMonth(x.created_at||x.scheduled_at,bounds));
+      const ownSales=(data.sales||[]).filter(x=>(x.sale_closer_id||x.entered_by)===emp.id&&inMonth(x.sale_date||x.created_at,bounds));
+      const ownInstall=(data.installations||[]).filter(x=>x.current_assignee_id===emp.id&&inMonth(x.created_at,bounds));
+      const ownExchange=(data.exchanges||[]).filter(x=>x.current_assignee_id===emp.id&&inMonth(x.created_at,bounds));
+      const done=(rows,fn)=>rows.filter(fn).length;
+      const followDone=done(ownFollow,x=>['completed','done','closed'].includes(String(x.status||'').toLowerCase())||!!x.completed_at);
+      const installDone=done(ownInstall,x=>['completed','done','closed'].includes(String(x.status||'').toLowerCase()));
+      const exchangeDone=done(ownExchange,x=>['received','completed','collected','closed'].includes(String(x.status||'').toLowerCase())||!!x.received_at);
+      return {id:emp.id,name:emp.full_name||emp.employee_code||'Employee',code:emp.employee_code||'',role:emp.role||'Employee',
+        leads:ownLeads.length,followTotal:ownFollow.length,followDone:followDone,sales:ownSales.length,
+        installTotal:ownInstall.length,installDone:installDone,exchangeTotal:ownExchange.length,exchangeDone:exchangeDone,
+        completed:followDone+installDone+exchangeDone,total:ownFollow.length+ownInstall.length+ownExchange.length};
+    });
+    const maxFor=(field,role)=>Math.max(1,...metrics.filter(x=>x.role===role).map(x=>x[field]));
+    return metrics.map(m=>{
+      const service=/service|technician|install/i.test(m.role);
+      const field=/field/i.test(m.role);
+      const parts=[];
+      const add=(weight,value,available)=>{if(available)parts.push({weight,value:Math.max(0,Math.min(1,value))});};
+      if(service){
+        add(55,m.installTotal?m.installDone/m.installTotal:0,m.installTotal>0);
+        add(25,m.exchangeTotal?m.exchangeDone/m.exchangeTotal:0,m.exchangeTotal>0);
+        add(20,m.followTotal?m.followDone/m.followTotal:0,m.followTotal>0);
+      }else if(field){
+        add(30,m.leads/maxFor('leads',m.role),true);
+        add(25,m.followTotal?m.followDone/m.followTotal:0,m.followTotal>0);
+        add(25,m.sales/maxFor('sales',m.role),true);
+        add(20,(m.installTotal+m.exchangeTotal)?(m.installDone+m.exchangeDone)/(m.installTotal+m.exchangeTotal):0,(m.installTotal+m.exchangeTotal)>0);
+      }else{
+        add(20,m.leads/maxFor('leads',m.role),true);
+        add(45,m.sales/maxFor('sales',m.role),true);
+        add(25,m.followTotal?m.followDone/m.followTotal:0,m.followTotal>0);
+        add(10,(m.installTotal+m.exchangeTotal)?(m.installDone+m.exchangeDone)/(m.installTotal+m.exchangeTotal):0,(m.installTotal+m.exchangeTotal)>0);
+      }
+      const weight=parts.reduce((s,x)=>s+x.weight,0);
+      const score=weight?Math.round(parts.reduce((s,x)=>s+x.value*x.weight,0)/weight*100):0;
+      return {...m,score};
+    }).sort((a,b)=>b.score-a.score||b.sales-a.sales||b.leads-a.leads);
+  }
+  function node(tag,cls,txt){
+    const el=document.createElement(tag);
+    if(cls)el.className=cls;
+    if(txt!==undefined)el.textContent=txt;
+    return el;
+  }
+  function renderPerformance(){
+    if(!performanceData)return;
+    const period=performancePeriod.value;
+    let rows=scoreEmployees(performanceData,period);
+    const allRows=rows.slice();
+    const chosen=performanceEmployee.value;
+    if(chosen!=='all')rows=rows.filter(x=>x.id===chosen);
+    const average=allRows.length?Math.round(allRows.reduce((s,x)=>s+x.score,0)/allRows.length):0;
+    document.getElementById('perfTeamAverage').textContent=average+'/100';
+    document.getElementById('perfActiveEmployees').textContent=allRows.length;
+    document.getElementById('perfCompletedTasks').textContent=allRows.reduce((s,x)=>s+x.completed,0);
+    performanceRanking.innerHTML='';
+    if(!rows.length){performanceRanking.appendChild(node('div','employee-empty','ఈ Periodలో Performance Records లేవు.'));return;}
+    rows.slice(0,chosen==='all'?10:1).forEach((item,index)=>{
+      const card=node('div','leader');
+      const medal=node('b','',chosen==='all'?(['🥇','🥈','🥉'][index]||('#'+(index+1))):'👤');
+      medal.style.fontSize='19px';
+      const info=node('div','');
+      info.append(node('b','',item.name),node('small','',item.role+' · '+item.code));
+      const score=node('div','amount',item.score+'/100');
+      card.append(medal,info,score);
+      performanceRanking.appendChild(card);
+      const track=node('div','progress');
+      track.style.margin='0 0 8px 30px';
+      const fill=node('i','');
+      fill.style.width=item.score+'%';
+      track.appendChild(fill);
+      performanceRanking.appendChild(track);
+    });
+    const current=scoreEmployees(performanceData,'current');
+    const previous=scoreEmployees(performanceData,'previous');
+    const avg=a=>a.length?Math.round(a.reduce((s,x)=>s+x.score,0)/a.length):0;
+    const currentAvg=avg(current),previousAvg=avg(previous),diff=currentAvg-previousAvg;
+    document.getElementById('performanceComparison').textContent='గత నెల: '+previousAvg+'/100 · ఈ నెల: '+currentAvg+'/100 · '+(diff>0?'+'+diff:diff)+' పాయింట్లు';
+    const bars=document.getElementById('performanceBars');bars.innerHTML='';
+    [['గత నెల',previousAvg,'#94a3b8'],['ఈ నెల',currentAvg,'#1765e8']].forEach(([label,value,color])=>{
+      const row=node('div','');row.style.marginBottom='12px';
+      const head=node('div','taskrow',label+' · '+value+'/100');
+      const track=node('div','progress');const fill=node('i','');fill.style.width=value+'%';fill.style.background=color;track.appendChild(fill);
+      row.append(head,track);bars.appendChild(row);
+    });
+    performanceMessage.textContent='Live data updated · '+new Date().toLocaleString('en-IN')+' · Role-based provisional ranking';
+  }
+  window.addEventListener('message',function(event){
+    if(event.origin!==window.location.origin)return;
+    const msg=event.data||{};
+    if(msg.type==='DK_GET_PERFORMANCE_RESULT'){
+      if(!msg.success){performanceMessage.textContent='Performance data load కాలేదు: '+(msg.error||'Unknown error');return;}
+      performanceData=msg.data||{};
+      const current=performanceEmployee.value||'all';
+      performanceEmployee.innerHTML='';
+      performanceEmployee.appendChild(new Option('All Employees','all'));
+      (performanceData.employees||[]).forEach(emp=>performanceEmployee.appendChild(new Option((emp.full_name||emp.employee_code)+' · '+(emp.role||''),emp.id)));
+      performanceEmployee.value=(performanceData.employees||[]).some(x=>x.id===current)?current:'all';
+      renderPerformance();
+    }
+  });
+  document.getElementById('refreshPerformance').addEventListener('click',requestPerformance);
+  performancePeriod.addEventListener('change',renderPerformance);
+  performanceEmployee.addEventListener('change',renderPerformance);
+
   document.querySelectorAll('[data-page="employees"]').forEach(function(link){
     link.addEventListener('click', function(event){ event.preventDefault(); showPage('employees'); });
   });
@@ -183,6 +339,7 @@
   document.getElementById('backToDashboard').addEventListener('click', function(){ showPage('dashboard'); });
   document.querySelectorAll('[data-page="reopens"]').forEach(function(link){ link.addEventListener('click', function(event){ event.preventDefault(); showPage('reopens'); }); });
   document.getElementById('refreshReopens').addEventListener('click', loadReopens);
+  requestPerformance();
   document.getElementById('backFromReopens').addEventListener('click', function(){ showPage('dashboard'); });
 
   function closeModal(){
