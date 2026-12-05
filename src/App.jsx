@@ -67,6 +67,7 @@ function EmployeeHome({ profile, permissions, rolePending, permissionWarning, on
 function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [active, setActive] = useState('dashboard');
   const [leads, setLeads] = useState([]);
+  const [leadOwnersById, setLeadOwnersById] = useState({});
   const [reopenRequests, setReopenRequests] = useState([]);
   const [customersById, setCustomersById] = useState({});
   const [followups, setFollowups] = useState([]);
@@ -197,6 +198,20 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       canIncentives ? supabase.from('incentive_allocations').select('id,incentive_record_id,employee_id,allocation_type,percentage,amount,created_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null})
     ]);
     // Employee's own correction requests. RLS limits this list to the signed-in employee.
+    // Resolve original Lead Owner names for Sale Entry display. This is a
+    // read-only lookup; existing RLS remains authoritative and failures are non-blocking.
+    const leadOwnerIds = [...new Set((l.data || []).map(row => row.original_lead_owner_id).filter(Boolean))];
+    if (leadOwnerIds.length) {
+      const ownerResult = await supabase.from('employees')
+        .select('id,full_name,employee_code').in('id', leadOwnerIds).limit(300);
+      if (!ownerResult.error) {
+        setLeadOwnersById(Object.fromEntries((ownerResult.data || []).map(row => [row.id, row])));
+      } else {
+        setLeadOwnersById({});
+      }
+    } else {
+      setLeadOwnersById({});
+    }
     const correctionResult = await supabase.from('correction_requests')
       .select('id,module,record_ref,field_name,old_value,new_value,reason,status,admin_note,created_at,reviewed_at')
       .eq('requested_by', employeeId).order('created_at',{ascending:false}).limit(200);
@@ -254,6 +269,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     return fields.some(x => x.includes(q)) || (digits.length > 0 && String(customer?.mobile_number || '').replace(/\D/g, '').includes(digits));
   });
   const selectedSaleLead = leads.find(lead => lead.id === saleLeadId) || null;
+  const selectedSaleLeadOwner = selectedSaleLead?.original_lead_owner_id
+    ? (leadOwnersById[selectedSaleLead.original_lead_owner_id] || null)
+    : null;
 
   const myLeadCategories = [...new Set(leads.map(x => x.product_category).filter(Boolean))].sort();
   const filteredMyLeads = leads.filter(lead => {
@@ -1341,10 +1359,18 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div style={{fontWeight:850,color:'#17366f',marginBottom:8}}>1. Customer Search · ముందుగా Mobile Number ద్వారా వెతకండి</div>
           <input type="search" inputMode="search" value={saleCustomerSearch} onChange={e=>{setSaleCustomerSearch(e.target.value);setSaleLeadId('');}} placeholder="Customer Mobile Number / Name / Lead ID Search" aria-label="Search customer by mobile number, name or lead ID" style={{...field,minHeight:50,border:'2px solid #2563eb',background:'#fff',fontSize:15,fontWeight:650}} />
           <div style={{fontSize:12,color:'#52627a',margin:'7px 0 10px'}}>Matching Leads: {filteredSaleLeads.length}. ఒక Customer కి ఒకటి కంటే ఎక్కువ Leads ఉంటే సరైన Product Lead ఎంచుకోండి.</div>
-          <div>{label('Select Customer / Converted Lead *')}<select required value={saleLeadId} onChange={e=>setSaleLeadId(e.target.value)} style={field}><option value="">Customer & Lead ఎంచుకోండి</option>{filteredSaleLeads.map(l=>{const c=customerFor(l)||{};return <option key={l.id} value={l.id}>{c.full_name||'Customer'} · {c.mobile_number||'No Mobile'} · {l.lead_code} · {l.product_category}{l.product_brand_model?' · '+l.product_brand_model:''}</option>})}</select></div>
-          {selectedSaleLead && (() => { const saleCustomer = customerFor(selectedSaleLead) || {}; return <div style={{marginTop:10,padding:13,background:'#fff',border:'1px solid #dbeafe',borderRadius:11,display:'flex',alignItems:'center',gap:14}}>
-            {saleCustomer.photo_signed_url ? <img src={saleCustomer.photo_signed_url} alt={`${saleCustomer.full_name || 'Customer'} profile`} loading="lazy" style={{width:82,height:82,flex:'0 0 82px',borderRadius:16,objectFit:'cover',border:'2px solid #d7b66d',background:'#eef3fb'}} onError={e=>{e.currentTarget.style.display='none';}}/> : <div aria-label="Customer photo not available" style={{width:82,height:82,flex:'0 0 82px',borderRadius:16,display:'grid',placeItems:'center',background:'linear-gradient(145deg,#102d61,#2467b8)',color:'#f4d58a',fontSize:36,border:'2px solid #d7b66d'}}>👤</div>}
-            <div style={{minWidth:0,flex:1}}><b style={{fontSize:17,color:'#102d61'}}>{saleCustomer.full_name||'Customer'}</b><div style={{fontSize:13,color:'#52627a',marginTop:4}}>Mobile: {saleCustomer.mobile_number||'—'} · Lead: {selectedSaleLead.lead_code}</div><div style={{fontSize:13,color:'#52627a',marginTop:3}}>Product Interest: {selectedSaleLead.product_category} · {selectedSaleLead.product_brand_model||'Model not specified'}</div></div>
+          <div>{label('Select Customer / Converted Lead *')}<select required value={saleLeadId} onChange={e=>setSaleLeadId(e.target.value)} style={field}><option value="">Customer & Lead ఎంచుకోండి</option>{filteredSaleLeads.map(l=>{const c=customerFor(l)||{};const owner=leadOwnersById[l.original_lead_owner_id];return <option key={l.id} value={l.id}>{c.full_name||'Customer'} · {c.mobile_number||'No Mobile'} · {l.lead_code} · {l.product_category} · Owner: {owner?.full_name||'Owner details unavailable'}{l.product_brand_model?' · '+l.product_brand_model:''}</option>})}</select></div>
+          {selectedSaleLead && (() => { const saleCustomer = customerFor(selectedSaleLead) || {}; const owner = selectedSaleLeadOwner; return <div style={{marginTop:10,padding:14,background:'linear-gradient(135deg,#ffffff 0%,#eff6ff 55%,#f0fdf4 100%)',border:'1px solid #93c5fd',borderRadius:14,boxShadow:'0 8px 22px #1d4ed814'}}>
+            <div style={{display:'flex',alignItems:'center',gap:14,marginBottom:13}}>
+              {saleCustomer.photo_signed_url ? <img src={saleCustomer.photo_signed_url} alt={`${saleCustomer.full_name || 'Customer'} profile`} loading="lazy" style={{width:72,height:72,flex:'0 0 72px',borderRadius:16,objectFit:'cover',border:'2px solid #d7b66d',background:'#eef3fb'}} onError={e=>{e.currentTarget.style.display='none';}}/> : <div aria-label="Customer photo not available" style={{width:72,height:72,flex:'0 0 72px',borderRadius:16,display:'grid',placeItems:'center',background:'linear-gradient(145deg,#102d61,#2467b8)',color:'#f4d58a',fontSize:32,border:'2px solid #d7b66d'}}>👤</div>}
+              <div style={{minWidth:0,flex:1}}><div style={{fontSize:10,fontWeight:900,letterSpacing:1,color:'#2563eb'}}>SELECTED CUSTOMER & LEAD</div><b style={{fontSize:17,color:'#102d61'}}>{saleCustomer.full_name||'Customer'}</b><div style={{fontSize:13,color:'#52627a',marginTop:4}}>Mobile: {saleCustomer.mobile_number||'—'} · Lead: {selectedSaleLead.lead_code}</div><div style={{fontSize:13,color:'#52627a',marginTop:3}}>Product Interest: {selectedSaleLead.product_category} · {selectedSaleLead.product_brand_model||'Model not specified'}</div></div>
+            </div>
+            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:9}}>
+              <div style={{background:'#fff',border:'1px solid #bfdbfe',borderRadius:10,padding:11}}><div style={{fontSize:10,fontWeight:900,color:'#1d4ed8',letterSpacing:.7}}>ORIGINAL LEAD OWNER</div><div style={{fontWeight:850,color:'#12356f',marginTop:5}}>{owner?.full_name||'Owner details unavailable'}</div><div style={{fontSize:11,color:'#64748b',marginTop:3}}>Employee ID: {owner?.employee_code||'—'}</div></div>
+              <div style={{background:'#fff',border:'1px solid #bbf7d0',borderRadius:10,padding:11}}><div style={{fontSize:10,fontWeight:900,color:'#15803d',letterSpacing:.7}}>SALE CLOSER</div><div style={{fontWeight:850,color:'#14532d',marginTop:5}}>{profile?.full_name||'Logged-in Employee'}</div><div style={{fontSize:11,color:'#64748b',marginTop:3}}>Employee ID: {profile?.employee_code||'—'}</div></div>
+              <div style={{background:'#fff',border:'1px solid #e2e8f0',borderRadius:10,padding:11}}><div style={{fontSize:10,fontWeight:900,color:'#475569',letterSpacing:.7}}>LEAD DETAILS</div><div style={{fontWeight:800,color:'#334155',marginTop:5}}>{selectedSaleLead.lead_source||'Source not recorded'}</div><div style={{fontSize:11,color:'#64748b',marginTop:3}}>Created: {selectedSaleLead.created_at?new Date(selectedSaleLead.created_at).toLocaleDateString('en-IN'):'—'} · Status: {selectedSaleLead.status||'—'}</div></div>
+            </div>
+            <div style={{marginTop:10,padding:'9px 11px',borderRadius:9,background:'#fff7ed',border:'1px solid #fed7aa',fontSize:12,color:'#9a3412',lineHeight:1.5}}>Sale Save చేసినప్పుడు Original Lead Owner వివరాలు అలాగే ఉంటాయి. Sale Closer‌గా ప్రస్తుతం Login అయిన Employee నమోదు అవుతారు. Incentive Split ప్రస్తుత Database నియమాల ప్రకారమే లెక్కించబడుతుంది.</div>
           </div>; })()}
           {!filteredSaleLeads.length && saleCustomerSearch.trim() && <div style={{marginTop:9,padding:10,background:'#fff7ed',border:'1px solid #fed7aa',borderRadius:9,color:'#9a3412',fontSize:13}}>ఈ Search కి సంబంధించిన Lead దొరకలేదు. ప్రస్తుతం Sale Save చేయడానికి Converted Lead తప్పనిసరి. Walk-in / Lead లేని Customer Sale కోసం Database RPC లో Customer-based Sale support విడిగా జోడించాలి; Duplicate Customer సృష్టించవద్దు.</div>}
         </section>
