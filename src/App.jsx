@@ -95,6 +95,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [leadSuccess, setLeadSuccess] = useState(null);
+  const [saleSuccess, setSaleSuccess] = useState(null);
   const [correctionRequests, setCorrectionRequests] = useState([]);
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionDraft, setCorrectionDraft] = useState({module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
@@ -119,7 +120,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
   const [rescheduleDrafts, setRescheduleDrafts] = useState({});
   const [expandedFollowupLead, setExpandedFollowupLead] = useState({});
-  const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:'', wifi_required:false, wifi_provider:'', wifi_provider_name:'', wifi_price:'', wifi_location_url:'', wifi_remarks:''});
+  const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:'', wifi_required:false, wifi_provider:'', wifi_provider_name:'', wifi_provider_phone:'', wifi_price:'', wifi_location_url:'', wifi_remarks:''});
   const [saleLeadId, setSaleLeadId] = useState('');
   const [saleCustomerSearch, setSaleCustomerSearch] = useState('');
   const [saleItems, setSaleItems] = useState([emptySaleItem()]);
@@ -131,9 +132,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const employeeId = profile?.id;
   const canLeads = permissions?.['leads.view_assigned'] || permissions?.['leads.manage'];
   const canSales = permissions?.['sales.create_closing'] === true || permissions?.['sales.manage'] === true || permissions?.['employees.manage'] === true;
+  const canViewSales = canSales || permissions?.['sales.view_permitted'] === true || permissions?.['reports.view_permitted'] === true;
   const canInstall = permissions?.['installation.manage'] === true || permissions?.['employees.manage'] === true;
   const canExchange = canSales || permissions?.['reports.view_permitted'] === true;
   const canIncentives = permissions?.['incentives.view_permitted'] === true || permissions?.['employees.manage'] === true;
+
+  useEffect(() => {
+    if (!saleSuccess) return undefined;
+    const timer = window.setTimeout(() => setSaleSuccess(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [saleSuccess]);
 
   useEffect(() => {
     if (!leadSuccess) return undefined;
@@ -146,12 +154,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const progressTasks = [
     ...followups.map(x => ({ type: 'Follow-up', done: ['completed', 'done', 'closed'].includes(String(x.status || '').toLowerCase()) })),
     ...installations.map(x => ({ type: 'Installation', done: ['completed', 'done', 'closed'].includes(String(x.status || '').toLowerCase()) })),
-    ...exchanges.map(x => ({ type: 'Exchange', done: ['received', 'completed', 'collected', 'closed'].includes(String(x.status || '').toLowerCase()) || !!x.received_at }))
+    ...exchanges.map(x => ({ type: 'Exchange', done: ['received', 'completed', 'collected', 'closed'].includes(String(x.status || '').toLowerCase()) || !!x.received_at })),
+    ...wifiRequests.flatMap(r => (r.followups || []).map(x => ({ type: 'WiFi Follow-up', done: true })))
   ];
   const workProgressTotal = progressTasks.length;
   const workProgressDone = progressTasks.filter(x => x.done).length;
   const workProgressPercent = workProgressTotal ? Math.round((workProgressDone / workProgressTotal) * 100) : 0;
-  const workProgressByType = ['Follow-up', 'Installation', 'Exchange'].map(type => {
+  const workProgressByType = ['Follow-up', 'Installation', 'Exchange', 'WiFi Follow-up'].map(type => {
     const rows = progressTasks.filter(x => x.type === type);
     return { type, total: rows.length, done: rows.filter(x => x.done).length };
   });
@@ -160,7 +169,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   // use overall work progress on pages without a completion workflow.
   const activeProgressType = active === 'followups' ? 'Follow-up'
     : active === 'installations' ? 'Installation'
-    : active === 'exchanges' ? 'Exchange' : null;
+    : active === 'exchanges' ? 'Exchange'
+    : active === 'wifi' ? 'WiFi Follow-up' : null;
   const activeProgressItem = activeProgressType
     ? workProgressByType.find(x => x.type === activeProgressType)
     : null;
@@ -173,12 +183,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     : Math.max(0, workProgressTotal - workProgressDone);
 
   useEffect(() => {
-    const allowedTabs = ['dashboard', canLeads ? 'leads' : null, canLeads ? 'myleads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, canIncentives ? 'incentives' : null, 'records', 'queries'].filter(Boolean);
+    const allowedTabs = ['dashboard', canLeads ? 'leads' : null, canLeads ? 'myleads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, canIncentives ? 'incentives' : null, 'wifi', 'records', 'queries'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
   }, [canLeads, canSales, canInstall, canExchange, active]);
 
   function navigateToTab(tab) {
-    const allowed = { dashboard: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, records: true, queries: true };
+    const allowed = { dashboard: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, records: true, queries: true };
     if (!allowed[tab]) return;
     setNotice('');
     setActive(tab);
@@ -196,17 +206,17 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(full_name,mobile_number),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       supabase.from('lead_reopen_requests').select('id,lead_id,status,requester_relation,new_cycle_lead_id,created_at').eq('requester_employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
       supabase.from('employee_admin_queries').select('id,subject,message,status,admin_reply,created_at,replied_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
-      canSales ? supabase.from('sales').select('id,sale_code,lead_id,customer_id,sale_date,sale_closer_id,entered_by,status,remarks,created_at,customer:customers(full_name,mobile_number),items:sale_items(*)').or(`sale_closer_id.eq.${employeeId},entered_by.eq.${employeeId}`).order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
+      canViewSales ? supabase.from('sales').select('id,sale_code,lead_id,customer_id,sale_date,sale_closer_id,entered_by,status,remarks,created_at,customer:customers(full_name,mobile_number),items:sale_items(*)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canIncentives ? supabase.from('incentive_allocations').select('id,incentive_record_id,employee_id,allocation_type,percentage,amount,created_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null})
     ]);
     // WiFi installation requests and their repeated provider follow-ups. These tables are added by the separate WiFi migration.
-    if (canSales) {
+    {
       const wifiResult = await supabase.from('wifi_requests')
-        .select('id,sale_id,sale_item_id,customer_id,lead_id,provider,provider_name,quoted_price,location_url,remarks,status,created_at,updated_at,followups:wifi_followups(id,provider,provider_name,quoted_price,location_url,comments,installation_status,next_followup_at,created_at,created_by)')
+        .select('id,sale_id,sale_item_id,customer_id,lead_id,provider,provider_name,provider_phone,quoted_price,location_url,remarks,status,assigned_to,claimed_at,created_at,updated_at,customer:customers(full_name,mobile_number,address),followups:wifi_followups(id,provider,provider_name,provider_phone,quoted_price,location_url,comments,installation_status,next_followup_at,created_at,created_by)')
         .order('created_at',{ascending:false}).limit(300);
       if (wifiResult.error) setNotice('WiFi Follow-up వివరాలు చదవలేకపోయాం. WiFi SQL Migration అమలైందో చూడండి: ' + wifiResult.error.message);
       setWifiRequests(wifiResult.data || []);
-    } else setWifiRequests([]);
+    }
     // Employee's own correction requests. RLS limits this list to the signed-in employee.
     // Resolve original Lead Owner names for Sale Entry display. This is a
     // read-only lookup; existing RLS remains authoritative and failures are non-blocking.
@@ -933,9 +943,23 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
   function wifiDraftFor(requestId) {
     return wifiFollowupDrafts[requestId] || {
-      provider: '', provider_name: '', quoted_price: '', location_url: '',
+      provider: '', provider_name: '', provider_phone: '', quoted_price: '', location_url: '',
       comments: '', installation_status: 'pending', next_followup_at: ''
     };
+  }
+
+  async function claimWifiRequest(request) {
+    setBusy(true); setNotice('');
+    try {
+      const { data, error } = await supabase.from('wifi_requests')
+        .update({assigned_to:employeeId, claimed_at:new Date().toISOString(), updated_at:new Date().toISOString()})
+        .eq('id',request.id).is('assigned_to',null).select('id').maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('ఈ WiFi Booking ఇప్పటికే మరొక ఉద్యోగి Claim చేశారు. Refresh చేసి చూడండి.');
+      setNotice('WiFi Booking మీరు Claim చేశారు. ఇప్పుడు Follow-up చేయవచ్చు.');
+      await loadData();
+    } catch(err) { setNotice('WiFi Claim కాలేదు: '+(err.message||'Unknown error')); }
+    finally { setBusy(false); }
   }
 
   async function saveWifiFollowup(request) {
@@ -950,6 +974,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         wifi_request_id: request.id,
         provider: draft.provider || request.provider || 'local',
         provider_name: String(draft.provider_name || request.provider_name || '').trim() || null,
+        provider_phone: String(draft.provider_phone || request.provider_phone || '').replace(/\D/g,'') || null,
         quoted_price: draft.quoted_price === '' ? null : Number(draft.quoted_price),
         location_url: String(draft.location_url || request.location_url || '').trim() || null,
         comments: String(draft.comments || '').trim() || null,
@@ -966,6 +991,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       const updatePayload = {
         provider: payload.provider,
         provider_name: payload.provider_name,
+        provider_phone: payload.provider_phone,
         quoted_price: payload.quoted_price,
         location_url: payload.location_url,
         status: payload.installation_status,
@@ -976,7 +1002,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       if (updateError) throw updateError;
 
       setWifiFollowupDrafts(current => ({...current, [request.id]: {
-        provider: '', provider_name: '', quoted_price: '', location_url: '',
+        provider: '', provider_name: '', provider_phone: '', quoted_price: '', location_url: '',
         comments: '', installation_status: payload.installation_status, next_followup_at: ''
       }}));
       setNotice('WiFi Follow-up History విజయవంతంగా Save అయింది.');
@@ -1009,6 +1035,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         if (item.installation && (!item.installation_address.trim() || !item.contact.trim())) throw new Error(`Product ${index + 1}: Installation కోసం Address మరియు Contact తప్పనిసరి.`);
         if (item.exchange && (!item.old_product_name.trim() || !item.old_brand_model.trim() || !item.old_condition.trim() || !item.old_description.trim())) throw new Error(`Product ${index + 1}: Exchange పాత Product వివరాలన్నీ తప్పనిసరి.`);
         if (item.wifi_required && !['jio','airtel','local'].includes(item.wifi_provider)) throw new Error(`Product ${index + 1}: WiFi Provider ఎంచుకోండి.`);
+        if (item.wifi_required && !/^\d{10}$/.test(String(item.wifi_provider_phone || '').replace(/\D/g,''))) throw new Error(`Product ${index + 1}: Provider 10-digit Phone Number తప్పనిసరి.`);
         if (item.wifi_required && item.wifi_price !== '' && (!Number.isFinite(Number(item.wifi_price)) || Number(item.wifi_price) < 0)) throw new Error(`Product ${index + 1}: WiFi Price సరిచూడండి.`);
         return {
           product_category: item.category.trim(), product_name: item.product.trim(),
@@ -1044,6 +1071,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           lead_id: chosenLead.id,
           provider: draft.wifi_provider,
           provider_name: draft.wifi_provider_name.trim() || null,
+          provider_phone: String(draft.wifi_provider_phone || '').replace(/\D/g,''),
           quoted_price: draft.wifi_price === '' ? null : Number(draft.wifi_price),
           location_url: draft.wifi_location_url.trim() || null,
           remarks: draft.wifi_remarks.trim() || null,
@@ -1060,7 +1088,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       const installCount = resultItems.filter(x => x.installation_task_created).length;
       const exchangeCount = resultItems.filter(x => x.exchange_status === 'pending').length;
       const receivedCount = resultItems.filter(x => x.exchange_status === 'received').length;
-      setNotice(`Sale ${data?.sale_code || ''} విజయవంతంగా నమోదు అయింది. Products: ${resultItems.length}. Installation Tasks: ${installCount}. Exchange Pending: ${exchangeCount}. Exchange Received: ${receivedCount}. WiFi Requests: ${wifiPayload.length - (wifiSaveWarning ? wifiPayload.length : 0)}.${wifiSaveWarning} Incentive Approval Admin వద్ద తనిఖీ చేయాలి.`);
+      setSaleSuccess({saleCode:data?.sale_code || 'Saved',customerName:customerFor(chosenLead)?.full_name || 'Customer',mobile:customerFor(chosenLead)?.mobile_number || '—',products:resultItems.length,installationCount:installCount,exchangeCount,receivedCount,wifiCount:wifiPayload.length-(wifiSaveWarning?wifiPayload.length:0),warning:wifiSaveWarning});
       setSaleLeadId(''); setSaleCustomerSearch(''); setSaleItems([emptySaleItem()]);
       await loadData();
     } catch(err) {
@@ -1207,6 +1235,27 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       @media(max-width:560px){.dk-kpi{min-height:92px}.dk-progress-dashboard{padding:14px!important}.dk-trend-panel{gap:10px}}
     `}</style>
     <div className="dk-shell">
+      {saleSuccess && <div className="dk-success-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setSaleSuccess(null);}}>
+        <section className="dk-success-card" role="dialog" aria-modal="true" aria-labelledby="dk-sale-success-title">
+          <div style={{position:'absolute',top:13,right:15,color:'#8a9ab0',fontSize:11,fontWeight:800}}>AUTO CLOSE · 5s</div>
+          <div className="dk-success-icon"><svg className="dk-success-check" viewBox="0 0 52 52" aria-hidden="true"><path d="M11 27 L21 37 L42 15"/></svg></div>
+          <div style={{fontSize:11,fontWeight:900,letterSpacing:1.7,color:'#07966c'}}>SALE SUCCESSFULLY SAVED</div>
+          <h2 id="dk-sale-success-title" style={{margin:'7px 0 5px',fontSize:25,fontWeight:900,color:'#12346a'}}>Congratulations! Sale Saved 🎉</h2>
+          <div style={{fontSize:15,fontWeight:700,color:'#16805f'}}>విక్రయం విజయవంతంగా నమోదు అయింది</div>
+          <div className="dk-success-meta">
+            <div><small>Sale ID</small><b>{saleSuccess.saleCode}</b></div><div><small>Customer</small><b>{saleSuccess.customerName}</b></div>
+            <div><small>Mobile</small><b>{saleSuccess.mobile}</b></div><div><small>Products</small><b>{saleSuccess.products}</b></div>
+            <div><small>Installations</small><b>{saleSuccess.installationCount}</b></div><div><small>WiFi Bookings</small><b>{saleSuccess.wifiCount}</b></div>
+            <div><small>Exchange Pending</small><b>{saleSuccess.exchangeCount}</b></div><div><small>Exchange Received</small><b>{saleSuccess.receivedCount}</b></div>
+          </div>
+          <div style={{padding:'10px 12px',borderRadius:12,background:saleSuccess.warning?'#fff7e8':'#edfbf4',color:saleSuccess.warning?'#80520a':'#16734f',fontSize:12,fontWeight:750,lineHeight:1.55}}>
+            ✓ Sale Record Saved · Incentive approval Admin పరిశీలనకు లోబడి ఉంటుంది.
+            {saleSuccess.warning&&<div style={{marginTop:5}}>{saleSuccess.warning}</div>}
+          </div>
+          <button type="button" onClick={()=>setSaleSuccess(null)} style={{...btn,width:'100%',marginTop:17,padding:'12px 18px',borderRadius:12,background:'linear-gradient(100deg,#087bdb,#00a978)'}}>✓ Continue</button>
+          <div style={{fontSize:10,color:'#8996a8',marginTop:10}}>Digi Kart Digitals · Sales Management</div>
+        </section>
+      </div>}
       {leadSuccess && <div className="dk-success-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setLeadSuccess(null);}}>
         <section className="dk-success-card" role="dialog" aria-modal="true" aria-labelledby="dk-lead-success-title">
           <div style={{position:'absolute',top:13,right:15,color:'#8a9ab0',fontSize:11,fontWeight:800}}>AUTO CLOSE · 5s</div>
@@ -1231,12 +1280,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       <aside className="dk-side">
         <div className="dk-brand">🔷 Digi Kart Digitals <span style={{display:'block',fontSize:11,fontWeight:500,opacity:.8}}>Lead & Sales Management</span></div>
         <div className="dk-person"><div className="dk-avatar">{String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</div><div className="dk-person-meta"><b>{profile?.full_name||'Employee'}</b><div style={{fontSize:12,opacity:.8}}>{profile?.role||'Employee'}</div><div style={{fontSize:11,opacity:.7}}>ID: {profile?.employee_code||'—'}</div></div></div>
-        {[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Service & Installation',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
+        {[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange Follow-ups',canExchange],['installations','⚒','Service & Installation',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['wifi','📶','WiFi Bookings',true],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
         <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
       </aside>
       <div className="dk-main">
         <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button type="button" onClick={()=>setCorrectionOpen(true)} style={{...btn,padding:'8px 11px',background:'#6d3cc3'}}>✎ Correction Center</button><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
-        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','⌂','Home',true],['leads','＋','New Lead',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
+        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','⌂','Home',true],['leads','＋','New Lead',canLeads],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['exchanges','↻','Exchange',canExchange],['installations','⚒','Service',canInstall],['myleads','▤','My Leads',canLeads],['incentives','₹','My Incentives',canIncentives],['wifi','📶','WiFi Bookings',true],['records','▱','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title],index)=><button type="button" key={`${key}-${title}`} className={(active===key && !(title==='Home' && active!=='leads')?'active':'')} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
         <div className="dk-progress-strip" role="status" aria-label="Current work progress">
           <div className="dk-progress-strip-inner">
             <div className="dk-progress-strip-label"><span className="dk-progress-pulse"></span><b>{activeProgressLabel}</b><span>{activeProgressPercent}% complete</span></div>
@@ -1275,7 +1324,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <div className="dk-progress-type-grid">
               {workProgressByType.map((item,index)=>{
                 const percent=item.total?Math.round(item.done/item.total*100):0;
-                const tone=['#1684d8','#16a36a','#d58a19'][index];
+                const tone=['#1684d8','#16a36a','#d58a19','#0e7490'][index];
                 return <div key={item.type} className="dk-progress-type-card">
                   <div className="dk-progress-type-top"><span>{item.type}</span><b style={{color:tone}}>{percent}%</b></div>
                   <div className="dk-progress-type-track"><div style={{width:`${percent}%`,background:tone}}/></div>
@@ -1283,12 +1332,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                 </div>;
               })}
             </div>
-            <div style={{fontSize:11,color:'#7b8798',marginTop:12}}>గమనిక: Employee‌కు అందుబాటులో ఉన్న Follow-up, Installation, Exchange రికార్డుల ఆధారంగా లెక్కించబడింది. అనుమతులు లేదా Database మార్పులు చేయలేదు.</div>
+            <div style={{fontSize:11,color:'#7b8798',marginTop:12}}>గమనిక: Employee‌కు అందుబాటులో ఉన్న Follow-up, Installation, Exchange మరియు WiFi Follow-up రికార్డుల ఆధారంగా లెక్కించబడింది. అనుమతులు లేదా Database మార్పులు చేయలేదు.</div>
           </section>
           <div className="dk-trend-panel">
             <section className="dk-panel" style={{minWidth:0,background:'linear-gradient(145deg,#ffffff,#f2fffb)',border:'1px solid #d9eee8',borderRadius:18,padding:18}}>
               <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}>
-                <div><div style={{fontSize:12,fontWeight:850,color:'#0d8a70'}}>MONTHLY ACTIVITY TREND</div><h3 style={{margin:'5px 0',color:'#17366f'}}>ఈ నెల పనుల ట్రెండ్</h3><div style={{fontSize:11,color:'#71809b'}}>Leads · Follow-ups · Installations · Exchanges</div></div>
+                <div><div style={{fontSize:12,fontWeight:850,color:'#0d8a70'}}>MONTHLY ACTIVITY TREND</div><h3 style={{margin:'5px 0',color:'#17366f'}}>ఈ నెల పనుల ట్రెండ్</h3><div style={{fontSize:11,color:'#71809b'}}>Leads · Follow-ups · Installations · Exchanges · WiFi</div></div>
                 <div style={{fontSize:23,fontWeight:900,color:'#07866c'}}>{dashboardThisMonthCount}<span style={{fontSize:11,fontWeight:700,color:'#7b8798'}}> records</span></div>
               </div>
               <svg className="dk-trend-chart" viewBox="0 0 360 125" role="img" aria-label="Current month weekly activity trend">
@@ -1320,23 +1369,28 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                 const monthEx=exchanges.filter(x=>thisMonth(x.created_at));
                 const ratio=(done,total)=>total?done/total:0;
                 const doneFollow=monthFollow.filter(x=>['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length;
+                const assignedWifi=wifiRequests.filter(r=>r.assigned_to===employeeId);
+                const monthWifi=assignedWifi.flatMap(r=>(r.followups||[]).filter(f=>f.created_by===employeeId && thisMonth(f.created_at)));
+                const doneWifiRequests=new Set(monthWifi.map(x=>x.wifi_request_id));
+                const doneWifi=doneWifiRequests.size;
                 const doneInst=monthInst.filter(x=>['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length;
                 const doneEx=monthEx.filter(x=>['received','completed','collected','closed'].includes(String(x.status||'').toLowerCase())||!!x.received_at).length;
                 const salesRatio=ratio(monthSales.length,Math.max(monthSales.length,monthLeads.length));
                 const score=isService
-                  ? Math.round(ratio(doneInst,monthInst.length)*55 + ratio(doneEx,monthEx.length)*25 + ratio(doneFollow,monthFollow.length)*20)
-                  : Math.round(ratio(doneFollow,monthFollow.length)*25 + salesRatio*45 + ratio(doneInst+doneEx,monthInst.length+monthEx.length)*10 + (monthLeads.length?20:0));
+                  ? Math.round(ratio(doneInst,monthInst.length)*55 + ratio(doneEx,monthEx.length)*25 + ratio(doneFollow,monthFollow.length)*15 + ratio(doneWifi,assignedWifi.length)*5)
+                  : Math.round(ratio(doneFollow,monthFollow.length)*20 + ratio(doneWifi,assignedWifi.length)*5 + salesRatio*45 + ratio(doneInst+doneEx,monthInst.length+monthEx.length)*10 + (monthLeads.length?20:0));
                 return `${score}/100`;
               })()}</div>
             </div>
             <div style={{marginTop:12,background:'#e9eff7',height:10,borderRadius:99,overflow:'hidden'}}><div style={{height:'100%',width:(() => {
               const isService=/service|technician|install/i.test(String(profile?.role||''));
               const m=(v)=>{const d=new Date(v||0),n=new Date();return d.getFullYear()===n.getFullYear()&&d.getMonth()===n.getMonth()};
-              const f=followups.filter(x=>m(x.created_at||x.scheduled_at)),s=salesRecords.filter(x=>m(x.sale_date||x.created_at)),i=installations.filter(x=>m(x.created_at)),e=exchanges.filter(x=>m(x.created_at));
+              const f=followups.filter(x=>m(x.created_at||x.scheduled_at)),s=salesRecords.filter(x=>m(x.sale_date||x.created_at)),i=installations.filter(x=>m(x.created_at)),e=exchanges.filter(x=>m(x.created_at)),assignedWifi=wifiRequests.filter(r=>r.assigned_to===employeeId),w=assignedWifi.flatMap(r=>(r.followups||[]).filter(x=>x.created_by===employeeId&&m(x.created_at)));
+              const wd=new Set(w.map(x=>x.wifi_request_id)).size;
               const r=(d,t)=>t?d/t:0,fd=f.filter(x=>['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length,id=i.filter(x=>['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length,ed=e.filter(x=>['received','completed','collected','closed'].includes(String(x.status||'').toLowerCase())||!!x.received_at).length;
-              return `${Math.round(isService?r(id,i.length)*55+r(ed,e.length)*25+r(fd,f.length)*20:r(fd,f.length)*25+r(s.length,Math.max(s.length,leads.filter(x=>m(x.created_at)).length))*45+r(id+ed,i.length+e.length)*10+(leads.some(x=>m(x.created_at))?20:0))}%`;
+              return `${Math.round(isService?r(id,i.length)*55+r(ed,e.length)*25+r(fd,f.length)*15+r(wd,assignedWifi.length)*5:r(fd,f.length)*20+r(wd,assignedWifi.length)*5+r(s.length,Math.max(s.length,leads.filter(x=>m(x.created_at)).length))*45+r(id+ed,i.length+e.length)*10+(leads.some(x=>m(x.created_at))?20:0))}%`;
             })(),background:'linear-gradient(90deg,#1765e8,#16a36a)',borderRadius:99}}/></div>
-            <div style={{fontSize:11,color:'#78869c',marginTop:9}}>గమనిక: ఇది వ్యక్తిగత ప్రాథమిక సూచిక మాత్రమే; Admin Team Score / Rank‌కు సమానం కాదు. ఉద్యోగులందరికీ పూర్తి Ranking చూపించడానికి RLS‌ను దాటకుండా సురక్షితమైన read-only RPC అవసరం.</div>
+            <div style={{fontSize:11,color:'#78869c',marginTop:9}}>గమనిక: ఇది వ్యక్తిగత ప్రాథమిక సూచిక మాత్రమే; WiFi Follow-ups 5 Marksలో పరిగణించబడతాయి. Admin Team Score / Rank‌కు సమానం కాదు. ఉద్యోగులందరికీ పూర్తి Ranking చూపించడానికి RLS‌ను దాటకుండా సురక్షితమైన read-only RPC అవసరం.</div>
           </section>
           </>}
       {editingAttempt && <div role='dialog' aria-modal='true' aria-label='Edit Contact History' style={{position:'fixed',inset:0,zIndex:1000,background:'rgba(9,25,54,.55)',display:'grid',placeItems:'center',padding:16}}>
@@ -1498,6 +1552,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
               <div>{label('WiFi Provider *')}<select required value={item.wifi_provider} onChange={e=>updateSaleItem(index,{wifi_provider:e.target.value})} style={field}><option value=''>Provider ఎంచుకోండి</option><option value='jio'>Jio</option><option value='airtel'>Airtel</option><option value='local'>Local Provider</option></select></div>
               <div>{label('Provider Name')}<input value={item.wifi_provider_name} onChange={e=>updateSaleItem(index,{wifi_provider_name:e.target.value})} placeholder='Provider / Contact Person పేరు' style={field}/></div>
+              <div>{label('Provider Phone Number *')}<input type='tel' inputMode='numeric' maxLength={10} required value={item.wifi_provider_phone} onChange={e=>updateSaleItem(index,{wifi_provider_phone:e.target.value.replace(/\D/g,'').slice(0,10)})} placeholder='10-digit mobile number' style={field}/></div>
               <div>{label('WiFi Price (₹)')}<input type='number' min='0' step='0.01' value={item.wifi_price} onChange={e=>updateSaleItem(index,{wifi_price:e.target.value})} placeholder='Provider చెప్పిన ధర' style={field}/></div>
               <div style={{gridColumn:'1/-1'}}>{label('Customer WhatsApp Location Link')}<input type='url' value={item.wifi_location_url} onChange={e=>updateSaleItem(index,{wifi_location_url:e.target.value})} placeholder='WhatsApp location link paste చేయండి' style={field}/></div>
               <div style={{gridColumn:'1/-1'}}>{label('WiFi Comments / Provider Discussion')}<textarea value={item.wifi_remarks} onChange={e=>updateSaleItem(index,{wifi_remarks:e.target.value})} placeholder='Providerతో మాట్లాడిన వివరాలు, availability, plan...' style={{...field,minHeight:65}}/></div>
@@ -1509,7 +1564,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <div style={{display:'flex',gap:10,flexWrap:'wrap'}}><button type="button" onClick={addSaleItem} disabled={busy} style={{...btn,background:'#176b43'}}>+ Add Item</button><button type="submit" disabled={busy} style={btn}>{busy?'Saving...':'Save Complete Sale'}</button></div>
       </form>}
 
-      {active==='sales' && canSales && <section style={{...panel,marginTop:16,border:'1px solid #a5f3fc',background:'linear-gradient(145deg,#f0fdff,#ffffff)',borderRadius:16}}>
+      {active==='wifi' && <section style={{...panel,marginTop:16,border:'1px solid #a5f3fc',background:'linear-gradient(145deg,#f0fdff,#ffffff)',borderRadius:16}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
           <div><div style={{fontSize:11,fontWeight:900,color:'#0e7490',letterSpacing:1}}>DIGI KART DIGITALS · WIFI DESK</div><h3 style={{margin:'5px 0',color:'#164e63'}}>📶 WiFi Installation & Provider Follow-ups</h3><div style={{fontSize:12,color:'#64748b'}}>Provider discussion, customer location, quoted price మరియు ప్రతి Follow-up History</div></div>
           <button type='button' disabled={busy} onClick={loadData} style={{...btn,background:'#0e7490'}}>↻ Refresh</button>
@@ -1517,21 +1572,23 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(125px,1fr))',gap:9,margin:'12px 0'}}>
           {[['TOTAL',wifiRequests.length,'#155e75'],['PENDING',wifiRequests.filter(x=>x.status==='pending').length,'#b7791f'],['INSTALLED',wifiRequests.filter(x=>x.status==='installed').length,'#16803c'],['CLOSED',wifiRequests.filter(x=>x.status==='closed'||x.status==='not_required').length,'#64748b']].map(([k,v,c])=><div key={k} style={{background:c,color:'#fff',padding:11,borderRadius:10}}><div style={{fontSize:10,fontWeight:850}}>{k}</div><b style={{fontSize:23}}>{v}</b></div>)}
         </div>
-        {wifiRequests.map(request=>{
+        {[...wifiRequests].sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1)||new Date(b.created_at)-new Date(a.created_at)).map(request=>{
           const draft=wifiDraftFor(request.id);
           const requestLead=leads.find(x=>x.id===request.lead_id);
-          const customer=requestLead ? customerFor(requestLead) : {};
+          const customer=requestLead ? customerFor(requestLead) : (Array.isArray(request.customer)?request.customer[0]:request.customer||{});
           const history=[...(request.followups||[])].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
           return <article key={request.id} style={{background:'#fff',border:'1px solid #ccecf1',borderRadius:13,padding:13,marginTop:11,boxShadow:'0 4px 14px #0e749010'}}>
             <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
-              <div><b style={{color:'#164e63'}}>{customer.full_name||'Customer'} · {customer.mobile_number||'Mobile unavailable'}</b><div style={{fontSize:12,color:'#64748b',marginTop:4}}>Sale Item: {request.sale_item_id} · Provider: {request.provider?.toUpperCase()||'—'} {request.provider_name?`· ${request.provider_name}`:''}</div><div style={{fontSize:12,color:'#64748b'}}>Quoted Price: {request.quoted_price==null?'Not recorded':`₹${request.quoted_price}`} · Follow-ups: {history.length}</div>{request.location_url&&<a href={request.location_url} target='_blank' rel='noreferrer' style={{fontSize:12,color:'#0e7490'}}>Open Customer Location ↗</a>}</div>
+              <div><b style={{color:'#164e63'}}>{customer.full_name||'Customer'} · {customer.mobile_number||'Mobile unavailable'}</b><div style={{fontSize:12,color:'#64748b',marginTop:4}}>Sale Item: {request.sale_item_id} · Provider: {request.provider?.toUpperCase()||'—'} {request.provider_name?`· ${request.provider_name}`:''} · Provider Phone: {request.provider_phone||'—'}</div><div style={{fontSize:12,color:'#64748b'}}>Claim: {request.assigned_to===employeeId?'మీరు Claim చేశారు':request.assigned_to?'ఇతర ఉద్యోగి Claim చేశారు':'ఇంకా Claim కాలేదు'}</div><div style={{fontSize:12,color:'#64748b'}}>Quoted Price: {request.quoted_price==null?'Not recorded':`₹${request.quoted_price}`} · Follow-ups: {history.length}</div>{request.provider_phone&&<a href={`tel:${phoneDigits(request.provider_phone)}`} style={{display:'inline-block',fontSize:12,color:'#16803c',marginTop:5}}>Call Provider · {request.provider_phone}</a>} {request.location_url&&<a href={request.location_url} target='_blank' rel='noreferrer' style={{fontSize:12,color:'#0e7490'}}>Open Customer Location ↗</a>}</div>
               <span style={{alignSelf:'flex-start',padding:'6px 10px',borderRadius:99,fontSize:11,fontWeight:900,background:request.status==='installed'?'#dcfce7':request.status==='pending'?'#fef3c7':'#edf2f7',color:request.status==='installed'?'#166534':request.status==='pending'?'#92400e':'#475467'}}>{String(request.status||'pending').toUpperCase()}</span>
             </div>
+            {request.status==='pending'&&!request.assigned_to&&<button type='button' disabled={busy} onClick={()=>claimWifiRequest(request)} style={{...btn,background:'#176b43',marginTop:10}}>✓ Claim This WiFi Booking</button>}
             {request.remarks&&<div style={{marginTop:8,padding:9,background:'#f0fdfa',borderRadius:8,fontSize:12,color:'#475569'}}>Initial Notes: {request.remarks}</div>}
             <details style={{marginTop:10}}><summary style={{cursor:'pointer',fontSize:12,fontWeight:850,color:'#0e7490'}}>＋ Add Provider Follow-up / Update</summary>
               <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:9,marginTop:10}}>
                 <div>{label('Provider')}<select value={draft.provider} onChange={e=>setWifiFollowupDrafts(v=>({...v,[request.id]:{...wifiDraftFor(request.id),provider:e.target.value}}))} style={field}><option value=''>Keep Current</option><option value='jio'>Jio</option><option value='airtel'>Airtel</option><option value='local'>Local Provider</option></select></div>
                 <div>{label('Provider Name')}<input value={draft.provider_name} onChange={e=>setWifiFollowupDrafts(v=>({...v,[request.id]:{...wifiDraftFor(request.id),provider_name:e.target.value}}))} style={field}/></div>
+                <div>{label('Provider Phone')}<input type='tel' inputMode='numeric' maxLength={10} value={draft.provider_phone} onChange={e=>setWifiFollowupDrafts(v=>({...v,[request.id]:{...wifiDraftFor(request.id),provider_phone:e.target.value.replace(/\D/g,'').slice(0,10)}}))} style={field}/></div>
                 <div>{label('Latest WiFi Price (₹)')}<input type='number' min='0' step='0.01' value={draft.quoted_price} onChange={e=>setWifiFollowupDrafts(v=>({...v,[request.id]:{...wifiDraftFor(request.id),quoted_price:e.target.value}}))} style={field}/></div>
                 <div style={{gridColumn:'1/-1'}}>{label('Customer WhatsApp Location Link')}<input type='url' value={draft.location_url} onChange={e=>setWifiFollowupDrafts(v=>({...v,[request.id]:{...wifiDraftFor(request.id),location_url:e.target.value}}))} style={field}/></div>
                 <div>{label('Installation Status')}<select value={draft.installation_status} onChange={e=>setWifiFollowupDrafts(v=>({...v,[request.id]:{...wifiDraftFor(request.id),installation_status:e.target.value}}))} style={field}><option value='pending'>Pending / Provider Discussion</option><option value='installed'>Installed Successfully</option><option value='closed'>Query Closed – Not Installed</option></select></div>
@@ -1540,7 +1597,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               </div>
               <button type='button' disabled={busy} onClick={()=>saveWifiFollowup(request)} style={{...btn,background:'linear-gradient(90deg,#0e7490,#0f9d8a)',marginTop:10}}>✓ Save New Follow-up</button>
             </details>
-            {history.length>0&&<details style={{marginTop:10}}><summary style={{cursor:'pointer',fontSize:12,fontWeight:850,color:'#164e63'}}>📋 Full WiFi Follow-up History ({history.length})</summary>{history.map((h,index)=><div key={h.id} style={{padding:'9px 2px',borderTop:'1px solid #e6f3f5',fontSize:12,color:'#475569'}}><b>{new Date(h.created_at).toLocaleString('en-IN')}</b> · {String(h.installation_status||'pending').toUpperCase()}<div>Provider: {h.provider?.toUpperCase()||'—'} {h.provider_name||''} · Price: {h.quoted_price==null?'—':`₹${h.quoted_price}`}</div>{h.comments&&<div style={{whiteSpace:'pre-wrap'}}>Notes: {h.comments}</div>}{h.location_url&&<a href={h.location_url} target='_blank' rel='noreferrer' style={{color:'#0e7490'}}>Customer Location ↗</a>}{h.next_followup_at&&<div>Next Follow-up: {new Date(h.next_followup_at).toLocaleString('en-IN')}</div>}</div>)}</details>}
+            {history.length>0&&<details style={{marginTop:10}}><summary style={{cursor:'pointer',fontSize:12,fontWeight:850,color:'#164e63'}}>📋 Full WiFi Follow-up History ({history.length})</summary>{history.map((h,index)=><div key={h.id} style={{padding:'9px 2px',borderTop:'1px solid #e6f3f5',fontSize:12,color:'#475569'}}><b>{new Date(h.created_at).toLocaleString('en-IN')}</b> · {String(h.installation_status||'pending').toUpperCase()}<div>Provider: {h.provider?.toUpperCase()||'—'} {h.provider_name||''} · Phone: {h.provider_phone||request.provider_phone||'—'} · Price: {h.quoted_price==null?'—':`₹${h.quoted_price}`}</div>{h.comments&&<div style={{whiteSpace:'pre-wrap'}}>Notes: {h.comments}</div>}{h.location_url&&<a href={h.location_url} target='_blank' rel='noreferrer' style={{color:'#0e7490'}}>Customer Location ↗</a>}{h.next_followup_at&&<div>Next Follow-up: {new Date(h.next_followup_at).toLocaleString('en-IN')}</div>}</div>)}</details>}
             {request.status==='pending'&&<div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}><button type='button' disabled={busy} onClick={()=>updateWifiRequestStatus(request,'installed')} style={{...btn,background:'#16803c'}}>✓ Mark Installed</button><button type='button' disabled={busy} onClick={()=>updateWifiRequestStatus(request,'closed')} style={{...btn,background:'#64748b'}}>Close Query</button></div>}
           </article>;
         })}
@@ -1618,7 +1675,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           </div>
           <div style={{display:'grid',gridTemplateColumns:'minmax(0,2fr) repeat(3,minmax(0,1fr))',gap:9,marginTop:14}}>
             <input value={recordsSearch} onChange={e=>setRecordsSearch(e.target.value)} placeholder="Search Name / Mobile / Lead ID / Sale ID / Product" style={{...field,border:'2px solid #8bb8f5',background:'#f4f9ff',fontWeight:600}} />
-            <select value={recordsTypeFilter} onChange={e=>setRecordsTypeFilter(e.target.value)} style={field}><option value="all">All Record Types</option><option value="leads">Leads</option><option value="sales">Sales</option><option value="followups">Follow-ups</option><option value="installations">Installations</option><option value="exchanges">Exchanges</option><option value="incentives">Incentives</option></select>
+            <select value={recordsTypeFilter} onChange={e=>setRecordsTypeFilter(e.target.value)} style={field}><option value="all">All Record Types</option><option value="leads">Leads</option><option value="sales">Sales</option><option value="followups">Follow-ups</option><option value="installations">Installations</option><option value="exchanges">Exchanges</option><option value="incentives">Incentives</option><option value="wifi">WiFi Follow-ups</option></select>
             <input type="date" aria-label="From Date" value={recordsFromDate} onChange={e=>setRecordsFromDate(e.target.value)} style={field}/>
             <input type="date" aria-label="To Date" value={recordsToDate} onChange={e=>setRecordsToDate(e.target.value)} style={field}/>
           </div>
@@ -1636,13 +1693,30 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           const followRows=followups.filter(x=>{const l=leads.find(z=>z.id===x.lead_id),c=l?customerFor(l):{};return inDate(x.scheduled_at||x.created_at)&&match([c.full_name,c.mobile_number,l?.lead_code,x.status,x.customer_response,x.followup_notes]);});
           const installRows=installations.filter(x=>{const it=Array.isArray(x.item)?x.item[0]:x.item||{};return inDate(x.created_at)&&match([x.task_code,x.status,it.product_name,it.brand,it.model,it.detail?.customer_contact_number]);});
           const exchangeRows=exchanges.filter(x=>{const c=Array.isArray(x.customer)?x.customer[0]:x.customer||{};return inDate(x.created_at)&&match([c.full_name,c.mobile_number,x.exchange_code,x.old_product_name,x.old_brand_model,x.status,x.sale?.sale_code]);});
+          const wifiRows=wifiRequests.flatMap(r=>(r.followups||[]).map(h=>({...h,wifi_request:r}))).filter(h=>{const r=h.wifi_request;return inDate(h.created_at)&&match([r.provider,r.provider_name,r.provider_phone,r.sale_id,h.comments,h.installation_status]);});
           const incentiveRows=myIncentiveAllocations.filter(x=>{const rec=myIncentiveRecords.find(r=>r.id===x.incentive_record_id);return inDate(x.created_at)&&match([x.allocation_type,x.amount,x.percentage,rec?.calculation_status,rec?.payment_status,rec?.total_incentive]);});
+          const reportRows = [
+            ...((recordsTypeFilter==='all'||recordsTypeFilter==='leads')?leadRows.map(x=>({type:'Lead',id:x.lead_code,date:x.created_at,customer:customerFor(x).full_name,mobile:customerFor(x).mobile_number,details:x.product_category,status:x.status})):[]),
+            ...((recordsTypeFilter==='all'||recordsTypeFilter==='sales')?saleRows.map(x=>({type:'Sale',id:x.sale_code,date:x.sale_date||x.created_at,customer:(Array.isArray(x.customer)?x.customer[0]:x.customer||{}).full_name,mobile:(Array.isArray(x.customer)?x.customer[0]:x.customer||{}).mobile_number,details:(x.items||[]).map(i=>i.product_name).join('; '),status:x.status})):[]),
+            ...((recordsTypeFilter==='all'||recordsTypeFilter==='followups')?followRows.map(x=>({type:'Follow-up',id:x.id,date:x.scheduled_at||x.created_at,customer:'',mobile:'',details:x.customer_response||x.followup_notes,status:x.status})):[]),
+            ...((recordsTypeFilter==='all'||recordsTypeFilter==='installations')?installRows.map(x=>({type:'Installation',id:x.task_code,date:x.created_at,customer:'',mobile:'',details:x.item?.product_name||'',status:x.status})):[]),
+            ...((recordsTypeFilter==='all'||recordsTypeFilter==='exchanges')?exchangeRows.map(x=>({type:'Exchange',id:x.exchange_code,date:x.created_at,customer:x.customer?.full_name,mobile:x.customer?.mobile_number,details:x.old_product_name,status:x.status})):[]),
+            ...((recordsTypeFilter==='all'||recordsTypeFilter==='wifi')?wifiRows.map(x=>({type:'WiFi Follow-up',id:x.id,date:x.created_at,customer:'',mobile:x.wifi_request.provider_phone,details:x.comments,status:x.installation_status})):[]),
+            ...((recordsTypeFilter==='all'||recordsTypeFilter==='incentives')?incentiveRows.map(x=>({type:'Incentive',id:x.id,date:x.created_at,customer:'',mobile:'',details:`${x.percentage}% · ₹${x.amount}`,status:x.allocation_type})):[])
+          ];
+          const downloadReport = () => {
+            const cols=['type','id','date','customer','mobile','details','status'];
+            const csv=[cols.join(','),...reportRows.map(row=>cols.map(k=>'"'+String(row[k]??'').replace(/"/g,'""')+'"').join(','))].join('\r\n');
+            const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`DigiKart_${recordsTypeFilter}_Report_${new Date().toISOString().slice(0,10)}.csv`;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+          };
           return <>
+            <section style={{...panel,display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><div><b>Filtered Report · {reportRows.length} Records</b><div style={{fontSize:11,color:'#667085'}}>Selected type + search + date filters ప్రకారం CSV Download</div></div><button type='button' onClick={downloadReport} disabled={!reportRows.length} style={{...btn,background:'#176b43'}}>⬇ Download Selected Report (CSV)</button></section>
             {show('leads')&&<section style={panel}>{sectionTitle('Lead Records · Lead వివరాలు',leadRows.length)}{leadRows.map(x=>leadCard(x))}{!leadRows.length&&<p style={{color:'#667085'}}>ఈ Filter కి Lead Records లేవు.</p>}</section>}
             {show('sales')&&<section style={panel}>{sectionTitle('Sales Records · Sale వివరాలు',saleRows.length)}{saleRows.map(x=>{const c=Array.isArray(x.customer)?x.customer[0]:x.customer||{};const products=(x.items||[]).map(it=>`${it.product_name||it.product_category} ${it.brand||''} ${it.model||''} × ${it.quantity||1} · ₹${Number(it.line_amount??(Number(it.unit_price||0)*Number(it.quantity||1))).toLocaleString('en-IN')}`).join(' | ');return recordRow(x.id,`${c.full_name||'Customer'} · ${x.sale_code}`,`${c.mobile_number||'Mobile unavailable'} · ${products||'Product details unavailable'} · Status: ${x.status}`,`${x.sale_date||x.created_at?.slice(0,10)||''}`,c.mobile_number);})}{!saleRows.length&&<p style={{color:'#667085'}}>Sales Records లేవు లేదా ఈ Filter కి Match కాలేదు. Sales permission / RLS కూడా తనిఖీ చేయండి.</p>}</section>}
             {show('followups')&&<section style={panel}>{sectionTitle('Follow-up Records · Follow-up History',followRows.length)}{followRows.map(x=>{const l=leads.find(z=>z.id===x.lead_id),c=l?customerFor(l):{};return recordRow(x.id,`${c.full_name||'Customer'} · ${l?.lead_code||'Lead'}`,`${c.mobile_number||''} · ${x.customer_response||x.followup_notes||'No note'} · ${x.status}`,new Date(x.scheduled_at||x.created_at).toLocaleString('en-IN'),c.mobile_number);})}{!followRows.length&&<p style={{color:'#667085'}}>Follow-up Records లేవు.</p>}</section>}
             {show('installations')&&<section style={panel}>{sectionTitle('Installation / Service Records',installRows.length)}{installRows.map(x=>{const it=Array.isArray(x.item)?x.item[0]:x.item||{};return recordRow(x.id,x.task_code,`${it.product_name||'Product'} ${it.brand||''} ${it.model||''} · ${x.status}`,x.created_at?.slice(0,10));})}{!installRows.length&&<p style={{color:'#667085'}}>Installation Records లేవు / Permission లేదు.</p>}</section>}
             {show('exchanges')&&<section style={panel}>{sectionTitle('Exchange Records',exchangeRows.length)}{exchangeRows.map(x=>{const c=Array.isArray(x.customer)?x.customer[0]:x.customer||{};return recordRow(x.id,`${c.full_name||'Customer'} · ${x.exchange_code}`,`${c.mobile_number||''} · Old Product: ${x.old_product_name||''} ${x.old_brand_model||''} · ${x.status}`,x.created_at?.slice(0,10),c.mobile_number);})}{!exchangeRows.length&&<p style={{color:'#667085'}}>Exchange Records లేవు / Permission లేదు.</p>}</section>}
+            {show('wifi')&&<section style={panel}>{sectionTitle('WiFi Follow-up History',wifiRows.length)}{wifiRows.map(h=>recordRow(h.id,`${h.wifi_request.provider?.toUpperCase()||'WiFi'} · ${h.wifi_request.provider_name||'Provider'} · ${h.wifi_request.provider_phone||''}`,`${h.comments||'No notes'} · ${h.installation_status} · Sale: ${h.wifi_request.sale_id}`,new Date(h.created_at).toLocaleString('en-IN')))}{!wifiRows.length&&<p style={{color:'#667085'}}>WiFi Follow-up Records లేవు.</p>}</section>}
             {show('incentives')&&<section style={panel}>{sectionTitle('My Incentive Records',incentiveRows.length)}{incentiveRows.map(x=>{const rec=myIncentiveRecords.find(r=>r.id===x.incentive_record_id)||{};return recordRow(x.id,`${x.allocation_type.replaceAll('_',' ')} · ₹${Number(x.amount||0).toLocaleString('en-IN')}`,`${x.percentage}% share · Total Incentive ₹${Number(rec.total_incentive||0).toLocaleString('en-IN')} · Approval: ${rec.calculation_status||'—'} · Payment: ${rec.payment_status||'—'}`,x.created_at?.slice(0,10));})}{!incentiveRows.length&&<p style={{color:'#667085'}}>Incentive Records లేవు / ఇంకా Allocation కాలేదు.</p>}</section>}
           </>;
         })()}
