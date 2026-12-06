@@ -2057,7 +2057,7 @@ function AdminQueryInbox({ onClose }) {
 }
 
 
-function AdminPermissionManager({ onClose }) {
+function AdminPermissionManager({ onClose, initialEmployeeId = '' }) {
   const [employees, setEmployees] = useState([]);
   const [permissions, setPermissions] = useState([]);
   const [roles, setRoles] = useState([]);
@@ -2119,7 +2119,7 @@ function AdminPermissionManager({ onClose }) {
       setPermissions(permRes.data || []);
       setRoles(roleRes.data || []);
       setRolePermissions(rolePermRes.data || []);
-      const chosen = selectedEmployee || (empRes.data || []).find(x => x.employee_code === 'DKEMP001')?.id || empRes.data?.[0]?.id || '';
+      const chosen = initialEmployeeId || selectedEmployee || (empRes.data || []).find(x => x.employee_code === 'DKEMP001')?.id || empRes.data?.[0]?.id || '';
       setSelectedEmployee(chosen);
       if (chosen) await loadEmployeeAccess(chosen, permRes.data || [], rolePermRes.data || [], roleRes.data || []);
     } catch (e) {
@@ -2241,6 +2241,7 @@ export default function App() {
   const [adminQueryOpen, setAdminQueryOpen] = useState(false);
   const [adminCorrectionOpen, setAdminCorrectionOpen] = useState(false);
   const [adminPermissionOpen, setAdminPermissionOpen] = useState(false);
+  const [permissionTargetEmployeeId, setPermissionTargetEmployeeId] = useState('');
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -2322,11 +2323,12 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD'];
       if (!supported.includes(request.type)) return;
 
       if (request.type === 'DK_OPEN_EMPLOYEE_PERMISSIONS') {
         if (!session || !profileState.admin) return;
+        setPermissionTargetEmployeeId(request.payload?.employeeId || '');
         setAdminPermissionOpen(true);
         return;
       }
@@ -2408,10 +2410,35 @@ export default function App() {
         return;
       }
 
+      if (request.type === 'DK_RESET_EMPLOYEE_PASSWORD') {
+        const reply = (success, error) => dashboardFrame.current?.contentWindow?.postMessage({
+          type: 'DK_RESET_EMPLOYEE_PASSWORD_RESULT',
+          requestId: request.requestId,
+          success,
+          error: error || null
+        }, window.location.origin);
+        if (!session || !profileState.admin) { reply(false, 'Admin అనుమతి అవసరం.'); return; }
+        try {
+          const { data, error } = await supabase.functions.invoke('admin-reset-employee-password', {
+            body: {
+              employeeId: request.payload?.employeeId,
+              newPassword: request.payload?.newPassword
+            }
+          });
+          if (error) throw error;
+          if (data?.success !== true) throw new Error(data?.error || 'Password reset failed');
+          reply(true, null);
+        } catch (error) {
+          reply(false, error.message || 'Password reset failed');
+        }
+        return;
+      }
+
       if (request.type !== 'DK_CREATE_EMPLOYEE') return;
 
       if (request.type === 'DK_OPEN_EMPLOYEE_PERMISSIONS') {
         if (!session || !profileState.admin) return;
+        setPermissionTargetEmployeeId(request.payload?.employeeId || '');
         setAdminPermissionOpen(true);
         return;
       }
@@ -2520,7 +2547,7 @@ export default function App() {
         <iframe ref={dashboardFrame} src="/digi-kart-dashboard.html" title="Digi Kart Admin Dashboard" style={{ position: "fixed", inset: 0, width: "100%", height: "100%", border: "none" }} />
         {adminQueryOpen && <AdminQueryInbox onClose={()=>setAdminQueryOpen(false)} />}
         {adminCorrectionOpen && <AdminCorrectionInbox onClose={()=>setAdminCorrectionOpen(false)} />}
-        {adminPermissionOpen && <AdminPermissionManager onClose={()=>setAdminPermissionOpen(false)} />}
+        {adminPermissionOpen && <AdminPermissionManager initialEmployeeId={permissionTargetEmployeeId} onClose={()=>{setAdminPermissionOpen(false);setPermissionTargetEmployeeId('');}} />}
       </>;
     }
     return <EmployeeWorkspace profile={profileState.profile} permissions={profileState.permissions} onLogout={handleLogout} />;
