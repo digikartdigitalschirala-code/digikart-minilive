@@ -38,6 +38,14 @@
 .employee-toast{display:none;margin-top:12px;padding:11px;border-radius:9px;background:#edf7ff;color:#174b83;font-size:13px}
 @media(max-width:650px){.employee-view{padding:20px 14px 90px}.employee-form{grid-template-columns:1fr}.employee-dialog{padding:17px}}
 
+
+.employee-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:12px}
+.employee-record{background:#fff;border:1px solid #e2eaf4;border-radius:12px;padding:14px;box-shadow:0 3px 12px #18365c0a}
+.employee-record strong{display:block;color:#17366f;font-size:14px}
+.employee-record .employee-meta{font-size:12px;color:#66758c;line-height:1.7;margin-top:5px}
+.employee-status{display:inline-flex;margin-top:8px;padding:3px 9px;border-radius:20px;background:#e8f7ee;color:#187044;font-size:11px;font-weight:700}
+.employee-status.inactive{background:#fff1f0;color:#a33}
+.employee-empty{background:#fff;border:1px dashed #cbd7e6;border-radius:12px;padding:28px;text-align:center;color:#66758c}
 </style>
 </head>
 <body><div class="app">
@@ -96,15 +104,8 @@
       <input id="employeeSearch" type="search" placeholder="Employee ID / పేరు / మొబైల్ నంబర్ ద్వారా వెతకండి" aria-label="Search employees">
       <button class="employee-btn secondary" id="backToDashboard" type="button">← Dashboard</button>
     </div>
-    <div class="employee-empty">
-      <div class="empty-icon">♟</div>
-      <strong>Employee records ఇంకా లేవు</strong>
-      <span>కొత్త Employee వివరాలు నమోదు చేయడానికి “Add Employee” క్లిక్ చేయండి.</span>
-    </div>
-    <div class="employee-note">
-      ఇది ప్రస్తుతం UI Preview మాత్రమే. ఈ స్క్రీన్‌లో నమోదు చేసిన వివరాలు Database‌లో సేవ్ కావు.
-      Supabase Employee Account creation ఇంకా అనుసంధానం చేయలేదు.
-    </div>
+    <div id="employeeListMessage" class="employee-note" role="status" aria-live="polite">Employee వివరాలు లోడ్ అవుతున్నాయి…</div>
+    <div id="employeeList" class="employee-list" aria-live="polite"></div>
   </div>
 </section>
 <div class="employee-modal" id="employeeModal" role="dialog" aria-modal="true" aria-labelledby="employeeDialogTitle">
@@ -141,6 +142,10 @@
   const modal = document.getElementById('employeeModal');
   const form = document.getElementById('employeePreviewForm');
   const message = document.getElementById('employeePreviewMessage');
+  const employeeList = document.getElementById('employeeList');
+  const employeeListMessage = document.getElementById('employeeListMessage');
+  const employeeSearch = document.getElementById('employeeSearch');
+  let employeeRecords = [];
 
   const reopens = document.getElementById('reopenView');
   const reopenList = document.getElementById('reopenList');
@@ -162,7 +167,41 @@
     });
     if(page !== 'dashboard') window.scrollTo(0,0);
     if(page === 'reopens') loadReopens();
+    if(page === 'employees') loadEmployees();
   }
+  function loadEmployees(){
+    if(!employeeList || !employeeListMessage) return;
+    employeeListMessage.textContent = 'Employee వివరాలు Database నుంచి లోడ్ అవుతున్నాయి…';
+    employeeList.innerHTML = '';
+    sendToApp('DK_LIST_EMPLOYEES', {});
+  }
+  function renderEmployees(items){
+    employeeRecords = items || [];
+    const q = (employeeSearch && employeeSearch.value || '').trim().toLowerCase();
+    const filtered = employeeRecords.filter(function(item){
+      return [item.employee_code,item.full_name,item.role,item.status].some(function(v){ return String(v||'').toLowerCase().includes(q); });
+    });
+    employeeList.innerHTML = '';
+    if(!filtered.length){
+      employeeList.className = 'employee-empty';
+      employeeList.innerHTML = employeeRecords.length
+        ? '<strong>ఈ Search‌కు సరిపోయే Employee లేరు</strong>'
+        : '<div class="empty-icon">♟</div><strong>Employee records లేవు</strong><span>Database‌లో Employee records కనిపించలేదు.</span>';
+      return;
+    }
+    employeeList.className = 'employee-list';
+    filtered.forEach(function(item){
+      const card=document.createElement('article'); card.className='employee-record';
+      const name=document.createElement('strong'); name.textContent=item.full_name || 'Name not set';
+      const meta=document.createElement('div'); meta.className='employee-meta';
+      meta.textContent=(item.employee_code || 'No Employee ID')+' · Role: '+(item.role || 'Not assigned');
+      const status=document.createElement('span'); status.className='employee-status'+(String(item.status||'').toLowerCase()!=='active'?' inactive':'');
+      status.textContent=item.status || 'Status not set';
+      card.append(name,meta,status); employeeList.append(card);
+    });
+  }
+  if(employeeSearch) employeeSearch.addEventListener('input', function(){ renderEmployees(employeeRecords); });
+
   function loadReopens(){
     reopenMessage.textContent = 'Pending requests లోడ్ అవుతున్నాయి…';
     sendToApp('DK_LIST_REOPEN_REQUESTS', {});
@@ -187,6 +226,16 @@
   window.addEventListener('message', function(event){
     if(event.origin !== window.location.origin) return;
     const msg=event.data||{};
+    if(msg.type==='DK_LIST_EMPLOYEES_RESULT'){
+      if(msg.success){
+        employeeListMessage.textContent='మొత్తం Employees: '+(msg.data||[]).length;
+        renderEmployees(msg.data||[]);
+      } else {
+        employeeListMessage.textContent='Employee list Load కాలేదు: '+(msg.error||'Unknown error');
+        employeeList.className='employee-empty';
+        employeeList.textContent='దయచేసి Admin Login మరియు employees table RLS Permissions తనిఖీ చేయండి.';
+      }
+    }
     if(msg.type==='DK_LIST_REOPEN_REQUESTS_RESULT'){
       if(msg.success){ reopenMessage.textContent='Pending requests: '+(msg.data||[]).length; renderReopens(msg.data||[]); }
       else reopenMessage.textContent='Load failed: '+(msg.error||'Unknown error');
