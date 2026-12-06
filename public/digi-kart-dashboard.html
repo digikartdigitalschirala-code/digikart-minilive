@@ -236,11 +236,23 @@
       (employee.full_name || employee.employee_code)+' · '+employee.employee_code;
     passwordResetForm.reset();
     passwordResetMessage.style.display='none';
-    passwordResetModal.classList.add('show');
+    passwordResetModal.classList.add('open');
   }
   document.getElementById('cancelPasswordReset').addEventListener('click',function(){
-    passwordResetModal.classList.remove('show');
+    passwordResetModal.classList.remove('open');
     passwordResetEmployee=null;
+  });
+  passwordResetModal.addEventListener('click',function(event){
+    if(event.target===passwordResetModal){
+      passwordResetModal.classList.remove('open');
+      passwordResetEmployee=null;
+    }
+  });
+  document.addEventListener('keydown',function(event){
+    if(event.key==='Escape' && passwordResetModal.classList.contains('open')){
+      passwordResetModal.classList.remove('open');
+      passwordResetEmployee=null;
+    }
   });
   passwordResetForm.addEventListener('submit',function(event){
     event.preventDefault();
