@@ -2322,12 +2322,45 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES'];
       if (!supported.includes(request.type)) return;
 
       if (request.type === 'DK_OPEN_EMPLOYEE_PERMISSIONS') {
         if (!session || !profileState.admin) return;
         setAdminPermissionOpen(true);
+        return;
+      }
+
+      if (request.type === 'DK_LIST_EMPLOYEES') {
+        if (!session || !profileState.admin) {
+          dashboardFrame.current?.contentWindow?.postMessage({
+            type: 'DK_LIST_EMPLOYEES_RESULT',
+            requestId: request.requestId,
+            success: false,
+            error: 'Admin అనుమతి అవసరం. మళ్లీ Admin Login చేయండి.'
+          }, window.location.origin);
+          return;
+        }
+        try {
+          const { data, error } = await supabase
+            .from('employees')
+            .select('id,employee_code,full_name,role,status')
+            .order('full_name', { ascending: true });
+          if (error) throw error;
+          dashboardFrame.current?.contentWindow?.postMessage({
+            type: 'DK_LIST_EMPLOYEES_RESULT',
+            requestId: request.requestId,
+            success: true,
+            data: data || []
+          }, window.location.origin);
+        } catch (error) {
+          dashboardFrame.current?.contentWindow?.postMessage({
+            type: 'DK_LIST_EMPLOYEES_RESULT',
+            requestId: request.requestId,
+            success: false,
+            error: error.message || 'Employee list load failed'
+          }, window.location.origin);
+        }
         return;
       }
 
@@ -2380,6 +2413,39 @@ export default function App() {
       if (request.type === 'DK_OPEN_EMPLOYEE_PERMISSIONS') {
         if (!session || !profileState.admin) return;
         setAdminPermissionOpen(true);
+        return;
+      }
+
+      if (request.type === 'DK_LIST_EMPLOYEES') {
+        if (!session || !profileState.admin) {
+          dashboardFrame.current?.contentWindow?.postMessage({
+            type: 'DK_LIST_EMPLOYEES_RESULT',
+            requestId: request.requestId,
+            success: false,
+            error: 'Admin అనుమతి అవసరం. మళ్లీ Admin Login చేయండి.'
+          }, window.location.origin);
+          return;
+        }
+        try {
+          const { data, error } = await supabase
+            .from('employees')
+            .select('id,employee_code,full_name,role,status')
+            .order('full_name', { ascending: true });
+          if (error) throw error;
+          dashboardFrame.current?.contentWindow?.postMessage({
+            type: 'DK_LIST_EMPLOYEES_RESULT',
+            requestId: request.requestId,
+            success: true,
+            data: data || []
+          }, window.location.origin);
+        } catch (error) {
+          dashboardFrame.current?.contentWindow?.postMessage({
+            type: 'DK_LIST_EMPLOYEES_RESULT',
+            requestId: request.requestId,
+            success: false,
+            error: error.message || 'Employee list load failed'
+          }, window.location.origin);
+        }
         return;
       }
 
