@@ -2060,101 +2060,158 @@ function AdminQueryInbox({ onClose }) {
 function AdminPermissionManager({ onClose }) {
   const [employees, setEmployees] = useState([]);
   const [permissions, setPermissions] = useState([]);
+  const [roles, setRoles] = useState([]);
   const [grants, setGrants] = useState([]);
+  const [rolePermissions, setRolePermissions] = useState([]);
   const [selectedEmployee, setSelectedEmployee] = useState('');
-  const [adminEmployeeId, setAdminEmployeeId] = useState('');
-  const [draft, setDraft] = useState({});
+  const [selectedRole, setSelectedRole] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [draft, setDraft] = useState({});
+
+  async function loadEmployeeAccess(employeeId, permissionList = permissions, roleList = roles) {
+    const [roleRes, grantRes] = await Promise.all([
+      supabase.from('employee_roles').select('role_id,expires_at').eq('employee_id', employeeId),
+      supabase.from('employee_permissions')
+        .select('id,employee_id,permission_id,granted,starts_at,expires_at,reason')
+        .eq('employee_id', employeeId)
+    ]);
+    if (roleRes.error) throw roleRes.error;
+    if (grantRes.error) throw grantRes.error;
+    const activeRoles = (roleRes.data || []).filter(x => !x.expires_at || new Date(x.expires_at) > new Date());
+    const chosenRole = activeRoles[0]?.role_id || '';
+    setSelectedRole(chosenRole);
+    setGrants(grantRes.data || []);
+    const next = {};
+    (permissionList || []).forEach(p => {
+      const direct = (grantRes.data || []).find(g =>
+        g.permission_id === p.id &&
+        (!g.starts_at || new Date(g.starts_at) <= new Date()) &&
+        (!g.expires_at || new Date(g.expires_at) > new Date())
+      );
+      const inherited = activeRoles.some(er =>
+        (rolePermissions || []).some(rp => rp.role_id === er.role_id && rp.permission_id === p.id)
+      );
+      next[p.id] = direct ? direct.granted === true : inherited;
+    });
+    setDraft(next);
+  }
 
   async function refresh() {
     setLoading(true); setError(''); setMessage('');
     try {
-      const [empRes, permRes, adminRes] = await Promise.all([
+      const [empRes, permRes, roleRes, rolePermRes] = await Promise.all([
         supabase.from('employees').select('id,employee_code,full_name,role,status').order('full_name'),
         supabase.from('permissions').select('id,permission_code').order('permission_code'),
-        supabase.from('employees').select('id').eq('employee_code','DKADMIN1').maybeSingle()
+        supabase.from('roles').select('id,role_code,role_name,is_system_role').order('role_name'),
+        supabase.from('role_permissions').select('role_id,permission_id')
       ]);
       if (empRes.error) throw empRes.error;
       if (permRes.error) throw permRes.error;
-      if (adminRes.error) throw adminRes.error;
+      if (roleRes.error) throw roleRes.error;
+      if (rolePermRes.error) throw rolePermRes.error;
       setEmployees(empRes.data || []);
       setPermissions(permRes.data || []);
-      setAdminEmployeeId(adminRes.data?.id || '');
-      const chosen = selectedEmployee || (empRes.data || []).find(x=>x.employee_code==='DKEMP001')?.id || empRes.data?.[0]?.id || '';
+      setRoles(roleRes.data || []);
+      setRolePermissions(rolePermRes.data || []);
+      const chosen = selectedEmployee || (empRes.data || []).find(x => x.employee_code === 'DKEMP001')?.id || empRes.data?.[0]?.id || '';
       setSelectedEmployee(chosen);
-      if (chosen) await loadGrants(chosen, permRes.data || []);
-    } catch (e) { setError('Permission వివరాలు Load కాలేదు: '+(e.message || 'Unknown error')); }
-    finally { setLoading(false); }
+      if (chosen) await loadEmployeeAccess(chosen, permRes.data || [], rolePermRes.data || []);
+    } catch (e) {
+      setError('Permission వివరాలు Load కాలేదు: ' + (e.message || 'Unknown error'));
+    } finally { setLoading(false); }
   }
-  async function loadGrants(employee, permissionList = permissions) {
-    const { data, error } = await supabase.from('employee_permissions')
-      .select('id,employee_id,permission_id,granted,starts_at,expires_at,reason')
-      .eq('employee_id', employee);
-    if (error) throw error;
-    setGrants(data || []);
-    const next = {};
-    (permissionList || []).forEach(p => {
-      const row = (data || []).find(g=>g.permission_id===p.id);
-      next[p.id] = row ? row.granted === true : false;
-    });
-    setDraft(next);
-  }
-  useEffect(()=>{ refresh(); },[]);
+
+  useEffect(() => { refresh(); }, []);
+
   async function chooseEmployee(id) {
     setSelectedEmployee(id); setLoading(true); setError(''); setMessage('');
-    try { await loadGrants(id); }
-    catch(e) { setError('Employee Permission Load కాలేదు: '+e.message); }
+    try { await loadEmployeeAccess(id); }
+    catch (e) { setError('Employee వివరాలు Load కాలేదు: ' + e.message); }
     finally { setLoading(false); }
   }
+
   async function savePermissions() {
     if (!selectedEmployee) { setError('ముందుగా Employee ఎంచుకోండి.'); return; }
-    if (!adminEmployeeId) { setError('DKADMIN1 Employee ID దొరకలేదు. Admin ID నిర్ధారించకుండా Save చేయలేదు.'); return; }
+    if (!selectedRole) { setError('Employee‌కు Role ఎంచుకోండి.'); return; }
     setLoading(true); setError(''); setMessage('');
     try {
-      for (const permission of permissions) {
-        const existing = grants.find(g=>g.permission_id===permission.id);
-        const granted = draft[permission.id] === true;
-        if (existing) {
-          if (existing.granted !== granted) {
-            const { error } = await supabase.from('employee_permissions').update({
-              granted, granted_by: adminEmployeeId, reason: 'Updated by Admin Permission Manager'
-            }).eq('id', existing.id);
-            if (error) throw error;
-          }
-        } else if (granted) {
-          const { error } = await supabase.from('employee_permissions').insert({
-            employee_id: selectedEmployee, permission_id: permission.id, granted: true,
-            granted_by: adminEmployeeId, starts_at: null, expires_at: null,
-            reason: 'Granted by Admin Permission Manager'
-          });
-          if (error) throw error;
-        }
-      }
-      setMessage('Employee Permissions Save అయ్యాయి. Employee మళ్లీ Login / Refresh చేయాలి.');
-      await loadGrants(selectedEmployee);
-    } catch(e) { setError('Save కాలేదు: '+(e.message || 'Unknown error')+' · RLS / Admin employees.manage Permission తనిఖీ చేయండి.'); }
-    finally { setLoading(false); }
+      const changes = permissions.map(p => ({
+        permission_id: p.id,
+        granted: draft[p.id] === true
+      }));
+      const { data, error: rpcError } = await supabase.rpc('admin_update_employee_access', {
+        p_employee_id: selectedEmployee,
+        p_role_id: selectedRole,
+        p_permission_changes: changes,
+        p_reason: 'Updated from Admin Employee Role & Permission Manager'
+      });
+      if (rpcError) throw rpcError;
+      if (data?.success === false) throw new Error(data.message || 'Database update failed');
+      setMessage('Role మరియు Permissions Save అయ్యాయి. Employee మళ్లీ Login / Refresh చేస్తే కొత్త Access అమలవుతుంది.');
+      await refresh();
+    } catch (e) {
+      setError('Save కాలేదు: ' + (e.message || 'Unknown error') + ' · ముందుగా ఇచ్చిన SQL Migration అమలు చేశారా తనిఖీ చేయండి.');
+    } finally { setLoading(false); }
   }
-  const current = employees.find(e=>e.id===selectedEmployee);
+
+  const current = employees.find(e => e.id === selectedEmployee);
+  const chosenRole = roles.find(r => r.id === selectedRole);
   return <div style={{position:'fixed',inset:0,zIndex:100002,background:'#07152de8',display:'flex',justifyContent:'center',alignItems:'center',padding:12}}>
-    <section style={{width:'min(900px,100%)',maxHeight:'94vh',overflow:'auto',background:'#f7f9fd',borderRadius:18,padding:18,boxShadow:'0 20px 70px #0006'}}>
-      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><div><h2 style={{margin:0,color:'#102d61'}}>Employee Role & Permission Settings</h2><p style={{margin:'5px 0',fontSize:13,color:'#667085'}}>ప్రతి Employee‌కు వేరుగా Permissions ON/OFF చేయండి</p></div><button onClick={onClose} style={{border:0,borderRadius:8,padding:'9px 14px'}}>Close ✕</button></div>
-      {error&&<p role="alert" style={{background:'#fff0f0',color:'#a12626',padding:11,borderRadius:9}}>{error}</p>}
-      {message&&<p role="status" style={{background:'#edf8f1',color:'#176b43',padding:11,borderRadius:9}}>{message}</p>}
-      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:10,marginTop:12}}>
-        <div><label style={{display:'block',fontWeight:700,fontSize:13,marginBottom:6}}>Select Employee</label><select value={selectedEmployee} onChange={e=>chooseEmployee(e.target.value)} style={{width:'100%',padding:12,border:'1px solid #cbd5e1',borderRadius:9,background:'#fff'}}><option value="">Employee ఎంచుకోండి</option>{employees.map(e=><option key={e.id} value={e.id}>{e.employee_code} · {e.full_name} · {e.role || 'No Role'}</option>)}</select></div>
-        <div style={{padding:12,borderRadius:10,background:'#eaf1fb',fontSize:13}}><b>Current Employee</b><div style={{marginTop:5}}>{current?.full_name || '—'} ({current?.employee_code || '—'})</div><div style={{color:'#52627a',marginTop:3}}>Role: {current?.role || '—'}</div></div>
+    <section style={{width:'min(960px,100%)',maxHeight:'94vh',overflow:'auto',background:'#f7f9fd',borderRadius:18,padding:18,boxShadow:'0 20px 70px #0006'}}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+        <div><h2 style={{margin:0,color:'#102d61'}}>Employee Role & Permission Settings</h2><p style={{margin:'5px 0',fontSize:13,color:'#667085'}}>ప్రతి Employee‌కు Role మరియు Permissions నిర్వహించండి</p></div>
+        <button onClick={onClose} style={{border:0,borderRadius:8,padding:'9px 14px'}}>Close ✕</button>
       </div>
-      <h3 style={{margin:'18px 0 8px',color:'#17366f'}}>Available Permissions</h3>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(260px,1fr))',gap:9}}>{permissions.map(p=>{
-        const row=grants.find(g=>g.permission_id===p.id);
-        return <label key={p.id} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,background:'#fff',border:'1px solid #e1e8f0',borderRadius:11,padding:12,cursor:'pointer'}}><span style={{minWidth:0}}><b style={{fontSize:13,overflowWrap:'anywhere'}}>{p.permission_code}</b><small style={{display:'block',color:'#7b8794',marginTop:3}}>{row?'Employee-specific setting':'No employee-specific setting'}</small></span><input type="checkbox" checked={draft[p.id]===true} onChange={e=>setDraft(v=>({...v,[p.id]:e.target.checked}))} style={{width:21,height:21,accentColor:'#176b43'}}/></label>;
-      })}</div>
-      {!permissions.length&&!loading&&<p style={{color:'#667085'}}>Permissions లేవు లేదా చదవలేకపోయాం.</p>}
-      <div style={{display:'flex',gap:9,justifyContent:'flex-end',flexWrap:'wrap',marginTop:18}}><button onClick={refresh} disabled={loading} style={{padding:'11px 15px',border:0,borderRadius:9,background:'#e6edf7',color:'#17366f'}}>Refresh</button><button onClick={savePermissions} disabled={loading||!selectedEmployee} style={{padding:'11px 18px',border:0,borderRadius:9,background:'#176b43',color:'#fff',fontWeight:800}}>{loading?'Saving...':'Save Permissions'}</button></div>
-      <p style={{fontSize:11,color:'#7b8794',lineHeight:1.55,marginTop:14}}>గమనిక: ఇది Employee-specific Permission Grant నిర్వహిస్తుంది. Role‌కు సంబంధించిన Permissions వేరుగా Role Permissions‌లో ఉంటాయి. Role ద్వారా ఇప్పటికే వచ్చిన Permission‌ను OFF చేయాలంటే has_permission RPCలో employee-level denial precedence కూడా ఉండాలి; ఆ ప్రవర్తన ఈ UI ద్వారా ఊహించి మార్చబడదు.</p>
+      {error && <p role="alert" style={{background:'#fff0f0',color:'#a12626',padding:11,borderRadius:9}}>{error}</p>}
+      {message && <p role="status" style={{background:'#edf8f1',color:'#176b43',padding:11,borderRadius:9}}>{message}</p>}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:10,marginTop:12}}>
+        <div><label style={{display:'block',fontWeight:700,fontSize:13,marginBottom:6}}>Select Employee</label>
+          <select value={selectedEmployee} onChange={e=>chooseEmployee(e.target.value)} style={{width:'100%',padding:12,border:'1px solid #cbd5e1',borderRadius:9,background:'#fff'}}>
+            <option value="">Employee ఎంచుకోండి</option>{employees.map(e=><option key={e.id} value={e.id}>{e.employee_code} · {e.full_name} · {e.role || 'No Role'}</option>)}
+          </select>
+        </div>
+        <div><label style={{display:'block',fontWeight:700,fontSize:13,marginBottom:6}}>Change Employee Role</label>
+          <select value={selectedRole} onChange={e=>{
+            const nextRole = e.target.value;
+            setSelectedRole(nextRole);
+            const nextDraft = {};
+            permissions.forEach(p => {
+              const direct = grants.find(g => g.permission_id === p.id && (!g.starts_at || new Date(g.starts_at) <= new Date()) && (!g.expires_at || new Date(g.expires_at) > new Date()));
+              nextDraft[p.id] = direct
+                ? direct.granted === true
+                : rolePermissions.some(rp => rp.role_id === nextRole && rp.permission_id === p.id);
+            });
+            setDraft(nextDraft);
+          }} style={{width:'100%',padding:12,border:'1px solid #cbd5e1',borderRadius:9,background:'#fff'}}>
+            <option value="">Role ఎంచుకోండి</option>{roles.map(r=><option key={r.id} value={r.id}>{r.role_name} ({r.role_code})</option>)}
+          </select>
+        </div>
+      </div>
+      <div style={{padding:12,borderRadius:10,background:'#eaf1fb',fontSize:13,marginTop:10}}>
+        <b>Selected Employee:</b> {current?.full_name || '—'} ({current?.employee_code || '—'})
+        <div style={{color:'#52627a',marginTop:3}}>Current Role: {current?.role || '—'} · Selected Role: {chosenRole?.role_name || '—'}</div>
+      </div>
+      <h3 style={{margin:'18px 0 8px',color:'#17366f'}}>Effective Permissions — ON / OFF</h3>
+      <p style={{fontSize:12,color:'#667085',marginTop:0}}>Role ద్వారా వచ్చిన Permission‌ను OFF చేస్తే Employee-specific Denyగా Save అవుతుంది. ON చేస్తే Employee-specific Allowగా Save అవుతుంది.</p>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(260px,1fr))',gap:9}}>
+        {permissions.map(p => {
+          const direct = grants.find(g => g.permission_id === p.id && (!g.starts_at || new Date(g.starts_at) <= new Date()) && (!g.expires_at || new Date(g.expires_at) > new Date()));
+          const inherited = rolePermissions.some(rp => rp.role_id === selectedRole && rp.permission_id === p.id);
+          return <label key={p.id} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,background:'#fff',border:'1px solid #e1e8f0',borderRadius:11,padding:12,cursor:'pointer'}}>
+            <span style={{minWidth:0}}><b style={{fontSize:13,overflowWrap:'anywhere'}}>{p.permission_code}</b>
+              <small style={{display:'block',color:'#7b8794',marginTop:3}}>{direct ? (direct.granted ? 'Employee Allow Override' : 'Employee Deny Override') : inherited ? 'Role Permission' : 'No Role Grant'}</small>
+            </span>
+            <input type="checkbox" checked={draft[p.id] === true} onChange={e=>setDraft(v=>({...v,[p.id]:e.target.checked}))} style={{width:21,height:21,accentColor:'#176b43'}}/>
+          </label>;
+        })}
+      </div>
+      <div style={{display:'flex',gap:9,justifyContent:'flex-end',flexWrap:'wrap',marginTop:18}}>
+        <button onClick={refresh} disabled={loading} style={{padding:'11px 15px',border:0,borderRadius:9,background:'#e6edf7',color:'#17366f'}}>Refresh</button>
+        <button onClick={savePermissions} disabled={loading||!selectedEmployee||!selectedRole} style={{padding:'11px 18px',border:0,borderRadius:9,background:'#176b43',color:'#fff',fontWeight:800}}>{loading?'Saving...':'Save Role & Permissions'}</button>
+      </div>
+      <p style={{fontSize:11,color:'#7b8794',lineHeight:1.55,marginTop:14}}>గమనిక: ఈ Manager Database RPC ద్వారా Role మరియు Permission మార్పులను ఒకే transaction‌లో Save చేస్తుంది. RPC అమలు చేసే ముందు SQL Migration‌ను Supabase SQL Editor‌లో Run చేయాలి.</p>
     </section>
   </div>;
 }
