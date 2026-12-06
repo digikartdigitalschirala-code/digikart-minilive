@@ -89,7 +89,7 @@
       <h2>♟ Employee Management</h2>
       <p>సిబ్బంది వివరాలు నిర్వహణ</p>
     </div>
-    <button class="employee-btn" id="openEmployeeForm" type="button">＋ Add Employee</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="employee-btn secondary" id="openEmployeePermissions" type="button">⚙ Role & Permissions</button><button class="employee-btn" id="openEmployeeForm" type="button">＋ Add Employee</button></div>
   </div>
   <div class="employee-panel">
     <div class="employee-tools">
@@ -348,6 +348,9 @@
     message.style.display = 'none';
     message.textContent = '';
   }
+  document.getElementById('openEmployeePermissions').addEventListener('click', function(){
+    window.parent.postMessage({ type: 'DK_OPEN_EMPLOYEE_PERMISSIONS' }, window.location.origin);
+  });
   document.getElementById('openEmployeeForm').addEventListener('click', function(){
     modal.classList.add('open');
     document.getElementById('empId').focus();
