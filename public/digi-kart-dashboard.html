@@ -46,6 +46,12 @@
 .employee-status{display:inline-flex;margin-top:8px;padding:3px 9px;border-radius:20px;background:#e8f7ee;color:#187044;font-size:11px;font-weight:700}
 .employee-status.inactive{background:#fff1f0;color:#a33}.employee-card-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}.employee-card-actions .employee-btn{font-size:11px;padding:7px 9px}
 .employee-empty{background:#fff;border:1px dashed #cbd7e6;border-radius:12px;padding:28px;text-align:center;color:#66758c}
+
+.employee-role-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;border:1px solid var(--line);border-radius:10px;padding:10px;background:#fff}
+.employee-role-option{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650;padding:5px 2px;cursor:pointer}
+.employee-role-option input{width:16px;height:16px;accent-color:#1765e8}
+.employee-toast.success{display:block;background:#e9f9ef;color:#176b43;border:1px solid #a9dfbd;padding:11px 13px;border-radius:10px}
+.employee-toast.error{display:block;background:#fff0f0;color:#a12626;border:1px solid #f1b8b8;padding:11px 13px;border-radius:10px}
 </style>
 </head>
 <body><div class="app">
@@ -111,22 +117,27 @@
 <div class="employee-modal" id="employeeModal" role="dialog" aria-modal="true" aria-labelledby="employeeDialogTitle">
   <div class="employee-dialog">
     <h3 id="employeeDialogTitle">Add New Employee</h3>
-    <p class="hint">వివరాలు నమోదు చేసి Preview చూడండి. ఇప్పుడే Database‌లో సేవ్ చేయబడదు.</p>
+    <p class="hint">వివరాలు నమోదు చేసి Preview చూసి, తరువాత Create Employee & Save క్లిక్ చేయండి.</p>
     <form id="employeePreviewForm">
       <div class="employee-form">
         <div class="employee-field"><label for="empId">Employee ID *</label><input id="empId" required placeholder="ఉదా: DKEMP001"></div>
         <div class="employee-field"><label for="empName">Full Name *</label><input id="empName" required placeholder="Employee పేరు"></div>
         <div class="employee-field"><label for="empMobile">Mobile Number *</label><input id="empMobile" required inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="10 digit mobile"></div>
         <div class="employee-field"><label for="empDesignation">Designation *</label><input id="empDesignation" required placeholder="ఉదా: Sales Executive"></div>
-        <div class="employee-field"><label for="empRole">Role *</label><select id="empRole" required><option value="">Select Role</option><option>Manager</option><option>Sales</option><option>Service</option><option>Accounts</option></select></div>
+        <div class="employee-field" style="grid-column:1/-1"><label>Employee Roles * — ఒకటి లేదా అంతకంటే ఎక్కువ ఎంచుకోండి</label><div class="employee-role-options" id="empRoleOptions">
+          <label class="employee-role-option"><input type="checkbox" name="empRoles" value="manager"> Manager</label>
+          <label class="employee-role-option"><input type="checkbox" name="empRoles" value="sales"> Sales</label>
+          <label class="employee-role-option"><input type="checkbox" name="empRoles" value="service"> Service</label>
+          <label class="employee-role-option"><input type="checkbox" name="empRoles" value="accounts"> Accounts</label>
+        </div></div>
         <div class="employee-field"><label for="empSalary">Monthly Salary (₹) *</label><input id="empSalary" type="number" min="0" required placeholder="ఉదా: 10000"></div>
-        <div class="employee-field"><label for="empPassword">Login Password *</label><input id="empPassword" type="password" required minlength="6" placeholder="కనీసం 6 అక్షరాలు"></div>
+        <div class="employee-field"><label for="empPassword">Login Password *</label><input id="empPassword" type="password" required minlength="8" placeholder="కనీసం 6 అక్షరాలు"></div>
         <div class="employee-field"><label for="empStatus">Status</label><select id="empStatus"><option>Active</option><option>Inactive</option></select></div>
       </div>
       <div class="employee-toast" id="employeePreviewMessage" role="status"></div>
       <div class="employee-form-actions">
         <button class="employee-btn secondary" id="closeEmployeeForm" type="button">Cancel</button>
-        <button class="employee-btn" type="submit">Preview Details</button>
+        <button class="employee-btn" id="employeeSubmitButton" type="submit">Preview Details</button>
       </div>
     </form>
   </div>
@@ -470,39 +481,79 @@
   requestPerformance();
   document.getElementById('backFromReopens').addEventListener('click', function(){ showPage('dashboard'); });
 
+  let employeePreviewReady = false;
+  let employeeCreateInProgress = false;
+  function selectedEmployeeRoles(){
+    return Array.from(document.querySelectorAll('input[name="empRoles"]:checked')).map(function(el){return el.value;});
+  }
+  function setEmployeeMessage(text, kind){
+    message.textContent=text;
+    message.className='employee-toast '+(kind||'');
+    message.style.display='block';
+  }
   function closeModal(){
+    if(employeeCreateInProgress) return;
     modal.classList.remove('open');
     form.reset();
-    message.style.display = 'none';
-    message.textContent = '';
+    message.style.display='none'; message.textContent=''; message.className='employee-toast';
+    employeePreviewReady=false;
+    document.getElementById('employeeSubmitButton').textContent='Preview Details';
   }
   document.getElementById('openEmployeeForm').addEventListener('click', function(){
     modal.classList.add('open');
     document.getElementById('empId').focus();
   });
   document.getElementById('closeEmployeeForm').addEventListener('click', closeModal);
-  // Keep Add Employee form open when clicking outside or pressing Escape.
-  // It closes only when the user presses the Cancel button.
-
+  // This modal intentionally stays open on backdrop click and Escape; Cancel alone closes it.
 
   form.addEventListener('submit', function(event){
     event.preventDefault();
+    if(employeeCreateInProgress) return;
     if(!form.reportValidity()) return;
+    const roles=selectedEmployeeRoles();
+    if(!roles.length){ setEmployeeMessage('కనీసం ఒక Employee Role ఎంచుకోండి.','error'); return; }
     const details = {
-      id: document.getElementById('empId').value.trim(),
+      employeeId: document.getElementById('empId').value.trim().toUpperCase(),
       name: document.getElementById('empName').value.trim(),
-      mobile: document.getElementById('empMobile').value.trim(),
+      mobileNumber: document.getElementById('empMobile').value.trim(),
       designation: document.getElementById('empDesignation').value.trim(),
-      role: document.getElementById('empRole').value,
-      salary: document.getElementById('empSalary').value,
-      status: document.getElementById('empStatus').value
+      roles: roles,
+      monthlySalary: Number(document.getElementById('empSalary').value),
+      password: document.getElementById('empPassword').value,
+      status: document.getElementById('empStatus').value.toLowerCase()
     };
-    message.textContent = 'Preview మాత్రమే: ' + details.name + ' (' + details.id + ') · ' +
-      details.role + ' · ₹' + Number(details.salary).toLocaleString('en-IN') +
-      ' · ' + details.status + '. Database‌లో సేవ్ కాలేదు; Login account కూడా సృష్టించబడలేదు.';
-    message.style.display = 'block';
-    document.getElementById('empPassword').value = '';
+    if(!employeePreviewReady){
+      setEmployeeMessage('Preview: '+details.name+' ('+details.employeeId+') · '+roles.map(r=>r.charAt(0).toUpperCase()+r.slice(1)).join(' + ')+' · ₹'+details.monthlySalary.toLocaleString('en-IN')+' · '+details.status+'. సరైతే మళ్లీ క్లిక్ చేసి Create Employee & Save చేయండి.','');
+      employeePreviewReady=true;
+      document.getElementById('employeeSubmitButton').textContent='Create Employee & Save';
+      return;
+    }
+    employeeCreateInProgress=true;
+    const button=document.getElementById('employeeSubmitButton');
+    button.disabled=true; button.textContent='Creating Employee…';
+    setEmployeeMessage('Employee Login Account మరియు Roles Database‌లో Save అవుతున్నాయి…','');
+    sendToApp('DK_CREATE_EMPLOYEE',details);
   });
+
+  window.addEventListener('message', function(event){
+    if(event.origin!==window.location.origin) return;
+    const msg=event.data||{};
+    if(msg.type==='DK_CREATE_EMPLOYEE_RESULT'){
+      const button=document.getElementById('employeeSubmitButton');
+      employeeCreateInProgress=false;
+      button.disabled=false;
+      if(msg.success){
+        setEmployeeMessage('✓ Employee Account విజయవంతంగా Create అయింది! Employee ID: '+(msg.data?.employeeId||document.getElementById('empId').value.trim().toUpperCase()),'success');
+        form.reset(); employeePreviewReady=false; button.textContent='Preview Details';
+        loadEmployees();
+        setTimeout(function(){ modal.classList.remove('open'); message.style.display='none'; },1600);
+      } else {
+        button.textContent='Create Employee & Save';
+        setEmployeeMessage('Save కాలేదు: '+(msg.error||msg.data?.error||'Unknown error'),'error');
+      }
+    }
+  });
+
 })();
 </script>
 
