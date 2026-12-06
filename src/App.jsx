@@ -2068,6 +2068,7 @@ function AdminPermissionManager({ onClose }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [saveSuccess, setSaveSuccess] = useState(false);
   const [draft, setDraft] = useState({});
 
   async function loadEmployeeAccess(employeeId, permissionList = permissions, rolePermissionList = rolePermissions, roleList = roles) {
@@ -2138,7 +2139,7 @@ function AdminPermissionManager({ onClose }) {
   async function savePermissions() {
     if (!selectedEmployee) { setError('ముందుగా Employee ఎంచుకోండి.'); return; }
     if (!selectedRoleIds.length) { setError('కనీసం ఒక Role ఎంచుకోండి.'); return; }
-    setLoading(true); setError(''); setMessage('');
+    setLoading(true); setError(''); setMessage(''); setSaveSuccess(false);
     try {
       const changes = permissions.map(p => ({
         permission_id: p.id,
@@ -2152,10 +2153,12 @@ function AdminPermissionManager({ onClose }) {
       });
       if (rpcError) throw rpcError;
       if (data?.success === false) throw new Error(data.message || 'Database update failed');
-      setMessage('Role మరియు Permissions Save అయ్యాయి. Employee మళ్లీ Login / Refresh చేస్తే కొత్త Access అమలవుతుంది.');
       await refresh();
+      setMessage('Role మరియు Permissions విజయవంతంగా Save అయ్యాయి!');
+      setSaveSuccess(true);
     } catch (e) {
-      setError('Save కాలేదు: ' + (e.message || 'Unknown error') + ' · ముందుగా ఇచ్చిన SQL Migration అమలు చేశారా తనిఖీ చేయండి.');
+      setSaveSuccess(false);
+      setError('Save కాలేదు: ' + (e.message || 'Unknown error') + ' · SQL Migration అమలైందో తనిఖీ చేయండి.');
     } finally { setLoading(false); }
   }
 
@@ -2168,7 +2171,13 @@ function AdminPermissionManager({ onClose }) {
         <button onClick={onClose} style={{border:0,borderRadius:8,padding:'9px 14px'}}>Close ✕</button>
       </div>
       {error && <p role="alert" style={{background:'#fff0f0',color:'#a12626',padding:11,borderRadius:9}}>{error}</p>}
-      {message && <p role="status" style={{background:'#edf8f1',color:'#176b43',padding:11,borderRadius:9}}>{message}</p>}
+      {message && <div role="status" aria-live="polite" style={{display:'flex',alignItems:'center',gap:12,background:'#e9f9ef',border:'1px solid #9bd9b2',color:'#176b43',padding:'13px 15px',borderRadius:12,marginTop:12,boxShadow:'0 5px 18px #176b4320',animation:'dkSavePop .42s cubic-bezier(.2,.8,.2,1) both'}}>
+        <style>{`@keyframes dkSavePop{0%{opacity:0;transform:translateY(-12px) scale(.96)}65%{opacity:1;transform:translateY(2px) scale(1.02)}100%{opacity:1;transform:translateY(0) scale(1)}}@keyframes dkSaveRing{0%{transform:scale(.55);opacity:.2}70%{transform:scale(1.12);opacity:1}100%{transform:scale(1)}}@keyframes dkSaveTick{0%{stroke-dashoffset:30}100%{stroke-dashoffset:0}}`}</style>
+        <span style={{width:38,height:38,minWidth:38,borderRadius:'50%',background:'#1c9b58',display:'grid',placeItems:'center',animation:'dkSaveRing .5s ease-out both'}}>
+          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7" stroke="#fff" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="30" style={{animation:'dkSaveTick .45s .15s ease-out both'}}/></svg>
+        </span>
+        <span><b style={{display:'block',fontSize:14}}>SAVE SUCCESS</b><span style={{fontSize:13}}>{message}</span></span>
+      </div>}
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:10,marginTop:12}}>
         <div><label style={{display:'block',fontWeight:700,fontSize:13,marginBottom:6}}>Select Employee</label>
           <select value={selectedEmployee} onChange={e=>chooseEmployee(e.target.value)} style={{width:'100%',padding:12,border:'1px solid #cbd5e1',borderRadius:9,background:'#fff'}}>
@@ -2214,7 +2223,7 @@ function AdminPermissionManager({ onClose }) {
       </div>
       <div style={{display:'flex',gap:9,justifyContent:'flex-end',flexWrap:'wrap',marginTop:18}}>
         <button onClick={refresh} disabled={loading} style={{padding:'11px 15px',border:0,borderRadius:9,background:'#e6edf7',color:'#17366f'}}>Refresh</button>
-        <button onClick={savePermissions} disabled={loading||!selectedEmployee||!selectedRoleIds.length} style={{padding:'11px 18px',border:0,borderRadius:9,background:'#176b43',color:'#fff',fontWeight:800}}>{loading?'Saving...':'Save Role & Permissions'}</button>
+        <button onClick={savePermissions} disabled={loading||!selectedEmployee||!selectedRoleIds.length} style={{padding:'11px 18px',border:0,borderRadius:9,background:'#176b43',color:'#fff',fontWeight:800}}>{loading?'Saving... Please wait':'✓ Save Role & Permissions'}</button>
       </div>
       <p style={{fontSize:11,color:'#7b8794',lineHeight:1.55,marginTop:14}}>గమనిక: ఈ Manager Database RPC ద్వారా Role మరియు Permission మార్పులను ఒకే transaction‌లో Save చేస్తుంది. RPC అమలు చేసే ముందు SQL Migration‌ను Supabase SQL Editor‌లో Run చేయాలి.</p>
     </section>
