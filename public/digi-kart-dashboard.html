@@ -44,7 +44,7 @@
 .employee-record strong{display:block;color:#17366f;font-size:14px}
 .employee-record .employee-meta{font-size:12px;color:#66758c;line-height:1.7;margin-top:5px}
 .employee-status{display:inline-flex;margin-top:8px;padding:3px 9px;border-radius:20px;background:#e8f7ee;color:#187044;font-size:11px;font-weight:700}
-.employee-status.inactive{background:#fff1f0;color:#a33}
+.employee-status.inactive{background:#fff1f0;color:#a33}.employee-card-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}.employee-card-actions .employee-btn{font-size:11px;padding:7px 9px}
 .employee-empty{background:#fff;border:1px dashed #cbd7e6;border-radius:12px;padding:28px;text-align:center;color:#66758c}
 </style>
 </head>
@@ -97,7 +97,7 @@
       <h2>♟ Employee Management</h2>
       <p>సిబ్బంది వివరాలు నిర్వహణ</p>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="employee-btn secondary" id="openEmployeePermissions" type="button">⚙ Role & Permissions</button><button class="employee-btn" id="openEmployeeForm" type="button">＋ Add Employee</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="employee-btn" id="openEmployeeForm" type="button">＋ Add Employee</button></div>
   </div>
   <div class="employee-panel">
     <div class="employee-tools">
@@ -132,6 +132,24 @@
   </div>
 </div>
 
+<div class="employee-modal" id="passwordResetModal" role="dialog" aria-modal="true" aria-labelledby="passwordResetTitle">
+  <div class="employee-dialog">
+    <h3 id="passwordResetTitle">Reset Employee Password</h3>
+    <p class="hint" id="passwordResetEmployee"></p>
+    <form id="passwordResetForm">
+      <div class="employee-form">
+        <div class="employee-field"><label for="resetPassword">New Password *</label><input id="resetPassword" type="password" minlength="8" required autocomplete="new-password" placeholder="కనీసం 8 అక్షరాలు"></div>
+        <div class="employee-field"><label for="resetPasswordConfirm">Confirm New Password *</label><input id="resetPasswordConfirm" type="password" minlength="8" required autocomplete="new-password" placeholder="మళ్లీ Password నమోదు చేయండి"></div>
+      </div>
+      <div class="employee-toast" id="passwordResetMessage" role="status" aria-live="polite"></div>
+      <div class="employee-form-actions">
+        <button class="employee-btn secondary" id="cancelPasswordReset" type="button">Cancel</button>
+        <button class="employee-btn" id="submitPasswordReset" type="submit">Reset Password</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 </main>
 <nav class="bottomnav"><a class="active" href="#"><b>⌂</b>Home</a><a href="#"><b>⚑</b>Leads</a><a href="#"><b>🛒</b>Sales</a><a href="#"><b>▤</b>Reports</a><a href="#"><b>☻</b>Profile</a></nav>
 </div>
@@ -145,6 +163,10 @@
   const employeeList = document.getElementById('employeeList');
   const employeeListMessage = document.getElementById('employeeListMessage');
   const employeeSearch = document.getElementById('employeeSearch');
+  const passwordResetModal = document.getElementById('passwordResetModal');
+  const passwordResetForm = document.getElementById('passwordResetForm');
+  const passwordResetMessage = document.getElementById('passwordResetMessage');
+  let passwordResetEmployee = null;
   let employeeRecords = [];
 
   const reopens = document.getElementById('reopenView');
@@ -197,10 +219,41 @@
       meta.textContent=(item.employee_code || 'No Employee ID')+' · Role: '+(item.role || 'Not assigned');
       const status=document.createElement('span'); status.className='employee-status'+(String(item.status||'').toLowerCase()!=='active'?' inactive':'');
       status.textContent=item.status || 'Status not set';
-      card.append(name,meta,status); employeeList.append(card);
+      const actions=document.createElement('div'); actions.className='employee-card-actions';
+      const editRole=document.createElement('button'); editRole.type='button'; editRole.className='employee-btn secondary'; editRole.textContent='✎ Edit Role & Permissions';
+      editRole.addEventListener('click',function(){ sendToApp('DK_OPEN_EMPLOYEE_PERMISSIONS',{employeeId:item.id}); });
+      const reset=document.createElement('button'); reset.type='button'; reset.className='employee-btn secondary'; reset.textContent='🔐 Reset Password';
+      reset.addEventListener('click',function(){ openPasswordReset(item); });
+      actions.append(editRole,reset);
+      card.append(name,meta,status,actions); employeeList.append(card);
     });
   }
   if(employeeSearch) employeeSearch.addEventListener('input', function(){ renderEmployees(employeeRecords); });
+
+  function openPasswordReset(employee){
+    passwordResetEmployee = employee;
+    document.getElementById('passwordResetEmployee').textContent =
+      (employee.full_name || employee.employee_code)+' · '+employee.employee_code;
+    passwordResetForm.reset();
+    passwordResetMessage.style.display='none';
+    passwordResetModal.classList.add('show');
+  }
+  document.getElementById('cancelPasswordReset').addEventListener('click',function(){
+    passwordResetModal.classList.remove('show');
+    passwordResetEmployee=null;
+  });
+  passwordResetForm.addEventListener('submit',function(event){
+    event.preventDefault();
+    if(!passwordResetEmployee) return;
+    const pass=document.getElementById('resetPassword').value;
+    const confirm=document.getElementById('resetPasswordConfirm').value;
+    if(pass.length<8){ passwordResetMessage.textContent='Password కనీసం 8 అక్షరాలు ఉండాలి.'; passwordResetMessage.style.display='block'; return; }
+    if(pass!==confirm){ passwordResetMessage.textContent='రెండు Passwordలు సరిపోలడం లేదు.'; passwordResetMessage.style.display='block'; return; }
+    const submit=document.getElementById('submitPasswordReset');
+    submit.disabled=true; submit.textContent='Resetting...';
+    passwordResetMessage.style.display='none';
+    sendToApp('DK_RESET_EMPLOYEE_PASSWORD',{employeeId:passwordResetEmployee.id,newPassword:pass});
+  });
 
   function loadReopens(){
     reopenMessage.textContent = 'Pending requests లోడ్ అవుతున్నాయి…';
@@ -226,6 +279,20 @@
   window.addEventListener('message', function(event){
     if(event.origin !== window.location.origin) return;
     const msg=event.data||{};
+    if(msg.type==='DK_RESET_EMPLOYEE_PASSWORD_RESULT'){
+      const submit=document.getElementById('submitPasswordReset');
+      submit.disabled=false; submit.textContent='Reset Password';
+      passwordResetMessage.style.display='block';
+      if(msg.success){
+        passwordResetMessage.textContent='✓ Password విజయవంతంగా Reset అయింది.';
+        passwordResetMessage.style.background='#e9f9ef'; passwordResetMessage.style.color='#176b43';
+        document.getElementById('resetPassword').value='';
+        document.getElementById('resetPasswordConfirm').value='';
+      } else {
+        passwordResetMessage.textContent='Reset కాలేదు: '+(msg.error||'Unknown error');
+        passwordResetMessage.style.background='#fff0f0'; passwordResetMessage.style.color='#a12626';
+      }
+    }
     if(msg.type==='DK_LIST_EMPLOYEES_RESULT'){
       if(msg.success){
         employeeListMessage.textContent='మొత్తం Employees: '+(msg.data||[]).length;
@@ -397,9 +464,6 @@
     message.style.display = 'none';
     message.textContent = '';
   }
-  document.getElementById('openEmployeePermissions').addEventListener('click', function(){
-    window.parent.postMessage({ type: 'DK_OPEN_EMPLOYEE_PERMISSIONS' }, window.location.origin);
-  });
   document.getElementById('openEmployeeForm').addEventListener('click', function(){
     modal.classList.add('open');
     document.getElementById('empId').focus();
