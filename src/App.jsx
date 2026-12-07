@@ -135,7 +135,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
   const [rescheduleDrafts, setRescheduleDrafts] = useState({});
   const [expandedFollowupLead, setExpandedFollowupLead] = useState({});
-  const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:'', wifi_required:false, wifi_provider:'', wifi_provider_name:'', wifi_provider_phone:'', wifi_price:'', wifi_location_url:'', wifi_remarks:''});
+  const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, service_center_id:'', service_center_name:'', service_center_phone:'', serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:'', wifi_required:false, wifi_provider:'', wifi_provider_name:'', wifi_provider_phone:'', wifi_price:'', wifi_location_url:'', wifi_remarks:''});
   const [saleLeadId, setSaleLeadId] = useState('');
   const [saleCustomerSearch, setSaleCustomerSearch] = useState('');
   const [saleItems, setSaleItems] = useState([emptySaleItem()]);
@@ -231,7 +231,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       supabase.from('employee_admin_queries').select('id,subject,message,status,admin_reply,created_at,replied_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
       canViewSales ? supabase.from('sales').select('id,sale_code,lead_id,customer_id,sale_date,sale_closer_id,entered_by,status,remarks,created_at,customer:customers(full_name,mobile_number),items:sale_items(*)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canIncentives ? supabase.from('incentive_allocations').select('id,incentive_record_id,employee_id,allocation_type,percentage,amount,created_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
-      canInstall ? supabase.from('service_centers').select('id,company_name,phone_number,is_active').eq('is_active',true).order('company_name',{ascending:true}) : Promise.resolve({data:[],error:null})
+      (canInstall || canSales) ? supabase.from('service_centers').select('id,company_name,phone_number,is_active').eq('is_active',true).order('company_name',{ascending:true}) : Promise.resolve({data:[],error:null})
     ]);
     // WiFi installation requests and their repeated provider follow-ups. These tables are added by the separate WiFi migration.
     {
@@ -1297,6 +1297,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         if (Number(item.quantity) < 1 || !Number.isFinite(Number(item.unit_price)) || Number(item.unit_price) < 0) throw new Error(`Product ${index + 1}: Quantity / Price సరిచూడండి.`);
         if (!Number.isFinite(Number(item.down_payment || 0)) || Number(item.down_payment || 0) < 0) throw new Error(`Product ${index + 1}: Down Payment సరిగా నమోదు చేయండి.`);
         if (item.installation && (!item.installation_address.trim() || !item.contact.trim())) throw new Error(`Product ${index + 1}: Installation కోసం Address మరియు Contact తప్పనిసరి.`);
+        if (item.installation && (!item.service_center_name.trim() || !item.service_center_phone.trim())) throw new Error(`Product ${index + 1}: Installation కోసం Service Center మరియు Phone Number ఎంచుకోండి.`);
         if (item.exchange && (!item.old_product_name.trim() || !item.old_brand_model.trim() || !item.old_condition.trim() || !item.old_description.trim())) throw new Error(`Product ${index + 1}: Exchange పాత Product వివరాలన్నీ తప్పనిసరి.`);
         if (item.wifi_required && !['jio','airtel','local'].includes(item.wifi_provider)) throw new Error(`Product ${index + 1}: WiFi Provider ఎంచుకోండి.`);
         if (item.wifi_required && !/^\d{10}$/.test(String(item.wifi_provider_phone || '').replace(/\D/g,''))) throw new Error(`Product ${index + 1}: Provider 10-digit Phone Number తప్పనిసరి.`);
@@ -1323,6 +1324,39 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       });
       if (error) throw error;
       const resultItems = Array.isArray(data?.items) ? data.items : [];
+      let installationServiceWarning = '';
+      const selectedServiceItems = resultItems.map((resultItem, index) => ({
+        resultItem, draft: saleItems[index]
+      })).filter(({resultItem, draft}) => draft?.installation && draft?.service_center_name && resultItem?.sale_item_id);
+      if (selectedServiceItems.length) {
+        try {
+          const saleItemIds = selectedServiceItems.map(x => x.resultItem.sale_item_id);
+          const { data: taskRows, error: taskLookupError } = await supabase
+            .from('installation_tasks').select('id,sale_item_id').in('sale_item_id', saleItemIds);
+          if (taskLookupError) throw taskLookupError;
+          const taskBySaleItem = Object.fromEntries((taskRows || []).map(task => [task.sale_item_id, task]));
+          const serviceCasePayload = selectedServiceItems.map(({resultItem, draft}) => {
+            const task = taskBySaleItem[resultItem.sale_item_id];
+            if (!task) return null;
+            return {
+              task_id: task.id,
+              service_center_name: draft.service_center_name.trim(),
+              service_center_phone: String(draft.service_center_phone || '').trim(),
+              updated_by: employeeId,
+              updated_at: new Date().toISOString()
+            };
+          }).filter(Boolean);
+          if (serviceCasePayload.length !== selectedServiceItems.length) {
+            throw new Error('కొన్ని Installation Tasks ఇంకా Create కాలేదు. Admin‌తో తనిఖీ చేయండి.');
+          }
+          const { error: serviceCaseError } = await supabase
+            .from('installation_service_cases')
+            .upsert(serviceCasePayload, { onConflict: 'task_id' });
+          if (serviceCaseError) throw serviceCaseError;
+        } catch (serviceError) {
+          installationServiceWarning = ` Installation Task Service Center వివరాలు Save కాలేదు: ${serviceError.message}. Sale మాత్రం Save అయింది. Installation Deskలో వివరాలు నమోదు చేయండి.`;
+        }
+      }
       let wifiSaveWarning = '';
       const wifiPayload = resultItems.map((resultItem, index) => {
         const draft = saleItems[index];
@@ -1352,7 +1386,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       const installCount = resultItems.filter(x => x.installation_task_created).length;
       const exchangeCount = resultItems.filter(x => x.exchange_status === 'pending').length;
       const receivedCount = resultItems.filter(x => x.exchange_status === 'received').length;
-      setSaleSuccess({saleCode:data?.sale_code || 'Saved',customerName:customerFor(chosenLead)?.full_name || 'Customer',mobile:customerFor(chosenLead)?.mobile_number || '—',products:resultItems.length,installationCount:installCount,exchangeCount,receivedCount,wifiCount:wifiPayload.length-(wifiSaveWarning?wifiPayload.length:0),warning:wifiSaveWarning});
+      setSaleSuccess({saleCode:data?.sale_code || 'Saved',customerName:customerFor(chosenLead)?.full_name || 'Customer',mobile:customerFor(chosenLead)?.mobile_number || '—',products:resultItems.length,installationCount:installCount,exchangeCount,receivedCount,wifiCount:wifiPayload.length-(wifiSaveWarning?wifiPayload.length:0),warning:[installationServiceWarning,wifiSaveWarning].filter(Boolean).join(' ')});
       setSaleLeadId(''); setSaleCustomerSearch(''); setSaleItems([emptySaleItem()]);
       await loadData();
     } catch(err) {
@@ -1808,7 +1842,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <div>{label('Down Payment')}<input type="number" min="0" step="0.01" value={item.down_payment} onChange={e=>updateSaleItem(index,{down_payment:e.target.value})} style={field}/></div>
           </div>
           <div style={{display:'flex',gap:18,flexWrap:'wrap',margin:'13px 0'}}><label><input type="checkbox" checked={item.installation} onChange={e=>toggleSaleItemInstallation(index,e.target.checked)}/> Installation Required</label><label><input type="checkbox" checked={item.exchange} onChange={e=>updateSaleItem(index,{exchange:e.target.checked,old_received:false})}/> Old Product Exchange?</label><label style={{fontWeight:800,color:'#087e8b'}}><input type="checkbox" checked={item.wifi_required} onChange={e=>updateSaleItem(index,{wifi_required:e.target.checked})}/> 📶 WiFi Required?</label></div>
-          {item.installation&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10,marginBottom:12}}><div>{label('Serial Number')}<input value={item.serial} onChange={e=>updateSaleItem(index,{serial:e.target.value})} style={field}/></div><div>{label('Order Reference')}<input value={item.order_ref} onChange={e=>updateSaleItem(index,{order_ref:e.target.value})} style={field}/></div><div>{label('Customer Contact *')}<input required value={item.contact} onChange={e=>updateSaleItem(index,{contact:e.target.value})} style={field}/></div><div style={{gridColumn:'1/-1'}}>{label('Installation Address *')}<textarea required value={item.installation_address} onChange={e=>updateSaleItem(index,{installation_address:e.target.value})} style={{...field,minHeight:60}}/></div></div>}
+          {item.installation&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10,marginBottom:12}}>
+            <div>{label('Service Center Company *')}<select required value={item.service_center_id} onChange={e=>{const center=serviceCenters.find(x=>x.id===e.target.value);updateSaleItem(index,{service_center_id:e.target.value,service_center_name:center?.company_name||'',service_center_phone:center?.phone_number||''});}} style={field}><option value=''>Service Center ఎంచుకోండి</option>{serviceCenters.map(center=><option key={center.id} value={center.id}>{center.company_name}</option>)}</select></div>
+            <div>{label('Service Center Phone *')}<input required type='tel' inputMode='tel' maxLength={15} value={item.service_center_phone} onChange={e=>updateSaleItem(index,{service_center_phone:e.target.value.replace(/[^0-9+]/g,'').slice(0,15)})} placeholder='Default Number · మార్చుకోవచ్చు' style={field}/></div>
+            <div>{label('Serial Number')}<input value={item.serial} onChange={e=>updateSaleItem(index,{serial:e.target.value})} style={field}/></div><div>{label('Order Reference')}<input value={item.order_ref} onChange={e=>updateSaleItem(index,{order_ref:e.target.value})} style={field}/></div><div>{label('Customer Contact *')}<input required value={item.contact} onChange={e=>updateSaleItem(index,{contact:e.target.value})} style={field}/></div><div style={{gridColumn:'1/-1'}}>{label('Installation Address *')}<textarea required value={item.installation_address} onChange={e=>updateSaleItem(index,{installation_address:e.target.value})} style={{...field,minHeight:60}}/></div></div>}
           {item.exchange&&<section style={{background:'#fff9ed',border:'1px solid #f1d6a8',borderRadius:9,padding:12,marginTop:10}}><h4 style={{margin:'0 0 10px'}}>Old Product Exchange Details</h4><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}><div>{label('Old Product Name *')}<input required value={item.old_product_name} onChange={e=>updateSaleItem(index,{old_product_name:e.target.value})} style={field}/></div><div>{label('Brand / Model *')}<input required value={item.old_brand_model} onChange={e=>updateSaleItem(index,{old_brand_model:e.target.value})} style={field}/></div><div>{label('Product Condition *')}<select required value={item.old_condition} onChange={e=>updateSaleItem(index,{old_condition:e.target.value})} style={field}><option value="">Condition ఎంచుకోండి</option><option value="working">Working</option><option value="minor_issue">Minor Issue</option><option value="not_working">Not Working</option><option value="damaged">Damaged</option><option value="other">Other</option></select></div><div style={{gridColumn:'1/-1'}}>{label('Description / Remarks *')}<textarea required value={item.old_description} onChange={e=>updateSaleItem(index,{old_description:e.target.value})} style={{...field,minHeight:60}}/></div></div><div style={{marginTop:10}}><label><input type="checkbox" checked={item.old_received} onChange={e=>updateSaleItem(index,{old_received:e.target.checked})}/> Old Product Received at Sale Time</label>{!item.old_received&&<div style={{marginTop:8}}>{label('Follow-up Due Date (optional)')}<input type="datetime-local" value={item.exchange_due_at} onChange={e=>updateSaleItem(index,{exchange_due_at:e.target.value})} style={field}/></div>}</div></section>}
 
           {item.wifi_required&&<section style={{background:'linear-gradient(135deg,#ecfeff,#f0fdfa)',border:'1px solid #67e8f9',borderRadius:12,padding:13,marginTop:10}}>
