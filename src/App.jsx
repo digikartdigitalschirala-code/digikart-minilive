@@ -65,7 +65,12 @@ function EmployeeHome({ profile, permissions, rolePending, permissionWarning, on
 }
 
 function EmployeeWorkspace({ profile, permissions, onLogout }) {
-  const [active, setActive] = useState('dashboard');
+  // Keep the employee on the same module after browser refresh/reload.
+  // sessionStorage is tab-scoped and does not change authentication or permissions.
+  const [active, setActive] = useState(() => {
+    try { return window.sessionStorage.getItem('dk_employee_active_tab') || 'dashboard'; }
+    catch { return 'dashboard'; }
+  });
   const [leads, setLeads] = useState([]);
   const [leadOwnersById, setLeadOwnersById] = useState({});
   const [reopenRequests, setReopenRequests] = useState([]);
@@ -195,6 +200,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
   }, [canLeads, canSales, canInstall, canExchange, canIncentives, active]);
 
+  useEffect(() => {
+    try { window.sessionStorage.setItem('dk_employee_active_tab', active); }
+    catch { /* Storage may be unavailable; navigation still works in memory. */ }
+  }, [active]);
+
   function navigateToTab(tab) {
     const allowed = { dashboard: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, reports: true, records: true, queries: true };
     if (!allowed[tab]) return;
@@ -210,7 +220,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_interaction_details').select('*').order('created_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
-      canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,item:sale_items(product_name,brand,model,sale:sales(customer_id,customer:customers(id,full_name,mobile_number,address,photo_path)),detail:sale_installation_details(installation_address,customer_contact_number))').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
+      canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,customer_id,customer:customers!installation_tasks_customer_id_fkey(id,full_name,mobile_number,address,photo_path),item:sale_items(product_name,product_category,brand,model,quantity,sale:sales(sale_code,sale_date,customer_id,customer:customers(id,full_name,mobile_number,address,photo_path)),detail:sale_installation_details(installation_address,customer_contact_number,serial_number,imei,order_reference,purchase_date,remarks))').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(id,full_name,mobile_number,address,photo_path),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       supabase.from('lead_reopen_requests').select('id,lead_id,status,requester_relation,new_cycle_lead_id,created_at').eq('requester_employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
       supabase.from('employee_admin_queries').select('id,subject,message,status,admin_reply,created_at,replied_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
@@ -341,7 +351,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const filteredInstallations = installations.filter(task => {
     const item = Array.isArray(task.item) ? (task.item[0] || {}) : (task.item || {});
     const sale = Array.isArray(item.sale) ? (item.sale[0] || {}) : (item.sale || {});
-    const customer = Array.isArray(sale.customer) ? (sale.customer[0] || {}) : (sale.customer || {});
+    const saleCustomer = Array.isArray(sale.customer) ? (sale.customer[0] || {}) : (sale.customer || {});
+    const directCustomer = Array.isArray(task.customer) ? (task.customer[0] || {}) : (task.customer || {});
+    const customer = directCustomer.id ? directCustomer : saleCustomer;
     const detail = Array.isArray(item.detail) ? (item.detail[0] || {}) : (item.detail || {});
     const q = installationSearch.trim().toLowerCase();
     const haystack = [
@@ -1786,7 +1798,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         {filteredInstallations.map(t=>{
           const item = Array.isArray(t.item) ? (t.item[0] || {}) : (t.item || {});
           const sale = Array.isArray(item.sale) ? (item.sale[0] || {}) : (item.sale || {});
-          const customer = Array.isArray(sale.customer) ? (sale.customer[0] || {}) : (sale.customer || {});
+          const saleCustomer = Array.isArray(sale.customer) ? (sale.customer[0] || {}) : (sale.customer || {});
+          const directCustomer = Array.isArray(t.customer) ? (t.customer[0] || {}) : (t.customer || {});
+          const customer = directCustomer.id ? directCustomer : saleCustomer;
           const detail = Array.isArray(item.detail) ? (item.detail[0] || {}) : (item.detail || {});
           const phone = detail.customer_contact_number || customer.mobile_number || '';
           const address = detail.installation_address || customer.address || '';
@@ -1796,10 +1810,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                 <b style={{color:'#102d61'}}>{t.task_code || t.id}</b>
                 <span style={{fontSize:11,fontWeight:800,padding:'4px 8px',borderRadius:20,background:String(t.status).toLowerCase()==='pending'?'#fff3df':String(t.status).toLowerCase()==='in_progress'?'#eaf1ff':'#e7f7ed',color:String(t.status).toLowerCase()==='pending'?'#9a5700':String(t.status).toLowerCase()==='in_progress'?'#24539a':'#176b43'}}>{String(t.status||'pending').replaceAll('_',' ').toUpperCase()}</span>
               </div>
-              <div style={{fontSize:14,fontWeight:800,color:'#344054',marginTop:7}}>{item.product_name || 'Installation'} {item.brand || ''} {item.model || ''}</div>
+              <div style={{fontSize:14,fontWeight:800,color:'#344054',marginTop:7}}>🛠️ Product: {item.product_name || item.product_category || 'Installation'} {item.brand || ''} {item.model || ''} {item.quantity ? `× ${item.quantity}` : ''}</div>
               <div style={{fontSize:13,color:'#344054',marginTop:7}}>👤 Customer: <b>{customer.full_name || 'Customer details not linked'}</b></div>
-              {phone && <div style={{fontSize:13,color:'#475467',marginTop:4}}>📱 Mobile: {phone}</div>}
-              {address && <div style={{fontSize:13,color:'#475467',marginTop:4}}>📍 Installation Address: {address}</div>}
+              {phone && <div style={{fontSize:13,color:'#475467',marginTop:4}}>📱 Customer Contact: {phone}</div>}
+              {address && <div style={{fontSize:13,color:'#475467',marginTop:4}}>📍 Installation Address: <b>{address}</b></div>}
+              {detail.serial_number && <div style={{fontSize:12,color:'#475467',marginTop:4}}>Serial Number: {detail.serial_number}</div>}
+              {detail.imei && <div style={{fontSize:12,color:'#475467',marginTop:4}}>IMEI: {detail.imei}</div>}
+              {detail.order_reference && <div style={{fontSize:12,color:'#475467',marginTop:4}}>Order Reference: {detail.order_reference}</div>}
+              {detail.purchase_date && <div style={{fontSize:12,color:'#475467',marginTop:4}}>Purchase Date: {new Date(detail.purchase_date).toLocaleDateString('en-IN')}</div>}
+              {detail.remarks && <div style={{fontSize:12,color:'#475467',marginTop:4}}>Installation Notes: {detail.remarks}</div>}
+              {sale.sale_code && <div style={{fontSize:12,color:'#667085',marginTop:4}}>Sale: {sale.sale_code}{sale.sale_date ? ` · ${new Date(sale.sale_date).toLocaleDateString('en-IN')}` : ''}</div>}
               <div style={{fontSize:12,color:'#667085',marginTop:6}}>Created: {t.created_at ? new Date(t.created_at).toLocaleString('en-IN') : '—'}</div>
               {customer.id && <button type="button" onClick={()=>openCustomer360FromCustomer(customer)} style={{...btn,background:'#24539a',padding:'7px 11px',marginTop:9}}>👤 Customer Profile</button>}
             </div>
