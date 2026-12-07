@@ -86,6 +86,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [attemptEditDraft, setAttemptEditDraft] = useState({ method: 'call', result: '', notes: '' });
   const [expandedAttemptHistory, setExpandedAttemptHistory] = useState({});
   const [installations, setInstallations] = useState([]);
+  const [installationSearch, setInstallationSearch] = useState('');
+  const [installationStatusFilter, setInstallationStatusFilter] = useState('all');
+  const [installationFromDate, setInstallationFromDate] = useState('');
+  const [installationToDate, setInstallationToDate] = useState('');
   const [exchanges, setExchanges] = useState([]);
   const [exchangeFollowupDrafts, setExchangeFollowupDrafts] = useState({});
   const [exchangeSearch, setExchangeSearch] = useState('');
@@ -206,7 +210,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_interaction_details').select('*').order('created_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
-      canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,item:sale_items(product_name,brand,model,detail:sale_installation_details(installation_address,customer_contact_number))').order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
+      canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,item:sale_items(product_name,brand,model,sale:sales(customer_id,customer:customers(id,full_name,mobile_number,address,photo_path)),detail:sale_installation_details(installation_address,customer_contact_number))').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(id,full_name,mobile_number,address,photo_path),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       supabase.from('lead_reopen_requests').select('id,lead_id,status,requester_relation,new_cycle_lead_id,created_at').eq('requester_employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
       supabase.from('employee_admin_queries').select('id,subject,message,status,admin_reply,created_at,replied_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
@@ -334,6 +338,24 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     const status = String(x.status || 'pending').toLowerCase();
     return (!q || haystack.includes(q)) && (exchangeStatusFilter === 'all' || status === exchangeStatusFilter) && (exchangeCategoryFilter === 'all' || String(x.old_product_name || '').trim() === exchangeCategoryFilter) && (!exchangeFromDate || (createdDay && createdDay >= exchangeFromDate)) && (!exchangeToDate || (createdDay && createdDay <= exchangeToDate));
   });
+  const filteredInstallations = installations.filter(task => {
+    const item = Array.isArray(task.item) ? (task.item[0] || {}) : (task.item || {});
+    const sale = Array.isArray(item.sale) ? (item.sale[0] || {}) : (item.sale || {});
+    const customer = Array.isArray(sale.customer) ? (sale.customer[0] || {}) : (sale.customer || {});
+    const detail = Array.isArray(item.detail) ? (item.detail[0] || {}) : (item.detail || {});
+    const q = installationSearch.trim().toLowerCase();
+    const haystack = [
+      task.task_code, task.status, customer.full_name, customer.mobile_number,
+      customer.address, detail.installation_address, detail.customer_contact_number,
+      item.product_name, item.brand, item.model
+    ].join(' ').toLowerCase();
+    const createdDay = task.created_at ? new Date(task.created_at).toISOString().slice(0,10) : '';
+    return (!q || haystack.includes(q)) &&
+      (installationStatusFilter === 'all' || String(task.status || '').toLowerCase() === installationStatusFilter) &&
+      (!installationFromDate || (createdDay && createdDay >= installationFromDate)) &&
+      (!installationToDate || (createdDay && createdDay <= installationToDate));
+  });
+
   const emptyInteractionDraft = () => ({
     method:'call', result:'', customer_response:'', interest_level:'', objection_reason:'',
     required_product:'', required_brand_model:'', budget:'', purchase_timeline:'',
@@ -908,12 +930,23 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }
 
   async function claimInstallation(taskId) {
-    setBusy(true); setNotice('');
-    const { error } = await supabase.rpc('dk_claim_installation_task', { p_task_id: taskId, p_notes: null });
-    if (error) setNotice('Installation Task claim కాలేదు: ' + error.message);
-    else setNotice('Installation Task మీకు కేటాయించబడింది.');
-    await loadData();
-    setBusy(false);
+    setBusy(true);
+    setNotice('');
+    try {
+      const { data, error } = await supabase.rpc('dk_claim_installation_task', {
+        p_task_id: taskId,
+        p_notes: null
+      });
+      if (error) throw error;
+      // Reload first: loadData clears the previous notice, so set the success
+      // message only after refresh has completed.
+      await loadData();
+      setNotice(data?.message || 'Installation Task మీకు కేటాయించబడింది.');
+    } catch (err) {
+      setNotice('Installation Task claim కాలేదు: ' + (err?.message || 'Unknown Supabase error'));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function claimExchange(exchangeId) {
@@ -1731,7 +1764,54 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         {!wifiRequests.length&&<div style={{padding:14,marginTop:10,borderRadius:10,background:'#fff',color:'#64748b',fontSize:13}}>ఇంకా WiFi Requests లేవు. Sale Entryలో WiFi Required ఎంచుకుని Sale Save చేసిన తర్వాత ఇక్కడ కనిపిస్తాయి.</div>}
       </section>}
 
-      {active==='installations' && canInstall && <section style={panel}><h3>Pending Installation Tasks ({installations.length})</h3>{installations.map(t=><div key={t.id} style={{padding:'12px 0',borderBottom:'1px solid #edf0f4',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><b>{t.task_code}</b><div style={{fontSize:13,color:'#344054'}}>{t.item?.product_name || 'Installation' } {t.item?.brand || ''} {t.item?.model || ''}</div><div style={{fontSize:13,color:'#667085'}}>Status: {t.status} · Created: {new Date(t.created_at).toLocaleString()}</div>{t.item?.detail?.[0]?.installation_address && <div style={{fontSize:12,color:'#475467'}}>Address: {t.item.detail[0].installation_address}</div>}{t.item?.detail?.[0]?.customer_contact_number && <div style={{fontSize:12,color:'#475467'}}>Contact: {t.item.detail[0].customer_contact_number}</div>}</div>{t.status==='pending' && <button disabled={busy} onClick={()=>claimInstallation(t.id)} style={btn}>Claim Task</button>}{t.status==='in_progress' && <span style={{fontSize:12,color:'#475467'}}>{t.current_assignee_id===employeeId?'మీరు Claim చేశారు':'ఇప్పటికే Claim అయింది'}</span>}</div>)}{!installations.length&&<p>Pending Installation Tasks లేవు.</p>}</section>}
+      {active==='installations' && canInstall && <section style={{...panel,padding:20}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:14}}>
+          <div>
+            <div style={{fontSize:11,fontWeight:850,letterSpacing:1.2,color:'#b1842d'}}>DIGI KART DIGITALS · SERVICE DESK</div>
+            <h3 style={{margin:'5px 0',fontSize:22,color:'#102d61'}}>Pending Installation Tasks ({filteredInstallations.length} / {installations.length})</h3>
+            <div style={{fontSize:13,color:'#667085'}}>Customer, Mobile, Product, Address, Status మరియు Date ద్వారా వెతకండి</div>
+          </div>
+          <button type="button" onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'↻ Refresh'}</button>
+        </div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10,marginBottom:14}}>
+          {[['TOTAL',installations.length,'#173d75'],['PENDING',installations.filter(x=>String(x.status||'').toLowerCase()==='pending').length,'#a15c00'],['IN PROGRESS',installations.filter(x=>String(x.status||'').toLowerCase()==='in_progress').length,'#24539a'],['COMPLETED',installations.filter(x=>['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length,'#176b43']].map(([k,v,c])=><div key={k} style={{background:c,color:'#fff',padding:12,borderRadius:11}}><div style={{fontSize:10,fontWeight:800,opacity:.85}}>{k}</div><div style={{fontSize:22,fontWeight:900,marginTop:3}}>{v}</div></div>)}
+        </div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(155px,1fr))',gap:10,marginBottom:14}}>
+          <div style={{gridColumn:'span 2',minWidth:0}}>{label('Search Customer / Mobile / Task ID / Product / Address')}<input value={installationSearch} onChange={e=>setInstallationSearch(e.target.value)} placeholder="పేరు, మొబైల్, Task ID, Product లేదా Address" style={field}/></div>
+          <div>{label('Status')}<select value={installationStatusFilter} onChange={e=>setInstallationStatusFilter(e.target.value)} style={field}><option value="all">All Statuses</option><option value="pending">Pending</option><option value="in_progress">In Progress</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></div>
+          <div>{label('Created From')}<input type="date" value={installationFromDate} onChange={e=>setInstallationFromDate(e.target.value)} style={field}/></div>
+          <div>{label('Created To')}<input type="date" value={installationToDate} onChange={e=>setInstallationToDate(e.target.value)} style={field}/></div>
+          <div style={{display:'flex',alignItems:'end'}}><button type="button" onClick={()=>{setInstallationSearch('');setInstallationStatusFilter('all');setInstallationFromDate('');setInstallationToDate('');}} style={{...btn,background:'#64748b',width:'100%'}}>Clear Filters</button></div>
+        </div>
+        {filteredInstallations.map(t=>{
+          const item = Array.isArray(t.item) ? (t.item[0] || {}) : (t.item || {});
+          const sale = Array.isArray(item.sale) ? (item.sale[0] || {}) : (item.sale || {});
+          const customer = Array.isArray(sale.customer) ? (sale.customer[0] || {}) : (sale.customer || {});
+          const detail = Array.isArray(item.detail) ? (item.detail[0] || {}) : (item.detail || {});
+          const phone = detail.customer_contact_number || customer.mobile_number || '';
+          const address = detail.installation_address || customer.address || '';
+          return <article key={t.id} style={{padding:15,marginTop:11,border:'1px solid #e2e8f0',borderRadius:13,background:'#fff',display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:14,flexWrap:'wrap'}}>
+            <div style={{minWidth:0,flex:'1 1 300px'}}>
+              <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
+                <b style={{color:'#102d61'}}>{t.task_code || t.id}</b>
+                <span style={{fontSize:11,fontWeight:800,padding:'4px 8px',borderRadius:20,background:String(t.status).toLowerCase()==='pending'?'#fff3df':String(t.status).toLowerCase()==='in_progress'?'#eaf1ff':'#e7f7ed',color:String(t.status).toLowerCase()==='pending'?'#9a5700':String(t.status).toLowerCase()==='in_progress'?'#24539a':'#176b43'}}>{String(t.status||'pending').replaceAll('_',' ').toUpperCase()}</span>
+              </div>
+              <div style={{fontSize:14,fontWeight:800,color:'#344054',marginTop:7}}>{item.product_name || 'Installation'} {item.brand || ''} {item.model || ''}</div>
+              <div style={{fontSize:13,color:'#344054',marginTop:7}}>👤 Customer: <b>{customer.full_name || 'Customer details not linked'}</b></div>
+              {phone && <div style={{fontSize:13,color:'#475467',marginTop:4}}>📱 Mobile: {phone}</div>}
+              {address && <div style={{fontSize:13,color:'#475467',marginTop:4}}>📍 Installation Address: {address}</div>}
+              <div style={{fontSize:12,color:'#667085',marginTop:6}}>Created: {t.created_at ? new Date(t.created_at).toLocaleString('en-IN') : '—'}</div>
+              {customer.id && <button type="button" onClick={()=>openCustomer360FromCustomer(customer)} style={{...btn,background:'#24539a',padding:'7px 11px',marginTop:9}}>👤 Customer Profile</button>}
+            </div>
+            <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+              {phone && <><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c',padding:'8px 11px'}}>☎ Call</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e',padding:'8px 11px'}}>WhatsApp</a></>}
+              {String(t.status||'').toLowerCase()==='pending' && <button type="button" disabled={busy} onClick={()=>claimInstallation(t.id)} style={{...btn,padding:'9px 13px'}}>{busy?'Please wait...':'Claim Task'}</button>}
+              {String(t.status||'').toLowerCase()==='in_progress' && <span style={{fontSize:12,fontWeight:700,color:'#475467'}}>{t.current_assignee_id===employeeId?'మీరు Claim చేశారు':'ఇప్పటికే Claim అయింది'}</span>}
+            </div>
+          </article>;
+        })}
+        {!filteredInstallations.length&&<div style={{padding:18,marginTop:10,borderRadius:10,background:'#f8fafc',color:'#64748b',fontSize:13}}>{installations.length?'ఈ Filters‌కు సరిపోయే Installation Tasks లేవు.':'Pending Installation Tasks లేవు.'}</div>}
+      </section>}
       {active==='exchanges' && canExchange && <section style={{...panel,padding:20,background:'#f8faff',border:'1px solid #e1e8f3',borderRadius:18}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:12}}><div><div style={{fontSize:11,fontWeight:850,letterSpacing:1.4,color:'#b1842d'}}>DIGI KART DIGITALS · EXCHANGE DESK</div><h3 style={{margin:'5px 0',fontSize:22,color:'#102d61'}}>Exchange Collection Follow-ups</h3><div style={{fontSize:13,color:'#667085'}}>Customer / Mobile / Product / Date ద్వారా Pending Exchange వెతకండి</div></div><button type="button" onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'↻ Refresh'}</button></div>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:10,marginBottom:14}}>{[['TOTAL',exchanges.length,'#173d75'],['PENDING',exchanges.filter(x=>x.status==='pending').length,'#a15c00'],['RECEIVED',exchanges.filter(x=>x.status==='received').length,'#176b43'],['OVERDUE',exchanges.filter(x=>x.status==='pending' && x.followup_due_at && new Date(x.followup_due_at)<new Date()).length,'#a12626']].map(([k,v,c])=><div key={k} style={{background:c,color:'#fff',padding:13,borderRadius:12}}><div style={{fontSize:11,fontWeight:800}}>{k}</div><b style={{fontSize:25}}>{v}</b></div>)}</div>
