@@ -95,6 +95,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [installationStatusFilter, setInstallationStatusFilter] = useState('all');
   const [installationFromDate, setInstallationFromDate] = useState('');
   const [installationToDate, setInstallationToDate] = useState('');
+  const [expandedInstallationId, setExpandedInstallationId] = useState('');
+  const [installationServiceDrafts, setInstallationServiceDrafts] = useState({});
+  const [installationServiceBusyId, setInstallationServiceBusyId] = useState('');
+
   const [exchanges, setExchanges] = useState([]);
   const [exchangeFollowupDrafts, setExchangeFollowupDrafts] = useState({});
   const [exchangeSearch, setExchangeSearch] = useState('');
@@ -220,7 +224,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_interaction_details').select('*').order('created_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
-      canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,customer_id,customer:customers!installation_tasks_customer_id_fkey(id,full_name,mobile_number,address,photo_path),item:sale_items(product_name,product_category,brand,model,quantity,sale:sales(sale_code,sale_date,customer_id,customer:customers(id,full_name,mobile_number,address,photo_path)),detail:sale_installation_details(installation_address,customer_contact_number,serial_number,imei,order_reference,purchase_date,remarks))').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
+      canInstall ? supabase.from('installation_tasks').select('id,task_code,status,created_at,current_assignee_id,sale_item_id,customer_id,customer:customers!installation_tasks_customer_id_fkey(id,full_name,mobile_number,address,photo_path),item:sale_items(product_name,product_category,brand,model,quantity,sale:sales(sale_code,sale_date,customer_id,customer:customers(id,full_name,mobile_number,address,photo_path)),detail:sale_installation_details(installation_address,customer_contact_number,serial_number,imei,order_reference,purchase_date,remarks)),service_case:installation_service_cases(id,service_center_name,service_center_phone,service_request_number,service_description,last_contacted_at,next_followup_at,customer_update,updated_at,followups:installation_service_followups(id,service_center_name,service_center_phone,service_request_number,call_result,notes,next_followup_at,customer_message,created_at,created_by))').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(id,full_name,mobile_number,address,photo_path),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       supabase.from('lead_reopen_requests').select('id,lead_id,status,requester_relation,new_cycle_lead_id,created_at').eq('requester_employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
       supabase.from('employee_admin_queries').select('id,subject,message,status,admin_reply,created_at,replied_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
@@ -939,6 +943,114 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     else setNotice(status === 'completed' ? 'Follow-up పూర్తయినట్లు నమోదు అయింది.' : 'Follow-up మళ్లీ Pendingలోకి మార్చబడింది.');
     await loadData();
     setBusy(false);
+  }
+
+
+  function installationServiceCase(task) {
+    const value = Array.isArray(task?.service_case) ? task.service_case[0] : (task?.service_case || {});
+    return value || {};
+  }
+  function installationServiceDraft(task) {
+    const saved = installationServiceCase(task);
+    return installationServiceDrafts[task.id] || {
+      service_center_name: saved.service_center_name || '',
+      service_center_phone: saved.service_center_phone || '',
+      service_request_number: saved.service_request_number || '',
+      service_description: saved.service_description || '',
+      call_result: '',
+      followup_notes: '',
+      next_followup_at: saved.next_followup_at ? new Date(saved.next_followup_at).toISOString().slice(0,16) : '',
+      customer_update: saved.customer_update || ''
+    };
+  }
+  function updateInstallationServiceDraft(taskId, patch) {
+    const task = installations.find(row => row.id === taskId);
+    const saved = installationServiceCase(task);
+    const base = installationServiceDrafts[taskId] || {
+      service_center_name: saved.service_center_name || '',
+      service_center_phone: saved.service_center_phone || '',
+      service_request_number: saved.service_request_number || '',
+      service_description: saved.service_description || '',
+      call_result: '',
+      followup_notes: '',
+      next_followup_at: saved.next_followup_at ? new Date(saved.next_followup_at).toISOString().slice(0,16) : '',
+      customer_update: saved.customer_update || ''
+    };
+    setInstallationServiceDrafts(current => ({
+      ...current,
+      [taskId]: { ...base, ...(current[taskId] || {}), ...patch }
+    }));
+  }
+  function installationCustomerAndDetails(task) {
+    const item = Array.isArray(task?.item) ? (task.item[0] || {}) : (task?.item || {});
+    const sale = Array.isArray(item.sale) ? (item.sale[0] || {}) : (item.sale || {});
+    const saleCustomer = Array.isArray(sale.customer) ? (sale.customer[0] || {}) : (sale.customer || {});
+    const directCustomer = Array.isArray(task?.customer) ? (task.customer[0] || {}) : (task.customer || {});
+    const customer = directCustomer.id ? directCustomer : saleCustomer;
+    const detail = Array.isArray(item.detail) ? (item.detail[0] || {}) : (item.detail || {});
+    return { item, sale, customer, detail };
+  }
+  function installationCustomerWhatsAppText(task) {
+    const { item, sale, customer, detail } = installationCustomerAndDetails(task);
+    const saved = installationServiceCase(task);
+    const draft = installationServiceDraft(task);
+    const center = draft.service_center_name || saved.service_center_name || 'Service Center';
+    const requestNo = draft.service_request_number || saved.service_request_number || 'Not yet provided';
+    const next = draft.next_followup_at || saved.next_followup_at;
+    const nextText = next ? new Date(next).toLocaleString('en-IN') : 'Will update you';
+    return [
+      `Hello ${customer.full_name || 'Customer'},`,
+      'Digi Kart Digitals installation request update:',
+      `Product: ${[item.product_name || item.product_category, item.brand, item.model].filter(Boolean).join(' ') || '—'}`,
+      `Order / Sale: ${detail.order_reference || sale.sale_code || '—'}`,
+      `Service Center: ${center}`,
+      `Service Request Number: ${requestNo}`,
+      `Update: ${draft.customer_update || saved.customer_update || draft.followup_notes || 'Your installation request is being followed up.'}`,
+      `Next Follow-up: ${nextText}`,
+      'We will keep you updated.'
+    ].join('\n');
+  }
+  async function saveInstallationServiceUpdate(task) {
+    const draft = installationServiceDraft(task);
+    if (!String(draft.service_center_name || '').trim()) {
+      setNotice('Service Center పేరు నమోదు చేయండి.');
+      return;
+    }
+    if (!String(draft.service_center_phone || '').replace(/\D/g,'').trim()) {
+      setNotice('Service Center Phone Number నమోదు చేయండి.');
+      return;
+    }
+    if (!String(draft.followup_notes || '').trim() && !String(draft.service_request_number || '').trim() && !String(draft.customer_update || '').trim()) {
+      setNotice('Service Centerతో మాట్లాడిన వివరాలు లేదా Request Number లేదా Customer Update నమోదు చేయండి.');
+      return;
+    }
+    setInstallationServiceBusyId(task.id);
+    setNotice('');
+    try {
+      const { data, error } = await supabase.rpc('dk_save_installation_service_update', {
+        p_task_id: task.id,
+        p_service_center_name: String(draft.service_center_name || '').trim(),
+        p_service_center_phone: phoneDigits(draft.service_center_phone),
+        p_service_request_number: String(draft.service_request_number || '').trim() || null,
+        p_service_description: String(draft.service_description || '').trim() || null,
+        p_call_result: String(draft.call_result || '').trim() || null,
+        p_followup_notes: String(draft.followup_notes || '').trim() || null,
+        p_next_followup_at: draft.next_followup_at ? new Date(draft.next_followup_at).toISOString() : null,
+        p_customer_update: String(draft.customer_update || '').trim() || null
+      });
+      if (error) throw error;
+      setInstallationServiceDrafts(current => {
+        const next = { ...current };
+        delete next[task.id];
+        return next;
+      });
+      await loadData();
+      setNotice(data?.message || 'Installation Service వివరాలు సేవ్ అయ్యాయి. Follow-up Historyలో నమోదు అయింది.');
+    } catch (err) {
+      setNotice('Installation Service వివరాలు Save కాలేదు: ' + (err?.message || 'Unknown Supabase error') + ' · Installation Service Follow-up SQL Migration అమలైందో చూడండి.');
+    } finally {
+      setInstallationServiceBusyId('');
+    }
   }
 
   async function claimInstallation(taskId) {
@@ -1786,7 +1898,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <button type="button" onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'↻ Refresh'}</button>
         </div>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10,marginBottom:14}}>
-          {[['TOTAL',installations.length,'#173d75'],['PENDING',installations.filter(x=>String(x.status||'').toLowerCase()==='pending').length,'#a15c00'],['IN PROGRESS',installations.filter(x=>String(x.status||'').toLowerCase()==='in_progress').length,'#24539a'],['COMPLETED',installations.filter(x=>['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length,'#176b43']].map(([k,v,c])=><div key={k} style={{background:c,color:'#fff',padding:12,borderRadius:11}}><div style={{fontSize:10,fontWeight:800,opacity:.85}}>{k}</div><div style={{fontSize:22,fontWeight:900,marginTop:3}}>{v}</div></div>)}
+          {[['TOTAL',installations.length,'#173d75','all'],['PENDING',installations.filter(x=>String(x.status||'').toLowerCase()==='pending').length,'#a15c00','pending'],['IN PROGRESS',installations.filter(x=>String(x.status||'').toLowerCase()==='in_progress').length,'#24539a','in_progress'],['COMPLETED',installations.filter(x=>['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length,'#176b43','completed']].map(([k,v,c,status])=><button type="button" key={k} onClick={()=>{setInstallationStatusFilter(status);document.getElementById('dk-installation-task-list')?.scrollIntoView({behavior:'smooth',block:'start'});}} style={{background:c,color:'#fff',padding:12,borderRadius:11,border:installationStatusFilter===status?'3px solid #fbbf24':'2px solid transparent',cursor:'pointer',textAlign:'center'}} title={`${k} tasks చూపించు`}><div style={{fontSize:10,fontWeight:800,opacity:.85}}>{k} · VIEW</div><div style={{fontSize:22,fontWeight:900,marginTop:3}}>{v}</div></button>)}
         </div>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(155px,1fr))',gap:10,marginBottom:14}}>
           <div style={{gridColumn:'span 2',minWidth:0}}>{label('Search Customer / Mobile / Task ID / Product / Address')}<input value={installationSearch} onChange={e=>setInstallationSearch(e.target.value)} placeholder="పేరు, మొబైల్, Task ID, Product లేదా Address" style={field}/></div>
@@ -1795,39 +1907,88 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div>{label('Created To')}<input type="date" value={installationToDate} onChange={e=>setInstallationToDate(e.target.value)} style={field}/></div>
           <div style={{display:'flex',alignItems:'end'}}><button type="button" onClick={()=>{setInstallationSearch('');setInstallationStatusFilter('all');setInstallationFromDate('');setInstallationToDate('');}} style={{...btn,background:'#64748b',width:'100%'}}>Clear Filters</button></div>
         </div>
+        <div id='dk-installation-task-list' style={{scrollMarginTop:18}} />
         {filteredInstallations.map(t=>{
-          const item = Array.isArray(t.item) ? (t.item[0] || {}) : (t.item || {});
-          const sale = Array.isArray(item.sale) ? (item.sale[0] || {}) : (item.sale || {});
-          const saleCustomer = Array.isArray(sale.customer) ? (sale.customer[0] || {}) : (sale.customer || {});
-          const directCustomer = Array.isArray(t.customer) ? (t.customer[0] || {}) : (t.customer || {});
-          const customer = directCustomer.id ? directCustomer : saleCustomer;
-          const detail = Array.isArray(item.detail) ? (item.detail[0] || {}) : (item.detail || {});
+          const { item, sale, customer, detail } = installationCustomerAndDetails(t);
           const phone = detail.customer_contact_number || customer.mobile_number || '';
           const address = detail.installation_address || customer.address || '';
-          return <article key={t.id} style={{padding:15,marginTop:11,border:'1px solid #e2e8f0',borderRadius:13,background:'#fff',display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:14,flexWrap:'wrap'}}>
-            <div style={{minWidth:0,flex:'1 1 300px'}}>
-              <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
-                <b style={{color:'#102d61'}}>{t.task_code || t.id}</b>
-                <span style={{fontSize:11,fontWeight:800,padding:'4px 8px',borderRadius:20,background:String(t.status).toLowerCase()==='pending'?'#fff3df':String(t.status).toLowerCase()==='in_progress'?'#eaf1ff':'#e7f7ed',color:String(t.status).toLowerCase()==='pending'?'#9a5700':String(t.status).toLowerCase()==='in_progress'?'#24539a':'#176b43'}}>{String(t.status||'pending').replaceAll('_',' ').toUpperCase()}</span>
+          const saved = installationServiceCase(t);
+          const history = Array.isArray(saved.followups) ? saved.followups : [];
+          const draft = installationServiceDraft(t);
+          const open = expandedInstallationId === t.id;
+          const servicePhone = draft.service_center_phone || saved.service_center_phone || '';
+          const whatsappMessage = installationCustomerWhatsAppText(t);
+          return <article key={t.id} style={{padding:15,marginTop:11,border:'1px solid #d7e2f0',borderRadius:14,background:'#fff',boxShadow:open?'0 8px 24px #173d7512':'0 2px 8px #173d7508'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:12,flexWrap:'wrap'}}>
+              <div style={{minWidth:0,flex:'1 1 320px'}}>
+                <div style={{display:'flex',gap:9,alignItems:'center',flexWrap:'wrap'}}>
+                  <b style={{color:'#102d61',fontSize:15}}>{t.task_code || t.id}</b>
+                  <span style={{fontSize:11,fontWeight:850,padding:'4px 9px',borderRadius:20,background:String(t.status).toLowerCase()==='pending'?'#fff3df':String(t.status).toLowerCase()==='in_progress'?'#eaf1ff':'#e7f7ed',color:String(t.status).toLowerCase()==='pending'?'#9a5700':String(t.status).toLowerCase()==='in_progress'?'#24539a':'#176b43'}}>{String(t.status||'pending').replaceAll('_',' ').toUpperCase()}</span>
+                  {saved.service_request_number&&<span style={{fontSize:11,fontWeight:800,padding:'4px 8px',borderRadius:18,background:'#e8f7ee',color:'#176b43'}}>Request: {saved.service_request_number}</span>}
+                </div>
+                <div style={{fontSize:14,fontWeight:850,color:'#344054',marginTop:9}}>🛠️ {item.product_name || item.product_category || 'Installation'} {item.brand || ''} {item.model || ''} {item.quantity ? `× ${item.quantity}` : ''}</div>
+                <div style={{fontSize:13,color:'#344054',marginTop:7}}>👤 Customer: <b>{customer.full_name || 'Customer details not linked'}</b></div>
+                {phone&&<div style={{fontSize:13,color:'#475467',marginTop:4}}>📱 Customer: {phone}</div>}
+                {address&&<div style={{fontSize:13,color:'#475467',marginTop:4}}>📍 Installation Address: <b>{address}</b></div>}
+                <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:'5px 12px',marginTop:8,fontSize:12,color:'#475467'}}>
+                  <div>Order / Sale: <b>{detail.order_reference || sale.sale_code || '—'}</b></div>
+                  <div>Serial Number: <b>{detail.serial_number || '—'}</b></div>
+                  <div>IMEI: <b>{detail.imei || '—'}</b></div>
+                  <div>Purchase Date: <b>{detail.purchase_date ? new Date(detail.purchase_date).toLocaleDateString('en-IN') : '—'}</b></div>
+                </div>
+                {detail.remarks&&<div style={{fontSize:12,color:'#475467',marginTop:5}}>Sale Installation Notes: {detail.remarks}</div>}
+                <div style={{fontSize:11,color:'#667085',marginTop:7}}>Created: {t.created_at ? new Date(t.created_at).toLocaleString('en-IN') : '—'} {sale.sale_code?` · Sale ${sale.sale_code}`:''}</div>
               </div>
-              <div style={{fontSize:14,fontWeight:800,color:'#344054',marginTop:7}}>🛠️ Product: {item.product_name || item.product_category || 'Installation'} {item.brand || ''} {item.model || ''} {item.quantity ? `× ${item.quantity}` : ''}</div>
-              <div style={{fontSize:13,color:'#344054',marginTop:7}}>👤 Customer: <b>{customer.full_name || 'Customer details not linked'}</b></div>
-              {phone && <div style={{fontSize:13,color:'#475467',marginTop:4}}>📱 Customer Contact: {phone}</div>}
-              {address && <div style={{fontSize:13,color:'#475467',marginTop:4}}>📍 Installation Address: <b>{address}</b></div>}
-              {detail.serial_number && <div style={{fontSize:12,color:'#475467',marginTop:4}}>Serial Number: {detail.serial_number}</div>}
-              {detail.imei && <div style={{fontSize:12,color:'#475467',marginTop:4}}>IMEI: {detail.imei}</div>}
-              {detail.order_reference && <div style={{fontSize:12,color:'#475467',marginTop:4}}>Order Reference: {detail.order_reference}</div>}
-              {detail.purchase_date && <div style={{fontSize:12,color:'#475467',marginTop:4}}>Purchase Date: {new Date(detail.purchase_date).toLocaleDateString('en-IN')}</div>}
-              {detail.remarks && <div style={{fontSize:12,color:'#475467',marginTop:4}}>Installation Notes: {detail.remarks}</div>}
-              {sale.sale_code && <div style={{fontSize:12,color:'#667085',marginTop:4}}>Sale: {sale.sale_code}{sale.sale_date ? ` · ${new Date(sale.sale_date).toLocaleDateString('en-IN')}` : ''}</div>}
-              <div style={{fontSize:12,color:'#667085',marginTop:6}}>Created: {t.created_at ? new Date(t.created_at).toLocaleString('en-IN') : '—'}</div>
-              {customer.id && <button type="button" onClick={()=>openCustomer360FromCustomer(customer)} style={{...btn,background:'#24539a',padding:'7px 11px',marginTop:9}}>👤 Customer Profile</button>}
+              <div style={{display:'flex',gap:7,flexWrap:'wrap',alignItems:'center'}}>
+                {phone&&<a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c',padding:'8px 11px'}}>☎ Customer Call</a>}
+                {phone&&<a href={`${whatsappHref(phone)}?text=${encodeURIComponent(whatsappMessage)}`} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e',padding:'8px 11px'}}>WhatsApp Customer</a>}
+                {String(t.status||'').toLowerCase()==='pending'&&<button type="button" disabled={busy} onClick={()=>claimInstallation(t.id)} style={{...btn,padding:'9px 13px'}}>{busy?'Please wait...':'Claim Task'}</button>}
+                {String(t.status||'').toLowerCase()==='in_progress'&&<span style={{fontSize:11,fontWeight:750,color:'#475467'}}>{t.current_assignee_id===employeeId?'✓ మీరు Claim చేశారు':'ఇప్పటికే Claim అయింది'}</span>}
+                <button type="button" onClick={()=>setExpandedInstallationId(open?'':t.id)} style={{...btn,background:open?'#475569':'#173d75',padding:'9px 12px'}}>{open?'Close Service Desk ▲':'Open Installation Desk ▼'}</button>
+              </div>
             </div>
-            <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
-              {phone && <><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c',padding:'8px 11px'}}>☎ Call</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e',padding:'8px 11px'}}>WhatsApp</a></>}
-              {String(t.status||'').toLowerCase()==='pending' && <button type="button" disabled={busy} onClick={()=>claimInstallation(t.id)} style={{...btn,padding:'9px 13px'}}>{busy?'Please wait...':'Claim Task'}</button>}
-              {String(t.status||'').toLowerCase()==='in_progress' && <span style={{fontSize:12,fontWeight:700,color:'#475467'}}>{t.current_assignee_id===employeeId?'మీరు Claim చేశారు':'ఇప్పటికే Claim అయింది'}</span>}
-            </div>
+            {customer.id&&<button type="button" onClick={()=>openCustomer360FromCustomer(customer)} style={{...btn,background:'#24539a',padding:'7px 11px',marginTop:9}}>👤 Customer Profile</button>}
+            {open&&<section style={{marginTop:14,padding:14,borderRadius:12,border:'1px solid #cbdcf0',background:'#f5f9ff'}}>
+              <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap',alignItems:'center'}}>
+                <div><b style={{color:'#12356f',fontSize:15}}>Installation Service Desk</b><div style={{fontSize:12,color:'#52627a',marginTop:3}}>Service Center‌కు Call చేసి Installation Request Raise చేసిన వివరాలు ఇక్కడ Save చేయండి.</div></div>
+                {servicePhone&&<a href={`tel:${phoneDigits(servicePhone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>☎ Call Service Center</a>}
+              </div>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:10,marginTop:12}}>
+                <div><div style={{fontSize:11,fontWeight:800,color:'#52627a',marginBottom:4}}>Service Center Name *</div><input value={draft.service_center_name||''} onChange={e=>updateInstallationServiceDraft(t.id,{service_center_name:e.target.value})} placeholder="ఉదా: Brand Service Center" style={field}/></div>
+                <div><div style={{fontSize:11,fontWeight:800,color:'#52627a',marginBottom:4}}>Service Center Phone *</div><input type="tel" inputMode="numeric" maxLength={15} value={draft.service_center_phone||''} onChange={e=>updateInstallationServiceDraft(t.id,{service_center_phone:e.target.value.replace(/[^0-9+]/g,'').slice(0,15)})} placeholder="Service Center Number" style={field}/></div>
+                <div><div style={{fontSize:11,fontWeight:800,color:'#52627a',marginBottom:4}}>Service Request / Complaint No.</div><input value={draft.service_request_number||''} onChange={e=>updateInstallationServiceDraft(t.id,{service_request_number:e.target.value})} placeholder="Service Center ఇచ్చిన Request No." style={field}/></div>
+                <div><div style={{fontSize:11,fontWeight:800,color:'#52627a',marginBottom:4}}>Call Result</div><select value={draft.call_result||''} onChange={e=>updateInstallationServiceDraft(t.id,{call_result:e.target.value})} style={field}><option value="">Select Result</option><option value="connected">Connected</option><option value="no_answer">No Answer</option><option value="busy">Busy</option><option value="request_raised">Request Raised</option><option value="technician_scheduled">Technician Scheduled</option><option value="callback_requested">Callback Requested</option><option value="other">Other</option></select></div>
+                <div style={{gridColumn:'1/-1'}}><div style={{fontSize:11,fontWeight:800,color:'#52627a',marginBottom:4}}>Installation / Service Description</div><textarea rows={2} value={draft.service_description||''} onChange={e=>updateInstallationServiceDraft(t.id,{service_description:e.target.value})} placeholder="Installation కోసం Service Center అడిగిన వివరాలు, product / order / serial / IMEI confirmation..." style={{...field,minHeight:58}}/></div>
+                <div style={{gridColumn:'1/-1'}}><div style={{fontSize:11,fontWeight:800,color:'#52627a',marginBottom:4}}>Call Conversation / Follow-up Notes *</div><textarea rows={3} value={draft.followup_notes||''} onChange={e=>updateInstallationServiceDraft(t.id,{followup_notes:e.target.value})} placeholder="ఎవరితో మాట్లాడారు? వారు ఏమన్నారు? Request number / technician details / pending reason..." style={{...field,minHeight:75}}/></div>
+                <div><div style={{fontSize:11,fontWeight:800,color:'#52627a',marginBottom:4}}>Next Follow-up Date & Time</div><input type="datetime-local" value={draft.next_followup_at||''} onChange={e=>updateInstallationServiceDraft(t.id,{next_followup_at:e.target.value})} style={field}/></div>
+                <div style={{gridColumn:'span 2',minWidth:0}}><div style={{fontSize:11,fontWeight:800,color:'#52627a',marginBottom:4}}>Customer‌కు WhatsAppలో పంపే Update</div><textarea rows={2} value={draft.customer_update||''} onChange={e=>updateInstallationServiceDraft(t.id,{customer_update:e.target.value})} placeholder="Customer‌కు పంపాల్సిన సులభమైన update..." style={{...field,minHeight:58}}/></div>
+              </div>
+              <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:11}}>
+                <button type="button" disabled={installationServiceBusyId===t.id} onClick={()=>saveInstallationServiceUpdate(t)} style={{...btn,background:'#174a8b'}}>{installationServiceBusyId===t.id?'Saving...':'💾 Save / Update Service Details'}</button>
+                {servicePhone&&<a href={`tel:${phoneDigits(servicePhone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>☎ Call Service Center</a>}
+                {phone&&<a href={`${whatsappHref(phone)}?text=${encodeURIComponent(whatsappMessage)}`} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>Send Update to Customer WhatsApp</a>}
+              </div>
+              <div style={{marginTop:14,padding:11,borderRadius:10,background:'#fff',border:'1px solid #dce5f2'}}>
+                <b style={{fontSize:13,color:'#173d75'}}>Saved Service Details</b>
+                <div style={{fontSize:12,color:'#475467',marginTop:6}}>Service Center: <b>{saved.service_center_name||'Not entered'}</b> · Phone: <b>{saved.service_center_phone||'—'}</b></div>
+                <div style={{fontSize:12,color:'#475467',marginTop:4}}>Request Number: <b>{saved.service_request_number||'Not received yet'}</b></div>
+                {saved.service_description&&<div style={{fontSize:12,color:'#475467',marginTop:4}}>Description: {saved.service_description}</div>}
+                {saved.next_followup_at&&<div style={{fontSize:12,color:'#475467',marginTop:4}}>Next Follow-up: {new Date(saved.next_followup_at).toLocaleString('en-IN')}</div>}
+              </div>
+              <div style={{marginTop:12}}>
+                <b style={{fontSize:13,color:'#173d75'}}>Service Center Call & Follow-up History ({history.length})</b>
+                {history.length===0&&<div style={{fontSize:12,color:'#667085',marginTop:6}}>ఇంకా Follow-up History లేదు. మొదటి Call వివరాలు Save చేయండి.</div>}
+                {history.map((h,index)=><div key={h.id||index} style={{padding:'10px 2px',borderTop:'1px solid #dce5f2',marginTop:7,fontSize:12,color:'#475467'}}>
+                  <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><b>{new Date(h.created_at).toLocaleString('en-IN')}</b><b>{String(h.call_result||'update').replaceAll('_',' ').toUpperCase()}</b></div>
+                  <div>Service Center: {h.service_center_name||'—'} · Phone: {h.service_center_phone||'—'}</div>
+                  <div>Request Number: <b>{h.service_request_number||'Not received'}</b></div>
+                  {h.notes&&<div style={{whiteSpace:'pre-wrap',marginTop:3}}>Notes: {h.notes}</div>}
+                  {h.next_followup_at&&<div>Next Follow-up: {new Date(h.next_followup_at).toLocaleString('en-IN')}</div>}
+                  {h.customer_message&&<div style={{whiteSpace:'pre-wrap',marginTop:3}}>Customer Update: {h.customer_message}</div>}
+                  {customer.mobile_number&&<a href={`${whatsappHref(customer.mobile_number)}?text=${encodeURIComponent([`Hello ${customer.full_name||'Customer'},`,`Installation update: ${h.customer_message||h.notes||'Your request is being followed up.'}`,`Service Center: ${h.service_center_name||saved.service_center_name||'—'}`,`Request Number: ${h.service_request_number||saved.service_request_number||'Pending'}`,h.next_followup_at?`Next Follow-up: ${new Date(h.next_followup_at).toLocaleString('en-IN')}`:''].filter(Boolean).join('\n'))}`} target="_blank" rel="noreferrer" style={{display:'inline-block',marginTop:5,color:'#128c7e',fontWeight:800}}>WhatsApp this update ↗</a>}
+                </div>)}
+              </div>
+            </section>}
           </article>;
         })}
         {!filteredInstallations.length&&<div style={{padding:18,marginTop:10,borderRadius:10,background:'#f8fafc',color:'#64748b',fontSize:13}}>{installations.length?'ఈ Filters‌కు సరిపోయే Installation Tasks లేవు.':'Pending Installation Tasks లేవు.'}</div>}
