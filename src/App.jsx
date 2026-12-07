@@ -97,6 +97,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [installationToDate, setInstallationToDate] = useState('');
   const [expandedInstallationId, setExpandedInstallationId] = useState('');
   const [installationServiceDrafts, setInstallationServiceDrafts] = useState({});
+  const [serviceCenters, setServiceCenters] = useState([]);
   const [installationServiceBusyId, setInstallationServiceBusyId] = useState('');
 
   const [exchanges, setExchanges] = useState([]);
@@ -219,7 +220,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   async function loadData() {
     if (!employeeId) return;
     setBusy(true); setNotice('');
-    const [l, f, contactResult, interactionResult, i, exchangeResult, reopenResult, queryResult, salesResult, allocationResult] = await Promise.all([
+    const [l, f, contactResult, interactionResult, i, exchangeResult, reopenResult, queryResult, salesResult, allocationResult, serviceCenterResult] = await Promise.all([
       (canLeads || canSales) ? supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source,customer:customers(id,full_name,mobile_number,address,photo_path)').order('created_at',{ascending:false}).limit(150) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
@@ -229,7 +230,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       supabase.from('lead_reopen_requests').select('id,lead_id,status,requester_relation,new_cycle_lead_id,created_at').eq('requester_employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
       supabase.from('employee_admin_queries').select('id,subject,message,status,admin_reply,created_at,replied_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
       canViewSales ? supabase.from('sales').select('id,sale_code,lead_id,customer_id,sale_date,sale_closer_id,entered_by,status,remarks,created_at,customer:customers(full_name,mobile_number),items:sale_items(*)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
-      canIncentives ? supabase.from('incentive_allocations').select('id,incentive_record_id,employee_id,allocation_type,percentage,amount,created_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null})
+      canIncentives ? supabase.from('incentive_allocations').select('id,incentive_record_id,employee_id,allocation_type,percentage,amount,created_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
+      canInstall ? supabase.from('service_centers').select('id,company_name,phone_number,is_active').eq('is_active',true).order('company_name',{ascending:true}) : Promise.resolve({data:[],error:null})
     ]);
     // WiFi installation requests and their repeated provider follow-ups. These tables are added by the separate WiFi migration.
     {
@@ -289,11 +291,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       if (!ir.error) incentiveRecords = ir.data || [];
       else setNotice('Incentive Records చదవడంలో సమస్య: ' + ir.error.message);
     }
-    const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error,queryResult.error,salesResult.error,allocationResult.error].filter(Boolean);
+    const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error,queryResult.error,salesResult.error,allocationResult.error,serviceCenterResult.error].filter(Boolean);
     if (errors.length) setNotice('డేటాబేస్ చదవడంలో సమస్య: '+errors.map(x=>x.message).join(' | '));
     if (canLeads && contactResult.error) setNotice('Contact Attempts పట్టిక చదవలేకపోయాం. Demoలో V4 SQL అమలైందో చూడాలి: ' + contactResult.error.message);
     if (canLeads && interactionResult.error) setNotice('Interaction Details చదవలేకపోయాం. DEMOలో Contact Interaction SQL అమలు చేయాలి: ' + interactionResult.error.message);
-    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInteractionDetails(interactionResult.data || []); setInstallations(i.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setSalesRecords(salesResult.data || []); setMyIncentiveAllocations(allocationResult.data || []); setMyIncentiveRecords(incentiveRecords); setBusy(false);
+    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInteractionDetails(interactionResult.data || []); setInstallations(i.data || []); setServiceCenters(serviceCenterResult.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setSalesRecords(salesResult.data || []); setMyIncentiveAllocations(allocationResult.data || []); setMyIncentiveRecords(incentiveRecords); setBusy(false);
   }
   useEffect(() => { loadData(); }, [employeeId]);
 
@@ -1954,7 +1956,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                 {servicePhone&&<a href={`tel:${phoneDigits(servicePhone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>☎ Call Service Center</a>}
               </div>
               <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:10,marginTop:12}}>
-                <div><div style={{fontSize:11,fontWeight:800,color:'#52627a',marginBottom:4}}>Service Center Name *</div><input value={draft.service_center_name||''} onChange={e=>updateInstallationServiceDraft(t.id,{service_center_name:e.target.value})} placeholder="ఉదా: Brand Service Center" style={field}/></div>
+                <div><div style={{fontSize:11,fontWeight:800,color:'#52627a',marginBottom:4}}>Service Center Name *</div><select value={draft.service_center_name||''} onChange={e=>{const selected=serviceCenters.find(x=>x.company_name===e.target.value);updateInstallationServiceDraft(t.id,{service_center_name:e.target.value,service_center_phone:selected?.phone_number||draft.service_center_phone||''});}} style={field}><option value="">Service Center ఎంచుకోండి</option>{draft.service_center_name&&!serviceCenters.some(x=>x.company_name===draft.service_center_name)&&<option value={draft.service_center_name}>{draft.service_center_name} (Saved)</option>}{serviceCenters.map(center=><option key={center.id} value={center.company_name}>{center.company_name}</option>)}</select></div>
                 <div><div style={{fontSize:11,fontWeight:800,color:'#52627a',marginBottom:4}}>Service Center Phone *</div><input type="tel" inputMode="numeric" maxLength={15} value={draft.service_center_phone||''} onChange={e=>updateInstallationServiceDraft(t.id,{service_center_phone:e.target.value.replace(/[^0-9+]/g,'').slice(0,15)})} placeholder="Service Center Number" style={field}/></div>
                 <div><div style={{fontSize:11,fontWeight:800,color:'#52627a',marginBottom:4}}>Service Request / Complaint No.</div><input value={draft.service_request_number||''} onChange={e=>updateInstallationServiceDraft(t.id,{service_request_number:e.target.value})} placeholder="Service Center ఇచ్చిన Request No." style={field}/></div>
                 <div><div style={{fontSize:11,fontWeight:800,color:'#52627a',marginBottom:4}}>Call Result</div><select value={draft.call_result||''} onChange={e=>updateInstallationServiceDraft(t.id,{call_result:e.target.value})} style={field}><option value="">Select Result</option><option value="connected">Connected</option><option value="no_answer">No Answer</option><option value="busy">Busy</option><option value="request_raised">Request Raised</option><option value="technician_scheduled">Technician Scheduled</option><option value="callback_requested">Callback Requested</option><option value="other">Other</option></select></div>
@@ -2597,8 +2599,50 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER'];
       if (!supported.includes(request.type)) return;
+
+      if (request.type === 'DK_LIST_SERVICE_CENTERS') {
+        const reply = (success, data, error) => dashboardFrame.current?.contentWindow?.postMessage({ type:'DK_LIST_SERVICE_CENTERS_RESULT', requestId:request.requestId, success, data:data||[], error:error||null }, window.location.origin);
+        if (!session || !profileState.admin) { reply(false, [], 'Admin అనుమతి అవసరం.'); return; }
+        try {
+          const { data, error } = await supabase.from('service_centers').select('id,company_name,phone_number,is_active,created_at,updated_at').order('company_name',{ascending:true});
+          if (error) throw error;
+          reply(true, data||[], null);
+        } catch (error) { reply(false, [], error.message||'Service Centers load failed'); }
+        return;
+      }
+
+      if (request.type === 'DK_SAVE_SERVICE_CENTER') {
+        const reply = (success, data, error) => dashboardFrame.current?.contentWindow?.postMessage({ type:'DK_SAVE_SERVICE_CENTER_RESULT', requestId:request.requestId, success, data:data||null, error:error||null }, window.location.origin);
+        if (!session || !profileState.admin) { reply(false, null, 'Admin అనుమతి అవసరం.'); return; }
+        const payload = request.payload || {};
+        const companyName = String(payload.company_name||'').trim();
+        const phoneNumber = String(payload.phone_number||'').replace(/[^0-9+]/g,'').slice(0,15);
+        if (!companyName) { reply(false, null, 'Service Center పేరు నమోదు చేయండి.'); return; }
+        if (!phoneNumber) { reply(false, null, 'Phone Number నమోదు చేయండి.'); return; }
+        try {
+          const values = { company_name:companyName, phone_number:phoneNumber, is_active:payload.is_active!==false, updated_at:new Date().toISOString() };
+          const query = payload.id
+            ? supabase.from('service_centers').update(values).eq('id',payload.id).select('id,company_name,phone_number,is_active').single()
+            : supabase.from('service_centers').insert(values).select('id,company_name,phone_number,is_active').single();
+          const { data, error } = await query;
+          if (error) throw error;
+          reply(true, data, null);
+        } catch (error) { reply(false, null, error.message||'Service Center save failed'); }
+        return;
+      }
+
+      if (request.type === 'DK_DELETE_SERVICE_CENTER') {
+        const reply = (success, error) => dashboardFrame.current?.contentWindow?.postMessage({ type:'DK_DELETE_SERVICE_CENTER_RESULT', requestId:request.requestId, success, error:error||null }, window.location.origin);
+        if (!session || !profileState.admin) { reply(false, 'Admin అనుమతి అవసరం.'); return; }
+        try {
+          const { error } = await supabase.from('service_centers').delete().eq('id',request.payload?.id);
+          if (error) throw error;
+          reply(true, null);
+        } catch (error) { reply(false, error.message||'Service Center delete failed'); }
+        return;
+      }
 
       if (request.type === 'DK_OPEN_EMPLOYEE_PERMISSIONS') {
         if (!session || !profileState.admin) return;
