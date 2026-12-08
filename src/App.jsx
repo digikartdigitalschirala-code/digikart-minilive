@@ -158,7 +158,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
   const [rescheduleDrafts, setRescheduleDrafts] = useState({});
   const [expandedFollowupLead, setExpandedFollowupLead] = useState({});
-  const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, service_center_id:'', service_center_name:'', service_center_phone:'', serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:'', wifi_required:false, wifi_provider:'', wifi_provider_name:'', wifi_provider_phone:'', wifi_price:'', wifi_location_url:'', wifi_remarks:''});
+  const emptySaleItem = () => ({category:'', product:'', product_master_id:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, service_center_id:'', service_center_name:'', service_center_phone:'', serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:'', wifi_required:false, wifi_provider:'', wifi_provider_name:'', wifi_provider_phone:'', wifi_price:'', wifi_location_url:'', wifi_remarks:''});
   const [saleLeadId, setSaleLeadId] = useState('');
   const [saleCustomerSearch, setSaleCustomerSearch] = useState('');
   const [saleHistoryLeads, setSaleHistoryLeads] = useState([]);
@@ -172,7 +172,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [wifiDirectLookup, setWifiDirectLookup] = useState(null);
   const [wifiDirectBusy, setWifiDirectBusy] = useState(false);
   const updateSaleItem = (index, patch) => setSaleItems(items => items.map((item, i) => i === index ? {...item, ...patch} : item));
-  const addSaleItem = () => setSaleItems(items => [...items, emptySaleItem()]);
+  const addSaleItem = () => setSaleItems(items => [...items, {...emptySaleItem(), category: officialProductCategories[0] || ''}]);
   const removeSaleItem = (index) => setSaleItems(items => items.length > 1 ? items.filter((_, i) => i !== index) : items);
   const employeeId = profile?.id;
   const canLeads = permissions?.['leads.view_assigned'] || permissions?.['leads.manage'];
@@ -814,6 +814,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       .filter(Boolean)
       .map(category => [category.toLowerCase(), category])
   ).values());
+  const saleProductsForCategory = (category) => officialProducts.filter(p => String(p.product_category || '').trim().toLowerCase() === String(category || '').trim().toLowerCase());
+  const chooseSaleProduct = (index, productId) => {
+    const product = officialProducts.find(p => p.id === productId);
+    updateSaleItem(index, { product_master_id: product?.id || '', product: product?.product_name || '', brand: product?.brand || '', model: product?.model || '' });
+  };
 
   useEffect(() => {
     if (!officialProductCategories.length) return;
@@ -1508,7 +1513,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       if (!chosenLead) throw new Error('దయచేసి సరైన Lead ఎంచుకోండి.');
       if (!saleItems.length) throw new Error('కనీసం ఒక Product జోడించండి.');
       const items = saleItems.map((item, index) => {
-        if (!item.category.trim() || !item.product.trim()) throw new Error(`Product ${index + 1}: Category మరియు Product Name తప్పనిసరి.`);
+        if (!item.category.trim() || !item.product.trim() || !item.product_master_id) throw new Error(`Product ${index + 1}: Admin Product Master నుంచి Category మరియు Product Name ఎంచుకోండి.`);
         if (Number(item.quantity) < 1 || !Number.isFinite(Number(item.unit_price)) || Number(item.unit_price) < 0) throw new Error(`Product ${index + 1}: Quantity / Price సరిచూడండి.`);
         if (!Number.isFinite(Number(item.down_payment || 0)) || Number(item.down_payment || 0) < 0) throw new Error(`Product ${index + 1}: Down Payment సరిగా నమోదు చేయండి.`);
         if (item.installation && (!item.installation_address.trim() || !item.contact.trim())) throw new Error(`Product ${index + 1}: Installation కోసం Address మరియు Contact తప్పనిసరి.`);
@@ -2032,7 +2037,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <input type="search" inputMode="search" value={saleCustomerSearch} onChange={e=>{setSaleCustomerSearch(e.target.value);setSaleLeadId('');}} placeholder="Customer Mobile Number / Name / Lead ID Search" aria-label="Search customer by mobile number, name or lead ID" style={{...field,minHeight:50,border:'2px solid #2563eb',background:'#fff',fontSize:15,fontWeight:650}} />
           <div style={{fontSize:12,color:'#52627a',margin:'7px 0 10px'}}>Matching Leads: {filteredSaleLeads.length}{saleHistorySearching?' · పాత Leads వెతుకుతున్నాం...':''}. ఇతర ఉద్యోగులు నమోదు చేసిన Leads కూడా ఇక్కడ కనిపిస్తాయి; సరైన Product Lead ఎంచుకోండి.</div>
           {saleHistoryError && <div role="alert" style={{marginBottom:9,padding:9,borderRadius:8,background:'#fff1f2',color:'#9f1239',fontSize:12}}>{saleHistoryError}</div>}
-          <div>{label('Select Customer / Converted Lead *')}<select required value={saleLeadId} onChange={e=>{const nextId=e.target.value;setSaleLeadId(nextId);const nextLead=saleEntryLeads.find(lead=>lead.id===nextId);const nextCustomer=nextLead?(customerFor(nextLead)||{}):{};setSaleItems(items=>items.map(item=>item.installation?{...item,contact:nextCustomer.mobile_number||'',installation_address:nextCustomer.address||''}:item));}} style={field}><option value="">Customer & Lead ఎంచుకోండి</option>{filteredSaleLeads.map(l=>{const c=customerFor(l)||{};const owner=leadOwnersById[l.original_lead_owner_id];return <option key={l.id} value={l.id}>{c.full_name||'Customer'} · {c.mobile_number||'No Mobile'} · {l.lead_code} · {l.product_category} · Owner: {owner?.full_name||l.original_lead_owner_name||'Owner details unavailable'}{l.product_brand_model?' · '+l.product_brand_model:''}</option>})}</select></div>
+          <div>{label('Select Customer / Converted Lead *')}<select required value={saleLeadId} onChange={e=>{const nextId=e.target.value;setSaleLeadId(nextId);const nextLead=saleEntryLeads.find(lead=>lead.id===nextId);const nextCustomer=nextLead?(customerFor(nextLead)||{}):{};setSaleItems(items=>items.map((item,i)=>{const leadCategory=String(nextLead?.product_category||'').trim();const category=officialProductCategories.find(x=>x.toLowerCase()===leadCategory.toLowerCase())||officialProductCategories[0]||'';return {...item,...(i===0?{category,product:'',product_master_id:'',brand:'',model:''}:{}),...(item.installation?{contact:nextCustomer.mobile_number||'',installation_address:nextCustomer.address||''}:{})};}));}} style={field}><option value="">Customer & Lead ఎంచుకోండి</option>{filteredSaleLeads.map(l=>{const c=customerFor(l)||{};const owner=leadOwnersById[l.original_lead_owner_id];return <option key={l.id} value={l.id}>{c.full_name||'Customer'} · {c.mobile_number||'No Mobile'} · {l.lead_code} · {l.product_category} · Owner: {owner?.full_name||l.original_lead_owner_name||'Owner details unavailable'}{l.product_brand_model?' · '+l.product_brand_model:''}</option>})}</select></div>
           {selectedSaleLead && (() => { const saleCustomer = customerFor(selectedSaleLead) || {}; const owner = selectedSaleLeadOwner; return <div style={{marginTop:10,padding:14,background:'linear-gradient(135deg,#ffffff 0%,#eff6ff 55%,#f0fdf4 100%)',border:'1px solid #93c5fd',borderRadius:14,boxShadow:'0 8px 22px #1d4ed814'}}>
             <div style={{display:'flex',alignItems:'center',gap:14,marginBottom:13}}>
               {saleCustomer.photo_signed_url ? <img src={saleCustomer.photo_signed_url} alt={`${saleCustomer.full_name || 'Customer'} profile`} loading="lazy" style={{width:72,height:72,flex:'0 0 72px',borderRadius:16,objectFit:'cover',border:'2px solid #d7b66d',background:'#eef3fb'}} onError={e=>{e.currentTarget.style.display='none';}}/> : <div aria-label="Customer photo not available" style={{width:72,height:72,flex:'0 0 72px',borderRadius:16,display:'grid',placeItems:'center',background:'linear-gradient(145deg,#102d61,#2467b8)',color:'#f4d58a',fontSize:32,border:'2px solid #d7b66d'}}>👤</div>}
@@ -2048,11 +2053,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           {!filteredSaleLeads.length && saleCustomerSearch.trim() && <div style={{marginTop:9,padding:10,background:'#fff7ed',border:'1px solid #fed7aa',borderRadius:9,color:'#9a3412',fontSize:13}}>ఈ Search కి సంబంధించిన Lead దొరకలేదు. ప్రస్తుతం Sale Save చేయడానికి Converted Lead తప్పనిసరి. Walk-in / Lead లేని Customer Sale కోసం Database RPC లో Customer-based Sale support విడిగా జోడించాలి; Duplicate Customer సృష్టించవద్దు.</div>}
         </section>
         <div style={{fontWeight:850,color:'#17366f',marginBottom:10}}>2. Sale Products</div>
+        {officialProductsError && <div role='alert' style={{marginBottom:10,padding:10,borderRadius:8,background:'#fff4e5',color:'#8a4b08',fontSize:13}}>{officialProductsError} <button type='button' onClick={loadActiveProductMaster} style={{...btn,marginLeft:8}}>↻ Refresh Products</button></div>}
         {saleItems.map((item,index)=><section key={index} style={{border:'1px solid #d8e0eb',borderRadius:12,padding:14,marginBottom:14,background:'#fbfcfe'}}>
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><h4 style={{margin:'0 0 10px'}}>Product {index+1} {index===0?'(Lead Product)':'(Additional Product)'}</h4>{saleItems.length>1&&<button type="button" onClick={()=>removeSaleItem(index)} style={{...btn,background:'#b42318',padding:'7px 10px'}}>Remove Item</button>}</div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
-            <div>{label('Category *')}<input required value={item.category} onChange={e=>updateSaleItem(index,{category:e.target.value})} style={field}/></div>
-            <div>{label('Product Name *')}<input required value={item.product} onChange={e=>updateSaleItem(index,{product:e.target.value})} style={field}/></div>
+            <div>{label('Category *')}<select required value={item.category} disabled={officialProductsLoading || !officialProductCategories.length} onChange={e=>{const category=e.target.value;const first=saleProductsForCategory(category)[0];updateSaleItem(index,{category,product:first?.product_name||'',product_master_id:first?.id||'',brand:first?.brand||'',model:first?.model||''});}} style={field}><option value=''>{officialProductsLoading?'Loading Admin Products…':'Select Admin Product Category'}</option>{officialProductCategories.map(category=><option key={category} value={category}>{category}</option>)}</select></div>
+            <div>{label('Product Name *')}<select required value={item.product_master_id||''} disabled={officialProductsLoading || !saleProductsForCategory(item.category).length} onChange={e=>chooseSaleProduct(index,e.target.value)} style={field}><option value=''>Select Product from Admin Master</option>{saleProductsForCategory(item.category).map(product=><option key={product.id} value={product.id}>{product.product_name}{product.brand?' · '+product.brand:''}{product.model?' · '+product.model:''}</option>)}</select></div>
             <div>{label('Brand')}<input value={item.brand} onChange={e=>updateSaleItem(index,{brand:e.target.value})} style={field}/></div>
             <div>{label('Model')}<input value={item.model} onChange={e=>updateSaleItem(index,{model:e.target.value})} style={field}/></div>
             <div>{label('Quantity *')}<input type="number" min="1" required value={item.quantity} onChange={e=>updateSaleItem(index,{quantity:e.target.value})} style={field}/></div>
