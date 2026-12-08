@@ -442,9 +442,31 @@
     document.getElementById('menuSettingsStatus').textContent='Settings లోడ్ అవుతున్నాయి…';
     sendToApp('DK_GET_ADMIN_MENU_SETTINGS',{});
   }
+  let menuSaveTimer=null;
+  function setMenuSaveFeedback(message,success){
+    const box=document.getElementById('menuSettingsStatus');
+    box.textContent=message;
+    box.style.display='block';
+    box.style.padding='11px 13px';
+    box.style.borderRadius='9px';
+    box.style.fontWeight='700';
+    box.style.background=success?'#e9f9ef':'#fff0f0';
+    box.style.color=success?'#176b43':'#a12626';
+    box.style.border='1px solid '+(success?'#a9dfbd':'#f1b8b8');
+  }
   function saveMenuSettings(){
-    document.getElementById('menuSettingsStatus').textContent='Settings Save అవుతున్నాయి…';
+    const button=document.getElementById('saveMenuSettings');
+    if(menuSaveTimer){clearTimeout(menuSaveTimer);menuSaveTimer=null;}
+    button.disabled=true;
+    button.textContent='Saving…';
+    setMenuSaveFeedback('మీ Menu Settings Database‌లో Save అవుతున్నాయి…',false);
     sendToApp('DK_SAVE_ADMIN_MENU_SETTINGS',{hidden_menu_keys:hiddenAdminMenuKeys});
+    menuSaveTimer=setTimeout(()=>{
+      menuSaveTimer=null;
+      button.disabled=false;
+      button.textContent='Save Menu Settings';
+      setMenuSaveFeedback('Save నిర్ధారణ రాలేదు. Internet / App connection తనిఖీ చేసి Refresh నొక్కి మళ్లీ ప్రయత్నించండి.',false);
+    },12000);
   }
   function loadEmployees(){
     if(!employeeList || !employeeListMessage) return;
@@ -809,7 +831,11 @@
       else document.getElementById('menuSettingsStatus').textContent='Load failed: '+(m.error||'Unknown error');
     }
     if(m.type==='DK_SAVE_ADMIN_MENU_SETTINGS_RESULT'){
-      document.getElementById('menuSettingsStatus').textContent=m.success?'✓ Menu Settings Saved':'Save failed: '+(m.error||'Unknown error');
+      if(menuSaveTimer){clearTimeout(menuSaveTimer);menuSaveTimer=null;}
+      const button=document.getElementById('saveMenuSettings');
+      button.disabled=false;
+      button.textContent='Save Menu Settings';
+      setMenuSaveFeedback(m.success?'✓ Menu Settings Database‌లో Save అయ్యాయి. Refresh చేసి నిర్ధారించండి.':'Save కాలేదు: '+(m.error||'Unknown error'),!!m.success);
       if(m.success){hiddenAdminMenuKeys=Array.isArray(m.data?.hidden_menu_keys)?m.data.hidden_menu_keys:hiddenAdminMenuKeys;renderMenuSettings();}
     }
     if(m.type==='DK_LIST_PRODUCTS_RESULT'){document.getElementById('productAdminMessage').textContent=m.success?'Products: '+(m.data||[]).length:'Load failed: '+(m.error||'Unknown');if(m.success)renderProductMaster(m.data||[]);}
