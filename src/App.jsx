@@ -33,13 +33,14 @@ const EMPLOYEE_MODULES = [
   { key: "incentives", title: "My Incentives", description: "మీకు అనుమతించిన Incentive వివరాలు", anyOf: ["incentives.view_permitted"] },
   { key: "reports", title: "Reports", description: "మీ Role‌కు అనుమతించిన Reports", anyOf: ["reports.view_permitted"] },
   { key: "chat", title: "Team Chat", description: "టీమ్‌తో అంతర్గత సంభాషణ", anyOf: ["chat.use"] },
+  { key: "notifications", title: "Notifications", description: "Admin ప్రకటనలు మరియు App Updates", anyOf: ["leads.view_assigned", "sales.create_closing", "chat.use"] },
   { key: "employees", title: "Employee Management", description: "సిబ్బంది వివరాల నిర్వహణ", anyOf: ["employees.manage"] }
 ];
 
 function EmployeeHome({ profile, permissions, rolePending, permissionWarning, onLogout }) {
   const name = profile?.full_name || profile?.employee_code || "Employee";
   const role = profile?.role || "Employee";
-  const visibleModules = EMPLOYEE_MODULES.filter((item) => item.anyOf.some((permission) => permissions?.[permission] === true));
+  const visibleModules = EMPLOYEE_MODULES.filter((item) => item.key === 'chat' || item.key === 'notifications' || item.anyOf.some((permission) => permissions?.[permission] === true));
 
   return (
     <>
@@ -128,6 +129,17 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionDraft, setCorrectionDraft] = useState({module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
   const [adminQueries, setAdminQueries] = useState([]);
+  const [productRequestDraft, setProductRequestDraft] = useState({product_name:'',product_category:'TV',brand:'',model:'',employee_note:''});
+  const [productRequestMessage, setProductRequestMessage] = useState('');
+  const [productRequestBusy, setProductRequestBusy] = useState(false);
+  const [myProductRequests, setMyProductRequests] = useState([]);
+  const [officialProducts, setOfficialProducts] = useState([]);
+  const [employeeNotifications, setEmployeeNotifications] = useState([]);
+  const [teamChatMessages, setTeamChatMessages] = useState([]);
+  const [teamChatDraft, setTeamChatDraft] = useState('');
+  const [teamChatImage, setTeamChatImage] = useState(null);
+  const [teamChatBusy, setTeamChatBusy] = useState(false);
+  const [teamChatNotice, setTeamChatNotice] = useState('');
   const [querySubject, setQuerySubject] = useState('');
   const [queryMessage, setQueryMessage] = useState('');
   const [leadForm, setLeadForm] = useState({name:'', mobile:'', address:'', category:'TV', brand:'', details:'', source:'field_visit', expected:'', expectedTime:'', budget:'', priority:'medium', remarks:''});
@@ -218,7 +230,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     : Math.max(0, workProgressTotal - workProgressDone);
 
   useEffect(() => {
-    const allowedTabs = ['dashboard', canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'wifi', canIncentives ? 'incentives' : null, 'records', 'queries'].filter(Boolean);
+    const allowedTabs = ['dashboard', canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'wifi', canIncentives ? 'incentives' : null, 'records', 'queries', 'chat', 'notifications'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
   }, [canLeads, canSales, canInstall, canExchange, canIncentives, active]);
 
@@ -228,7 +240,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }, [active]);
 
   function navigateToTab(tab) {
-    const allowed = { dashboard: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, records: true, queries: true };
+    const allowed = { dashboard: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, records: true, queries: true, chat: true, notifications: true };
     if (!allowed[tab]) return;
     setNotice('');
     setActive(tab);
@@ -314,7 +326,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     if (canLeads && interactionResult.error) setNotice('Interaction Details చదవలేకపోయాం. DEMOలో Contact Interaction SQL అమలు చేయాలి: ' + interactionResult.error.message);
     setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInteractionDetails(interactionResult.data || []); setInstallations(i.data || []); setServiceCenters(serviceCenterResult.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setSalesRecords(salesResult.data || []); setMyIncentiveAllocations(allocationResult.data || []); setMyIncentiveRecords(incentiveRecords); setBusy(false);
   }
-  useEffect(() => { loadData(); }, [employeeId]);
+  useEffect(() => { loadData(); loadEmployeeComms(); }, [employeeId]);
+  useEffect(() => {
+    if (!employeeId) return undefined;
+    const channel = supabase.channel('dk-employee-comms-'+employeeId)
+      .on('postgres_changes',{event:'*',schema:'public',table:'dk_team_chat_messages'},()=>loadEmployeeComms())
+      .on('postgres_changes',{event:'INSERT',schema:'public',table:'dk_notifications'},()=>loadEmployeeComms())
+      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'dk_product_requests',filter:`requested_by=eq.${employeeId}`},()=>loadEmployeeComms())
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [employeeId]);
 
   function customerFor(lead) {
     const joined = Array.isArray(lead?.customer) ? (lead.customer[0] || {}) : (lead?.customer || {});
@@ -746,6 +767,86 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       setCustomerPhotoStatus('✕ Save కాలేదు: ' + message);
       setNotice('Photo Upload / Save కాలేదు: ' + message);
     } finally { setCustomerPhotoUploading(false); }
+  }
+
+  async function submitProductRequest(e) {
+    e.preventDefault();
+    if (!productRequestDraft.product_name.trim() || !productRequestDraft.product_category.trim()) {
+      setProductRequestMessage('Product Name మరియు Category తప్పనిసరిగా నమోదు చేయండి.'); return;
+    }
+    setProductRequestBusy(true); setProductRequestMessage('Request పంపుతోంది…');
+    try {
+      const { data, error } = await supabase.from('dk_product_requests').insert({
+        requested_by: employeeId,
+        product_name: productRequestDraft.product_name.trim(),
+        product_category: productRequestDraft.product_category.trim(),
+        brand: productRequestDraft.brand.trim() || null,
+        model: productRequestDraft.model.trim() || null,
+        employee_note: productRequestDraft.employee_note.trim() || null
+      }).select('id').single();
+      if (error) throw error;
+      setProductRequestMessage('✓ Product Request Admin‌కు పంపబడింది. Approval వచ్చిన తర్వాత Official Product List‌లో కనిపిస్తుంది.');
+      setMyProductRequests(rows => [{id:data.id,...productRequestDraft,status:'pending',created_at:new Date().toISOString()},...rows]);
+      setProductRequestDraft({product_name:'',product_category:'TV',brand:'',model:'',employee_note:''});
+    } catch (error) { setProductRequestMessage('Request పంపలేకపోయాం: '+error.message); }
+    finally { setProductRequestBusy(false); }
+  }
+
+  async function loadEmployeeComms() {
+    const [n,c,r,products] = await Promise.all([
+      supabase.from('dk_notifications').select('id,title,message,notification_type,created_at,expires_at').order('created_at',{ascending:false}).limit(100),
+      supabase.from('dk_team_chat_messages').select('id,employee_id,message_text,image_path,created_at,employee:employees(full_name,employee_code)').gte('created_at',new Date(Date.now()-7*86400000).toISOString()).order('created_at',{ascending:true}).limit(300),
+      supabase.from('dk_product_requests').select('id,product_name,product_category,status,admin_note,created_at').eq('requested_by',employeeId).order('created_at',{ascending:false}).limit(50),
+      supabase.from('dk_product_master').select('id,product_name,product_category,brand,model').eq('is_active',true).order('product_name')
+    ]);
+    if (!n.error) setEmployeeNotifications(n.data||[]);
+    if (!c.error) {
+      const rows = c.data||[];
+      const paths = rows.filter(x=>x.image_path).map(x=>x.image_path);
+      const signed = {};
+      await Promise.all(paths.map(async path=>{const {data}=await supabase.storage.from('dk-team-chat').createSignedUrl(path,3600);if(data?.signedUrl)signed[path]=data.signedUrl;}));
+      setTeamChatMessages(rows.map(x=>({...x,image_url:signed[x.image_path]||''})));
+    }
+    if (!r.error) setMyProductRequests(r.data||[]);
+    if (!products.error) setOfficialProducts(products.data||[]);
+  }
+
+  async function compressTeamChatImage(file) {
+    if (!file) return null;
+    if (!file.type.startsWith('image/')) throw new Error('Image files మాత్రమే అనుమతి.');
+    if (typeof createImageBitmap !== 'function') return file;
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+    if (!blob) throw new Error('Photo compression విఫలమైంది.');
+    return new File([blob], `chat-${Date.now()}.jpg`, { type: 'image/jpeg' });
+  }
+
+  async function sendTeamChatMessage(e) {
+    e.preventDefault();
+    if (!teamChatDraft.trim() && !teamChatImage) return;
+    if (teamChatImage && !['image/jpeg','image/png','image/webp'].includes(teamChatImage.type)) { setTeamChatNotice('JPG / PNG / WEBP Photo మాత్రమే. Video Upload అనుమతి లేదు.'); return; }
+    setTeamChatBusy(true); setTeamChatNotice('');
+    try {
+      let imagePath=null;
+      if (teamChatImage) {
+        const compressedImage=await compressTeamChatImage(teamChatImage);
+        if(compressedImage.size>2*1024*1024) throw new Error('Compression తర్వాత కూడా Photo 2 MB కంటే ఎక్కువగా ఉంది. చిన్న Photo ఎంచుకోండి.');
+        imagePath=`${employeeId}/${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`;
+        const {error:uploadError}=await supabase.storage.from('dk-team-chat').upload(imagePath,compressedImage,{contentType:'image/jpeg',upsert:false});
+        if(uploadError) throw uploadError;
+      }
+      const {error}=await supabase.from('dk_team_chat_messages').insert({employee_id:employeeId,message_text:teamChatDraft.trim()||null,image_path:imagePath});
+      if(error) { if(imagePath) await supabase.storage.from('dk-team-chat').remove([imagePath]); throw error; }
+      setTeamChatDraft('');setTeamChatImage(null);setTeamChatNotice('Message పంపబడింది.');await loadEmployeeComms();
+    } catch(error){setTeamChatNotice('పంపలేకపోయాం: '+error.message);}
+    finally{setTeamChatBusy(false);}
   }
 
   async function createLead(e) {
@@ -1651,12 +1752,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       <aside className="dk-side">
         <div className="dk-brand">🔷 Digi Kart Digitals <span style={{display:'block',fontSize:11,fontWeight:500,opacity:.8}}>Lead & Sales Management</span></div>
         <div className="dk-person"><div className="dk-avatar">{String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</div><div className="dk-person-meta"><b>{profile?.full_name||'Employee'}</b><div style={{fontSize:12,opacity:.8}}>{profile?.role||'Employee'}</div><div style={{fontSize:11,opacity:.7}}>ID: {profile?.employee_code||'—'}</div></div></div>
-        {[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
+        {[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true],['chat','☏','Team Chat',true],['notifications','♧','Notifications',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
         <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
       </aside>
       <div className="dk-main">
         <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button type="button" onClick={()=>setCorrectionOpen(true)} style={{...btn,padding:'8px 11px',background:'#6d3cc3'}}>✎ Correction Center</button><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
-        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={`${key}-${title}`} className={active===key?'active':''} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
+        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true],['chat','☏','Team Chat',true],['notifications','♧','Notifications',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={`${key}-${title}`} className={active===key?'active':''} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
         <div className="dk-progress-strip" role="status" aria-label="Current work progress">
           <div className="dk-progress-strip-inner">
             <div className="dk-progress-strip-label"><span className="dk-progress-pulse"></span><b>{activeProgressLabel}</b><span>{activeProgressPercent}% complete</span></div>
@@ -1799,7 +1900,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div>{label('Customer Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm({...leadForm,name:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
           <div>{label('Mobile Number')}<input value={leadForm.mobile} readOnly style={field}/></div>
           <div>{label('Address / Area')}<input value={leadForm.address} onChange={e=>setLeadForm({...leadForm,address:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
-          <div>{label('Product Category *')}<select value={leadForm.category} onChange={e=>setLeadForm({...leadForm,category:e.target.value})} style={field}>{['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
+          <div>{label('Product Category *')}<select value={leadForm.category} onChange={e=>{setLeadForm({...leadForm,category:e.target.value});setProductRequestDraft(v=>({...v,product_category:e.target.value}));}} style={field}>{['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
+          <div>{label('Official Product List')}<select value='' onChange={e=>{const p=officialProducts.find(x=>x.id===e.target.value);if(p)setLeadForm(v=>({...v,brand:[p.product_name,p.brand,p.model].filter(Boolean).join(' · ')}));}} style={field}><option value=''>Select Product (Optional)</option>{officialProducts.filter(p=>p.product_category===leadForm.category).map(p=><option key={p.id} value={p.id}>{p.product_name}{p.brand?' · '+p.brand:''}{p.model?' · '+p.model:''}</option>)}</select></div>
           <div>{label('Brand / Model')}<input value={leadForm.brand} onChange={e=>setLeadForm({...leadForm,brand:e.target.value})} style={field}/></div>
           <div>{label('Lead Source *')}<select value={leadForm.source} onChange={e=>setLeadForm({...leadForm,source:e.target.value})} style={field}>{[['field_visit','Field Visit'],['direct_walkin','Direct Walk-in'],['reference','Reference'],['whatsapp','WhatsApp'],['phone_call','Phone Call'],['outside_lead','Outside Lead'],['other','Other']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
           <div>{label('Expected Purchase Date')}<input type="date" value={leadForm.expected} onChange={e=>setLeadForm({...leadForm,expected:e.target.value,expectedTime:e.target.value?leadForm.expectedTime:''})} style={field}/></div>
@@ -1808,6 +1910,20 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div>{label('Priority')}<select value={leadForm.priority} onChange={e=>setLeadForm({...leadForm,priority:e.target.value})} style={field}><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
           <div style={{gridColumn:'1/-1'}}>{label('Requirement / Remarks')}<textarea value={leadForm.details} onChange={e=>setLeadForm({...leadForm,details:e.target.value})} style={{...field,minHeight:70}}/></div>
         </div><button disabled={busy || !leadMobileChecked} style={{...btn,marginTop:14}}>{busy?'Saving...':'Lead Save'}</button></fieldset></form>
+        {leadForm.category==='Other' && <section style={{...panel,marginTop:14,border:'1px solid #f0d49b',background:'#fffdf7'}}>
+          <h3 style={{marginTop:0}}>＋ కొత్త Product Request (Others)</h3>
+          <p style={{fontSize:12,color:'#667085'}}>Official Product List‌లో లేని Product‌ను Admin Approval కోసం పంపండి. Admin Save చేసిన తర్వాత మాత్రమే అందరికీ కనిపిస్తుంది.</p>
+          <form onSubmit={submitProductRequest} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
+            <input required maxLength={120} placeholder="Product Name *" value={productRequestDraft.product_name} onChange={e=>setProductRequestDraft(v=>({...v,product_name:e.target.value}))} style={field}/>
+            <select value={productRequestDraft.product_category} onChange={e=>setProductRequestDraft(v=>({...v,product_category:e.target.value}))} style={field}>{['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Mixer Grinder','Microwave Oven','Geyser','Other'].map(x=><option key={x}>{x}</option>)}</select>
+            <input placeholder="Brand" value={productRequestDraft.brand} onChange={e=>setProductRequestDraft(v=>({...v,brand:e.target.value}))} style={field}/>
+            <input placeholder="Model" value={productRequestDraft.model} onChange={e=>setProductRequestDraft(v=>({...v,model:e.target.value}))} style={field}/>
+            <textarea placeholder="వివరాలు / కారణం" value={productRequestDraft.employee_note} onChange={e=>setProductRequestDraft(v=>({...v,employee_note:e.target.value}))} style={{...field,gridColumn:'1/-1'}}/>
+            <button disabled={productRequestBusy} style={{...btn,gridColumn:'1/-1',background:'#8a5a12'}}>{productRequestBusy?'Sending…':'Send Product Request to Admin'}</button>
+          </form>
+          {productRequestMessage&&<p role="status" style={{fontSize:12,color:'#80520a'}}>{productRequestMessage}</p>}
+          {myProductRequests.length>0&&<div style={{marginTop:10}}><b style={{fontSize:13}}>My Product Requests</b>{myProductRequests.slice(0,5).map(r=><div key={r.id} style={{fontSize:12,padding:'7px 0',borderBottom:'1px solid #eee'}}>{r.product_name} · {String(r.status).toUpperCase()} {r.admin_note?`· ${r.admin_note}`:''}</div>)}</div>}
+        </section>}
       </>}
       {active==='followups' && (() => {
         const buckets = {
@@ -2249,6 +2365,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         </article>)}
         {!adminQueries.length && <p style={{color:'#667085'}}>ఇంకా Requests పంపలేదు.</p>}
       </section>}
+      {active==='notifications' && <section style={{...panel,padding:20}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><h3 style={{marginTop:0}}>♧ Notifications & App Updates</h3><button type="button" onClick={loadEmployeeComms} style={btn}>Refresh</button></div><p style={{fontSize:12,color:'#667085'}}>గత 30 రోజుల Notifications మాత్రమే చూపబడతాయి.</p>{employeeNotifications.map(n=><article key={n.id} style={{border:'1px solid #e5eaf2',borderRadius:10,padding:12,marginTop:9}}><b>{n.title}</b><p style={{whiteSpace:'pre-wrap',fontSize:13,margin:'6px 0'}}>{n.message}</p><small style={{color:'#667085'}}>{new Date(n.created_at).toLocaleString('en-IN')}</small></article>)}{!employeeNotifications.length&&<p style={{color:'#667085'}}>Notifications లేవు.</p>}</section>}
+      {active==='chat' && <section style={{...panel,padding:16}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><h3 style={{marginTop:0}}>☏ Team Chat</h3><button type="button" onClick={loadEmployeeComms} style={btn}>Refresh</button></div><p style={{fontSize:12,color:'#667085'}}>Messages & Photos 7 రోజులు మాత్రమే ఉంటాయి. JPG / PNG / WEBP · 2 MB గరిష్టం · Videos Blocked.</p><div style={{maxHeight:430,overflowY:'auto',background:'#f5f7fb',borderRadius:12,padding:10}}>{teamChatMessages.map(m=><article key={m.id} style={{background:'#fff',border:'1px solid #e5eaf2',borderRadius:10,padding:10,margin:'7px 0',maxWidth:'92%'}}><b style={{fontSize:12}}>{m.employee?.full_name||m.employee?.employee_code||'Employee'}</b>{m.message_text&&<p style={{whiteSpace:'pre-wrap',margin:'5px 0',fontSize:13}}>{m.message_text}</p>}{m.image_url&&<img src={m.image_url} alt="Team chat attachment" style={{display:'block',maxWidth:'min(100%,360px)',maxHeight:280,objectFit:'contain',borderRadius:8,marginTop:7}}/>}<small style={{color:'#98a2b3'}}>{new Date(m.created_at).toLocaleString('en-IN')}</small></article>)}{!teamChatMessages.length&&<p style={{textAlign:'center',color:'#667085'}}>ఇంకా Messages లేవు.</p>}</div><form onSubmit={sendTeamChatMessage} style={{display:'grid',gap:9,marginTop:12}}><textarea rows={2} maxLength={2000} value={teamChatDraft} onChange={e=>setTeamChatDraft(e.target.value)} placeholder="Message టైప్ చేయండి…" style={field}/><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setTeamChatImage(e.target.files?.[0]||null)} /><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button disabled={teamChatBusy||(!teamChatDraft.trim()&&!teamChatImage)} style={btn}>{teamChatBusy?'Sending…':'Send Message'}</button><button type="button" onClick={()=>{setActive('dashboard');}} style={{...btn,background:'#667085'}}>Back</button></div>{teamChatNotice&&<small role="status">{teamChatNotice}</small>}</form></section>}
       {busy && <p style={{color:'#667085'}}>దయచేసి వేచి ఉండండి…</p>}
           </main>
       {selectedSaleForDetails && <div role='dialog' aria-modal='true' aria-label='Sale Details' onClick={()=>setSelectedSaleForDetails(null)} style={{position:'fixed',inset:0,zIndex:9998,background:'#07152dcc',display:'flex',alignItems:'center',justifyContent:'center',padding:14}}><section onClick={e=>e.stopPropagation()} style={{width:'min(760px,100%)',maxHeight:'90vh',overflowY:'auto',background:'#fff',borderRadius:18,padding:20,boxShadow:'0 20px 70px #0006'}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10}}><div><div style={{fontSize:11,fontWeight:800,color:'#a87922'}}>DIGI KART DIGITALS · SALE REPORT</div><h3 style={{margin:'5px 0'}}>Sale Details · {selectedSaleForDetails.sale_code}</h3></div><button type='button' onClick={()=>setSelectedSaleForDetails(null)} style={{border:0,background:'#eef2f7',borderRadius:9,padding:'8px 12px',fontSize:20}}>×</button></div>{(()=>{const sale=selectedSaleForDetails;const c=Array.isArray(sale.customer)?sale.customer[0]:sale.customer||{};const approval=saleApprovalState(sale);return <><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:9,marginTop:12}}>{[['Customer',c.full_name||'—'],['Mobile',c.mobile_number||'—'],['Sale Date',sale.sale_date||sale.created_at?.slice(0,10)||'—'],['Sale Status',sale.status||'—'],['Sale Closer',sale.sale_closer_id||'—'],['Incentive Approval',approval==='pending'?'Pending Approval':approval==='approved'?'Approved — Employee Edit Locked':approval==='unknown'?'Status unavailable — Contact Admin':'Not editable — Contact Admin']].map(([k,v])=><div key={k} style={{background:'#f6f8fc',borderRadius:10,padding:11}}><small style={{color:'#667085'}}>{k}</small><div style={{fontWeight:750,marginTop:4,overflowWrap:'anywhere'}}>{v}</div></div>)}</div><h4 style={{margin:'18px 0 8px'}}>Products / Sale Items ({(sale.items||[]).length})</h4>{(sale.items||[]).map((it,i)=><article key={it.id||i} style={{border:'1px solid #e4eaf3',borderRadius:10,padding:12,marginTop:8}}><b>{it.product_name||it.product_category||'Product'} · {it.brand||''} {it.model||''}</b><div style={{fontSize:13,color:'#475467',marginTop:5}}>Qty: {it.quantity||1} · Unit Price: ₹{Number(it.unit_price||0).toLocaleString('en-IN')} · Line Amount: ₹{Number(it.line_amount??(Number(it.unit_price||0)*Number(it.quantity||1))).toLocaleString('en-IN')}</div><div style={{fontSize:12,color:'#667085',marginTop:5}}>Installation: {it.installation_required?'Yes':'No'} · Exchange: {it.exchange_required?'Yes':'No'} · WiFi: {it.wifi_required?'Yes':'No'}</div>{it.remarks&&<div style={{fontSize:12,marginTop:5}}>Remarks: {it.remarks}</div>}</article>)}{sale.remarks&&<p style={{fontSize:13,whiteSpace:'pre-wrap'}}>Sale Remarks: {sale.remarks}</p>}<div style={{display:'flex',gap:9,flexWrap:'wrap',marginTop:16}}>{approval==='pending'?<button type='button' onClick={()=>{setCorrectionDraft({module:'sales',record_ref:sale.sale_code||sale.id,field_name:'',old_value:'',new_value:'',reason:''});setSelectedSaleForDetails(null);setCorrectionOpen(true);}} style={{...btn,background:'#6d3cc3'}}>Request Sale Correction</button>:<div style={{fontSize:12,color:'#80520a',background:'#fff7e8',padding:11,borderRadius:9}}>Employee Correction Request అందుబాటులో లేదు. Incentive Approval స్థితి Pending అని నిర్ధారించిన తర్వాత మాత్రమే Request పంపవచ్చు. Approved Sale మార్పులు Admin ద్వారానే చేయాలి.</div>}</div></>})()}</section></div>}
@@ -2699,7 +2817,7 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCT_REQUESTS','DK_DECIDE_PRODUCT_REQUEST','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT'];
       if (!supported.includes(request.type)) return;
 
       if (request.type === 'DK_LIST_SERVICE_CENTERS') {
@@ -2742,6 +2860,45 @@ export default function App() {
           reply(true, null);
         } catch (error) { reply(false, error.message||'Service Center delete failed'); }
         return;
+      }
+
+      if(request.type==='DK_LIST_TEAM_CHAT'){
+        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_LIST_TEAM_CHAT_RESULT',requestId:request.requestId,success,data:data||[],error:error||null},window.location.origin);
+        if(!session||!profileState.admin){reply(false,[],'Admin permission required');return;}
+        try{const {data,error}=await supabase.from('dk_team_chat_messages').select('id,employee_id,message_text,image_path,created_at,employee:employees(full_name,employee_code)').gte('created_at',new Date(Date.now()-7*86400000).toISOString()).order('created_at',{ascending:false}).limit(500);if(error)throw error;const rows=data||[];await Promise.all(rows.map(async row=>{if(row.image_path){const {data:signed}=await supabase.storage.from('dk-team-chat').createSignedUrl(row.image_path,1800);row.image_url=signed?.signedUrl||'';}}));reply(true,rows,null);}catch(error){reply(false,[],error.message||'Chat load failed');}return;
+      }
+      if(request.type==='DK_DELETE_TEAM_CHAT'){
+        const reply=(success,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_DELETE_TEAM_CHAT_RESULT',requestId:request.requestId,success,error:error||null},window.location.origin);
+        if(!session||!profileState.admin){reply(false,'Admin permission required');return;}
+        try{const id=request.payload?.id;const imagePath=request.payload?.imagePath||null;const {error}=await supabase.from('dk_team_chat_messages').delete().eq('id',id);if(error)throw error;if(imagePath){const {error:storageError}=await supabase.storage.from('dk-team-chat').remove([imagePath]);if(storageError)throw storageError;}reply(true,null);}catch(error){reply(false,error.message||'Delete failed');}return;
+      }
+
+      if (request.type === 'DK_LIST_PRODUCT_REQUESTS' || request.type === 'DK_LIST_RATE_AUDIT' || request.type === 'DK_LIST_NOTIFICATIONS') {
+        const replyType=request.type+'_RESULT';
+        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:replyType,requestId:request.requestId,success,data:data||[],error:error||null},window.location.origin);
+        if(!session||!profileState.admin){reply(false,[],'Admin అనుమతి అవసరం.');return;}
+        try {
+          const table=request.type==='DK_LIST_PRODUCT_REQUESTS'?'dk_product_requests':request.type==='DK_LIST_RATE_AUDIT'?'dk_incentive_rate_audit':'dk_notifications';
+          const select=request.type==='DK_LIST_PRODUCT_REQUESTS'?'id,requested_by,product_name,product_category,brand,model,employee_note,status,admin_note,created_at,employee:employees(full_name,employee_code)':request.type==='DK_LIST_RATE_AUDIT'?'id,product_category,product_name,old_amount,new_amount,changed_at,action,employee:employees(full_name,employee_code)':'id,title,message,notification_type,target_employee_id,created_at,expires_at';
+          let query=supabase.from(table).select(select).order(request.type==='DK_LIST_RATE_AUDIT'?'changed_at':'created_at',{ascending:false}).limit(300);
+          if(request.type==='DK_LIST_PRODUCT_REQUESTS') query=query.eq('status','pending');
+          const {data,error}=await query;if(error)throw error;reply(true,data||[],null);
+        }catch(error){reply(false,[],error.message||'Load failed');} return;
+      }
+      if(request.type==='DK_DECIDE_PRODUCT_REQUEST'){
+        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_DECIDE_PRODUCT_REQUEST_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
+        if(!session||!profileState.admin){reply(false,null,'Admin అనుమతి అవసరం.');return;}
+        try{const p=request.payload||{};const {data,error}=await supabase.rpc('dk_admin_decide_product_request',{p_request_id:p.requestId,p_decision:p.decision,p_admin_note:p.adminNote||null,p_incentive_amount:p.incentiveAmount===undefined?null:Number(p.incentiveAmount),p_product_name:p.productName||null,p_product_category:p.productCategory||null,p_brand:p.brand||null,p_model:p.model||null});if(error)throw error;reply(true,data,null);}catch(error){reply(false,null,error.message||'Decision failed');}return;
+      }
+      if(request.type==='DK_UPDATE_PRODUCT_RATE'){
+        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_UPDATE_PRODUCT_RATE_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
+        if(!session||!profileState.admin){reply(false,null,'Admin అనుమతి అవసరం.');return;}
+        try{const p=request.payload||{};const {data,error}=await supabase.rpc('dk_admin_update_product_rate',{p_product_category:p.category,p_product_name:p.productName,p_incentive_amount:Number(p.amount),p_effective_from:p.effectiveFrom,p_effective_to:p.effectiveTo});if(error)throw error;reply(true,data,null);}catch(error){reply(false,null,error.message||'Rate update failed');}return;
+      }
+      if(request.type==='DK_SEND_NOTIFICATION'){
+        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_SEND_NOTIFICATION_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
+        if(!session||!profileState.admin){reply(false,null,'Admin అనుమతి అవసరం.');return;}
+        try{const p=request.payload||{};const {data,error}=await supabase.rpc('dk_admin_send_notification',{p_title:p.title,p_message:p.message,p_target_employee_id:p.targetEmployeeId||null});if(error)throw error;reply(true,data,null);}catch(error){reply(false,null,error.message||'Notification failed');}return;
       }
 
       if (request.type === 'DK_OPEN_EMPLOYEE_PERMISSIONS') {
