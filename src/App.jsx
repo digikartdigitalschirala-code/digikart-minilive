@@ -5,6 +5,14 @@ import "./App.css";
 const ADMIN_AUTH_ID = "bcc12aef-2827-471c-a0fe-4bab52377ec1";
 const ADMIN_EMAIL = "dkadmin1@digikart.local";
 
+function getTimeGreeting(date = new Date()) {
+  const hour = date.getHours();
+  if (hour >= 5 && hour < 12) return "శుభోదయం";
+  if (hour >= 12 && hour < 17) return "శుభ మధ్యాహ్నం";
+  if (hour >= 17 && hour < 20) return "శుభ సాయంత్రం";
+  return "శుభరాత్రి";
+}
+
 const font_tags = (
   <>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -44,7 +52,7 @@ function EmployeeHome({ profile, permissions, rolePending, permissionWarning, on
       <main style={{ maxWidth: 1050, margin: "0 auto", padding: "28px 18px" }}>
         <section style={{ background: "white", borderRadius: 16, padding: 22, boxShadow: "0 4px 18px #10265312", marginBottom: 20 }}>
           <div style={{ color: "#e87518", fontWeight: 700, fontSize: 12, letterSpacing: 1 }}>EMPLOYEE DASHBOARD</div>
-          <h1 style={{ margin: "8px 0", fontSize: 25 }}>శుభోదయం, {name} 👋</h1>
+          <h1 style={{ margin: "8px 0", fontSize: 25 }}>{getTimeGreeting()}, {name} 👋</h1>
           <p style={{ margin: 0, color: "#667085" }}>Employee ID: {profile?.employee_code || "—"} &nbsp; | &nbsp; Role: {role}</p>
         </section>
         {rolePending && <div style={{ background: "#fff7e6", border: "1px solid #f3d49b", color: "#80520a", borderRadius: 12, padding: 14, marginBottom: 18, lineHeight: 1.6 }}><b>గమనిక:</b> మీ Employee Account గుర్తించబడింది. కానీ మీకు ఇంకా Role Permissions కేటాయించలేదు. Admin‌ను సంప్రదించండి. భద్రత కోసం అనుమతి లేని Modules చూపించబడవు.</div>}
@@ -65,6 +73,11 @@ function EmployeeHome({ profile, permissions, rolePending, permissionWarning, on
 }
 
 function EmployeeWorkspace({ profile, permissions, onLogout }) {
+  const [currentTime, setCurrentTime] = useState(() => new Date());
+  useEffect(() => {
+    const clockTimer = window.setInterval(() => setCurrentTime(new Date()), 30000);
+    return () => window.clearInterval(clockTimer);
+  }, []);
   // Keep the employee on the same module after browser refresh/reload.
   // sessionStorage is tab-scoped and does not change authentication or permissions.
   const [active, setActive] = useState(() => {
@@ -1655,7 +1668,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         </div>
         <main className="dk-content">
           {active==='dashboard' && <>
-          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>శుభోదయం, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{new Date().toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>{getTimeGreeting(currentTime)}, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{currentTime.toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
           <section className="dk-welcome"><div style={{fontSize:25,fontWeight:800}}>ఈరోజు మీ లక్ష్యాలను సాధిద్దాం!</div><div style={{marginTop:8,opacity:.9}}>Generate Leads · Follow-up · Close Sales · Serve Customers</div></section>
           <div className="dk-kpis">
             <button type="button" className="dk-kpi" onClick={()=>setActive('myleads')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open My Leads"><div style={{color:'#71809b',fontSize:13}}>My Leads</div><b style={{fontSize:27}}>{leads.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW RECORDS ↗</div></button>
