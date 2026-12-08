@@ -101,7 +101,8 @@
     <div class="card"><div class="cardtitle"><h3>🥇 Top Performer Ranking</h3><span class="sub">Score / 100</span></div><div id="performanceRanking"><div class="employee-empty">Performance data కోసం వేచి ఉంది…</div></div></div>
     <div class="card"><div class="cardtitle"><h3>📊 Last Month vs This Month</h3><span class="sub">Team Average</span></div><div id="performanceComparison" class="sub">Live data వచ్చిన తర్వాత పోలిక కనిపిస్తుంది.</div><div id="performanceBars" style="margin-top:14px"></div></div>
   </div>
-  <p class="sub" style="margin:12px 0 0">గమనిక: ప్రస్తుత Appలో ఉన్న Employees, Leads, Follow-ups, Sales, Installations, Exchanges రికార్డుల ఆధారంగా ప్రాథమిక Role-based score. Attendance, customer quality వంటి కొలవని అంశాలు స్కోర్‌లో కలపలేదు. ఇది Incentive calculation కాదు.</p>
+  <div class="card" style="margin-top:14px;overflow-x:auto"><div class="cardtitle"><h3>📋 Salary Appraisal – Monthly Work History</h3><span class="sub">Lead closures ఎవరు చేశారో audit history ఆధారంగా</span></div><table style="width:100%;border-collapse:collapse;min-width:760px;font-size:12px"><thead><tr style="background:#f1f5fb;text-align:left"><th style="padding:9px">Employee</th><th>New Leads</th><th>Follow-ups</th><th>Sales</th><th>Not Interested</th><th>No Response</th><th>Duplicate</th><th>Install Done</th><th>Exchange Done</th><th>Score</th></tr></thead><tbody id="performanceDetailRows"><tr><td colspan="10" style="padding:12px;color:#718096">Performance data కోసం వేచి ఉంది…</td></tr></tbody></table></div>
+  <p class="sub" style="margin:12px 0 0">గమనిక: Not Interested / No Response / Duplicate సంఖ్యలు Lead status historyలో ఆ మార్పు చేసిన Employee ఆధారంగా లెక్కించబడతాయి. ఇది Appraisal‌కు ఉపయోగపడే పని చరిత్ర; Incentive calculation కాదు. Score ప్రస్తుత Role-based provisional score.</p>
 </section>
 
 <div class="grid lower"><div class="card"><div class="cardtitle"><h3>▥ &nbsp; వారాల వారీ Sales</h3><span class="sub">ఈ నెల</span></div><div class="bars"><div class="barcol"><b>68K</b><div class="bar" style="height:42%"></div>Week 1</div><div class="barcol"><b>72K</b><div class="bar" style="height:50%"></div>Week 2</div><div class="barcol"><b>92K</b><div class="bar" style="height:70%"></div>Week 3</div><div class="barcol"><b>1.1L</b><div class="bar best" style="height:90%"></div>Week 4</div></div></div><div class="card"><div class="cardtitle"><h3>◉ &nbsp; Lead Sources</h3><span class="sub">ఈ నెల</span></div><div style="display:flex;align-items:center;gap:20px;padding:12px 0"><div style="width:112px;height:112px;border-radius:50%;background:conic-gradient(#1765e8 0 42%,#0b9d58 42% 70%,#f5aa24 70% 86%,#9b43d4 86% 94%,#b9c3d2 94%);display:grid;place-items:center"><div style="width:68px;height:68px;border-radius:50%;background:#fff;display:grid;place-items:center;text-align:center;font-size:18px;font-weight:800">356<small style="font-size:9px;color:#71809b">Total</small></div></div><div class="sub" style="line-height:2">🔵 Walk-in – 42%<br>🟢 Field Lead – 28%<br>🟠 Campaign – 16%<br>🟣 Referral – 8%<br>⚪ Other – 6%</div></div></div></div>
@@ -394,13 +395,23 @@
       const meta=document.createElement('p'); meta.style.cssText='font-size:12px;color:#6b7891;line-height:1.7';
       meta.textContent='Request ID: '+item.id+' · Employee ID: '+item.requester_employee_id+' · Type: '+(item.requester_relation==='same_owner'?'Original Owner':'New Employee')+' · '+new Date(item.created_at).toLocaleString('en-IN');
       const reason=document.createElement('p'); reason.textContent='Reason: '+item.reason;
+      const assignWrap=document.createElement('div'); assignWrap.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0';
+      const assignLabel=document.createElement('label'); assignLabel.textContent='Reopened Lead Owner:'; assignLabel.style.cssText='font-size:12px;font-weight:700;color:#344';
+      const assign=document.createElement('select'); assign.className='filter'; assign.style.minWidth='220px';
+      const employees=(performanceData&&performanceData.employees)||[];
+      employees.filter(e=>String(e.status||'active').toLowerCase()==='active').forEach(e=>assign.appendChild(new Option((e.full_name||e.employee_code)+' · '+(e.employee_code||''),e.id)));
+      const requester=employees.find(e=>e.id===item.requester_employee_id);
+      if(requester) assign.value=requester.id;
+      if(!assign.options.length) assign.appendChild(new Option('Refresh Performance Data first',''));
+      const assignHint=document.createElement('small'); assignHint.textContent='Default: Request చేసిన Employee'; assignHint.style.cssText='color:#68758a;font-size:11px';
+      assignWrap.append(assignLabel,assign,assignHint);
       const actions=document.createElement('div'); actions.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
-      const approve=document.createElement('button'); approve.className='employee-btn'; approve.textContent='Approve'; approve.onclick=function(){ decide(item.id,'approved'); };
-      const reject=document.createElement('button'); reject.className='employee-btn secondary'; reject.textContent='Reject'; reject.onclick=function(){ const reason=prompt('Reject చేయడానికి కారణం:'); if(reason===null)return; decide(item.id,'rejected',reason); };
-      actions.append(approve,reject); card.append(title,meta,reason,actions); reopenList.append(card);
+      const approve=document.createElement('button'); approve.className='employee-btn'; approve.textContent='Approve & Assign'; approve.disabled=!assign.value; approve.onclick=function(){ if(!assign.value){alert('Lead Owner ఎంచుకోండి');return;} decide(item.id,'approved',null,assign.value); };
+      const reject=document.createElement('button'); reject.className='employee-btn secondary'; reject.textContent='Reject'; reject.onclick=function(){ const reason=prompt('Reject చేయడానికి కారణం:'); if(reason===null)return; decide(item.id,'rejected',reason,null); };
+      actions.append(approve,reject); card.append(title,meta,reason,assignWrap,actions); reopenList.append(card);
     });
   }
-  function decide(id, decision, reason){ sendToApp('DK_DECIDE_REOPEN_REQUEST',{requestId:id,decision:decision,reason:reason||null}); reopenMessage.textContent='Decision పంపబడింది…'; }
+  function decide(id, decision, reason, assignedEmployeeId){ sendToApp('DK_DECIDE_REOPEN_REQUEST',{requestId:id,decision:decision,reason:reason||null,assignedEmployeeId:assignedEmployeeId||null}); reopenMessage.textContent='Decision పంపబడింది…'; }
   window.addEventListener('message', function(event){
     if(event.origin !== window.location.origin) return;
     const msg=event.data||{};
@@ -478,6 +489,11 @@
     const employees=data.employees||[];
     const metrics=employees.map(emp=>{
       const ownLeads=(data.leads||[]).filter(x=>x.original_lead_owner_id===emp.id&&inMonth(x.created_at,bounds));
+      const attempts=(data.contactAttempts||[]).filter(x=>x.performed_by===emp.id&&inMonth(x.attempted_at,bounds));
+      const closures=(data.leadStatusHistory||[]).filter(x=>x.changed_by===emp.id&&inMonth(x.created_at,bounds));
+      const notInterested=new Set(closures.filter(x=>String(x.new_status||'').toLowerCase()==='not_interested').map(x=>x.lead_id)).size;
+      const noResponse=new Set(attempts.filter(x=>['not_answered','busy','switched_off','no_reply','no_response'].includes(String(x.contact_result||'').toLowerCase())).map(x=>x.lead_id)).size;
+      const duplicate=closures.filter(x=>String(x.new_status||'').toLowerCase()==='duplicate').length;
       const ownFollow=(data.followups||[]).filter(x=>x.task_assignee_id===emp.id&&inMonth(x.created_at||x.scheduled_at,bounds));
       const ownSales=(data.sales||[]).filter(x=>(x.sale_closer_id||x.entered_by)===emp.id&&inMonth(x.sale_date||x.created_at,bounds));
       const ownInstall=(data.installations||[]).filter(x=>x.current_assignee_id===emp.id&&inMonth(x.created_at,bounds));
@@ -487,7 +503,7 @@
       const installDone=done(ownInstall,x=>['completed','done','closed'].includes(String(x.status||'').toLowerCase()));
       const exchangeDone=done(ownExchange,x=>['received','completed','collected','closed'].includes(String(x.status||'').toLowerCase())||!!x.received_at);
       return {id:emp.id,name:emp.full_name||emp.employee_code||'Employee',code:emp.employee_code||'',role:emp.role||'Employee',
-        leads:ownLeads.length,followTotal:ownFollow.length,followDone:followDone,sales:ownSales.length,
+        leads:ownLeads.length,notInterested:notInterested,noResponse:noResponse,duplicate:duplicate,followTotal:ownFollow.length,followDone:followDone,sales:ownSales.length,
         installTotal:ownInstall.length,installDone:installDone,exchangeTotal:ownExchange.length,exchangeDone:exchangeDone,
         completed:followDone+installDone+exchangeDone,total:ownFollow.length+ownInstall.length+ownExchange.length};
     });
@@ -541,7 +557,7 @@
       const medal=node('b','',chosen==='all'?(['🥇','🥈','🥉'][index]||('#'+(index+1))):'👤');
       medal.style.fontSize='19px';
       const info=node('div','');
-      info.append(node('b','',item.name),node('small','',item.role+' · '+item.code));
+      info.append(node('b','',item.name),node('small','',item.role+' · '+item.code+' · Not Interested: '+item.notInterested+' · No Response: '+item.noResponse+' · Duplicate: '+item.duplicate));
       const score=node('div','amount',item.score+'/100');
       card.append(medal,info,score);
       performanceRanking.appendChild(card);
@@ -551,6 +567,15 @@
       fill.style.width=item.score+'%';
       track.appendChild(fill);
       performanceRanking.appendChild(track);
+    });
+    const detailBody=document.getElementById('performanceDetailRows');
+    detailBody.innerHTML='';
+    allRows.forEach(item=>{
+      const tr=document.createElement('tr');
+      [item.name,item.leads,item.followTotal,item.sales,item.notInterested,item.noResponse,item.duplicate,item.installDone+'/'+item.installTotal,item.exchangeDone+'/'+item.exchangeTotal,item.score+'/100'].forEach((value,i)=>{
+        const td=document.createElement('td');td.textContent=String(value);td.style.cssText='padding:9px;border-bottom:1px solid #e7edf5;white-space:nowrap';tr.appendChild(td);
+      });
+      detailBody.appendChild(tr);
     });
     const current=scoreEmployees(performanceData,'current');
     const previous=scoreEmployees(performanceData,'previous');
