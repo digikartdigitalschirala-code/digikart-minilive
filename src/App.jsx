@@ -201,7 +201,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     : Math.max(0, workProgressTotal - workProgressDone);
 
   useEffect(() => {
-    const allowedTabs = ['dashboard', canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'wifi', canIncentives ? 'incentives' : null, 'reports', 'records', 'queries'].filter(Boolean);
+    const allowedTabs = ['dashboard', canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'wifi', canIncentives ? 'incentives' : null, 'records', 'queries'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
   }, [canLeads, canSales, canInstall, canExchange, canIncentives, active]);
 
@@ -211,7 +211,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }, [active]);
 
   function navigateToTab(tab) {
-    const allowed = { dashboard: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, reports: true, records: true, queries: true };
+    const allowed = { dashboard: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, records: true, queries: true };
     if (!allowed[tab]) return;
     setNotice('');
     setActive(tab);
@@ -1578,12 +1578,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       <aside className="dk-side">
         <div className="dk-brand">🔷 Digi Kart Digitals <span style={{display:'block',fontSize:11,fontWeight:500,opacity:.8}}>Lead & Sales Management</span></div>
         <div className="dk-person"><div className="dk-avatar">{String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</div><div className="dk-person-meta"><b>{profile?.full_name||'Employee'}</b><div style={{fontSize:12,opacity:.8}}>{profile?.role||'Employee'}</div><div style={{fontSize:11,opacity:.7}}>ID: {profile?.employee_code||'—'}</div></div></div>
-        {[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['reports','▥','My Reports',true],['records','▤','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
+        {[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
         <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
       </aside>
       <div className="dk-main">
         <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button type="button" onClick={()=>setCorrectionOpen(true)} style={{...btn,padding:'8px 11px',background:'#6d3cc3'}}>✎ Correction Center</button><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
-        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['reports','▥','My Reports',true],['records','▤','My Records',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={`${key}-${title}`} className={active===key?'active':''} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
+        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={`${key}-${title}`} className={active===key?'active':''} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
         <div className="dk-progress-strip" role="status" aria-label="Current work progress">
           <div className="dk-progress-strip-inner">
             <div className="dk-progress-strip-label"><span className="dk-progress-pulse"></span><b>{activeProgressLabel}</b><span>{activeProgressPercent}% complete</span></div>
@@ -2094,30 +2094,19 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         {leads.length>0&&!filteredMyLeads.length&&<div style={{padding:24,textAlign:'center',color:'#667085',background:'#fff',borderRadius:14,marginTop:14}}>Matching Leads దొరకలేదు. Search / Filters మార్చండి.</div>}
         {!leads.length&&<div style={{padding:24,textAlign:'center',color:'#667085',background:'#fff',borderRadius:14,marginTop:14}}>ఇంకా Leads లేవు. New Lead ద్వారా నమోదు చేయండి.</div>}
       </section>}
-      {active==='reports' && <section style={panel}>
-        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
-          <div><h3 style={{margin:'0 0 5px'}}>My Reports · నా పనితీరు నివేదికలు</h3><p style={{margin:0,color:'#667085',fontSize:13}}>మీ Account‌కు అందుబాటులో ఉన్న Leads, Sales, Follow-ups, Installations, Exchanges, WiFi మరియు Incentive రికార్డుల సారాంశం.</p></div>
-          <button type='button' onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'↻ Refresh Report'}</button>
-        </div>
-        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10,marginTop:18}}>
-          {[
-            ['Leads',leads.length,'leads'],['Sales',salesRecords.length,'sales'],['Follow-ups',followups.length,'followups'],
-            ['Pending Installations',installations.filter(x=>!['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length,'installations'],
-            ['Exchange Records',exchanges.length,'exchanges'],['WiFi Bookings',wifiRequests.length,'wifi'],
-            ['My Incentives',myIncentiveAllocations.length,'incentives']
-          ].map(([title,count,key])=><button key={key} type='button' onClick={()=>navigateToTab(key)} style={{textAlign:'left',background:'#f7faff',border:'1px solid #dce7f5',borderRadius:13,padding:15,cursor:'pointer',color:'#17366f'}}><div style={{fontSize:12,color:'#667085',fontWeight:750}}>{title}</div><div style={{fontSize:27,fontWeight:900,marginTop:5}}>{count}</div><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:4}}>OPEN DETAILS ↗</div></button>)}
-        </div>
-        <div style={{marginTop:16,padding:14,borderRadius:12,background:'#f8fafc',border:'1px solid #e2e8f0'}}>
-          <b style={{color:'#17366f'}}>Report Notes</b>
-          <p style={{margin:'7px 0 0',fontSize:12,color:'#667085',lineHeight:1.6}}>ఈ నివేదికలో కనిపించే సంఖ్యలు ప్రస్తుతం మీకు అనుమతించిన Database Records ఆధారంగా ఉంటాయి. ఏదైనా విభాగంలో వివరాలు కనిపించకపోతే సంబంధిత Permission / RLS access కూడా కారణం కావచ్చు. పూర్తి Search, Date Filters మరియు CSV Export కోసం My Records తెరవండి.</p>
-          <button type='button' onClick={()=>navigateToTab('records')} style={{...btn,marginTop:12,background:'#176b43'}}>Open My Records & CSV Export →</button>
-        </div>
-      </section>}
       {active==='records' && <>
         <section style={panel}>
-          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><div><h3 style={{margin:'0 0 5px'}}>My Records · నా పూర్తి రికార్డులు</h3><p style={{margin:0,color:'#667085',fontSize:13}}>Leads, Sales, Follow-ups, Installations, Exchanges & Incentives ఒకేచోట</p></div><button type="button" onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'↻ Refresh Records'}</button></div>
-          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(115px,1fr))',gap:8,marginTop:14}}>
-            {[["Leads",leads.length],["Sales",salesRecords.length],["Follow-ups",followups.length],["Installations",installations.length],["Exchanges",exchanges.length],["Incentive Entries",myIncentiveAllocations.length]].map(([label,count])=><div key={label} style={{background:'#f2f6ff',border:'1px solid #e0e8f7',borderRadius:10,padding:11,textAlign:'center'}}><b style={{fontSize:20,color:'#173b78'}}>{count}</b><div style={{fontSize:11,color:'#667085',fontWeight:700}}>{label}</div></div>)}
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><div><h3 style={{margin:'0 0 5px'}}>Reports · పూర్తి నివేదికలు</h3><p style={{margin:0,color:'#667085',fontSize:13}}>Summary, పూర్తి Records, Search, Filters మరియు CSV Export ఒకేచోట</p></div><button type="button" onClick={loadData} disabled={busy} style={btn}>{busy?'Refreshing...':'↻ Refresh Records'}</button></div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(135px,1fr))',gap:9,marginTop:14}}>
+            {[
+              ['Leads',leads.length,'leads'],
+              ['Sales',salesRecords.length,'sales'],
+              ['Follow-ups',followups.length,'followups'],
+              ['Pending Installations',installations.filter(x=>!['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length,'installations'],
+              ['Exchange Records',exchanges.length,'exchanges'],
+              ['WiFi Bookings',wifiRequests.length,'wifi'],
+              ['My Incentives',myIncentiveAllocations.length,'incentives']
+            ].map(([title,count,key])=><button key={key} type='button' onClick={()=>navigateToTab(key)} style={{textAlign:'left',background:'#f7faff',border:'1px solid #dce7f5',borderRadius:11,padding:12,cursor:'pointer',color:'#17366f'}}><div style={{fontSize:11,color:'#667085',fontWeight:750}}>{title}</div><div style={{fontSize:24,fontWeight:900,marginTop:4}}>{count}</div><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>OPEN DETAILS ↗</div></button>)}
           </div>
           <div style={{display:'grid',gridTemplateColumns:'minmax(0,2fr) repeat(3,minmax(0,1fr))',gap:9,marginTop:14}}>
             <input value={recordsSearch} onChange={e=>setRecordsSearch(e.target.value)} placeholder="Search Name / Mobile / Lead ID / Sale ID / Product" style={{...field,border:'2px solid #8bb8f5',background:'#f4f9ff',fontWeight:600}} />
