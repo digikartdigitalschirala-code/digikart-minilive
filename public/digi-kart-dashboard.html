@@ -375,6 +375,9 @@
     document.querySelectorAll('.nav a[data-page]').forEach(function(link){
       link.classList.toggle('active', link.dataset.page === page);
     });
+    // Remember the current Admin section for this browser tab.
+    // A fresh tab/session defaults to Dashboard after the parent app login.
+    try { sessionStorage.setItem('dk_admin_dashboard_last_page', page); } catch (e) {}
     if(page !== 'dashboard') window.scrollTo(0,0);
     if(page === 'reopens') loadReopens();
     if(page === 'service-centers') loadServiceCenters();
@@ -783,6 +786,16 @@
   document.getElementById('refreshReopens').addEventListener('click', loadReopens);
   requestPerformance();
   document.getElementById('backFromReopens').addEventListener('click', function(){ showPage('dashboard'); });
+
+  // On refresh, restore the last Admin section instead of forcing Dashboard.
+  // If there is no saved section (first open after login), show Dashboard.
+  let initialAdminPage = 'dashboard';
+  try {
+    const savedAdminPage = sessionStorage.getItem('dk_admin_dashboard_last_page');
+    const allowedAdminPages = ['dashboard','employees','reopens','service-centers','products','notifications','team-chat'];
+    if (allowedAdminPages.includes(savedAdminPage)) initialAdminPage = savedAdminPage;
+  } catch (e) {}
+  showPage(initialAdminPage);
 
   let employeePreviewReady = false;
   let employeeCreateInProgress = false;
