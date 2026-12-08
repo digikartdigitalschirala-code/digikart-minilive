@@ -69,10 +69,15 @@
 .service-center-actions .delete{background:#fff0f0;color:#a12626}
 .service-center-message{padding:10px 12px;border-radius:9px;background:#eef5ff;color:#174b83;font-size:12px;margin:10px 0}
 @media(max-width:800px){.service-center-view{padding:20px 14px 90px}.service-center-grid{grid-template-columns:1fr}}
+
+.product-admin-view,.notification-admin-view{display:none;padding:26px 28px 36px}.product-admin-view.show,.notification-admin-view.show{display:block}
+.admin-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.admin-list{display:grid;gap:10px}.admin-record{border:1px solid var(--line);border-radius:12px;padding:14px;background:#fff}.admin-record h4{margin:0 0 6px;font-size:14px}.admin-record p{font-size:12px;color:var(--muted);line-height:1.6;margin:5px 0}.admin-record input,.admin-record textarea,.admin-record select,.admin-form input,.admin-form textarea,.admin-form select{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit;margin:5px 0 9px}.admin-actions{display:flex;gap:8px;flex-wrap:wrap}.admin-actions button{border:0;border-radius:8px;padding:8px 12px;font-weight:750;cursor:pointer}.admin-actions .approve{background:#e8f7ee;color:#176b43}.admin-actions .reject{background:#fff0f0;color:#a12626}.admin-status{font-size:12px;color:#53627b;padding:9px 0}
+@media(max-width:800px){.product-admin-view,.notification-admin-view{padding:20px 14px 90px}.admin-grid{grid-template-columns:1fr}}
+
 </style>
 </head>
 <body><div class="app">
-<aside class="sidebar"><div class="brand"><div class="brandmark">DK</div><div><b>Digi Kart Digitals</b><small>Lead & Sales Management System</small></div></div><nav class="nav"><a class="active" href="#" data-page="dashboard"><span class="ico">▦</span> Dashboard</a><a href="#"><span class="ico">♙</span> Customers</a><a href="#"><span class="ico">⚑</span> Leads & Enquiries</a><a href="#"><span class="ico">☎</span> Follow-ups</a><a href="#"><span class="ico">🛒</span> Sales & Payments</a><a href="#"><span class="ico">🎁</span> Incentives</a><a href="#"><span class="ico">🛠</span> Service Records</a><a href="#"><span class="ico">▣</span> Installation</a><a href="#" data-page="service-centers"><span class="ico">☎</span> Service Centers</a><a href="#"><span class="ico">♧</span> Campaigns</a><a href="#" data-page="employees"><span class="ico">♟</span> Employees (HR)</a><a href="#" data-page="reopens"><span class="ico">↻</span> Lead Reopen Approvals</a><a href="#"><span class="ico">▦</span> Attendance & Salary</a><a href="#"><span class="ico">▤</span> Reports & Analytics</a><a href="#"><span class="ico">◉</span> Training & Motivation</a><a href="#"><span class="ico">☏</span> Team Chat</a><a href="#"><span class="ico">♧</span> Notifications</a><a href="#"><span class="ico">⚙</span> Settings</a></nav><div class="sidefoot">Digi Kart Digitals · Corporate Workspace<br>Responsive UI Concept</div></aside>
+<aside class="sidebar"><div class="brand"><div class="brandmark">DK</div><div><b>Digi Kart Digitals</b><small>Lead & Sales Management System</small></div></div><nav class="nav"><a class="active" href="#" data-page="dashboard"><span class="ico">▦</span> Dashboard</a><a href="#"><span class="ico">♙</span> Customers</a><a href="#"><span class="ico">⚑</span> Leads & Enquiries</a><a href="#"><span class="ico">☎</span> Follow-ups</a><a href="#"><span class="ico">🛒</span> Sales & Payments</a><a href="#"><span class="ico">🎁</span> Incentives</a><a href="#"><span class="ico">🛠</span> Service Records</a><a href="#"><span class="ico">▣</span> Installation</a><a href="#" data-page="service-centers"><span class="ico">☎</span> Service Centers</a><a href="#"><span class="ico">♧</span> Campaigns</a><a href="#" data-page="employees"><span class="ico">♟</span> Employees (HR)</a><a href="#" data-page="reopens"><span class="ico">↻</span> Lead Reopen Approvals</a><a href="#" data-page="products"><span class="ico">▣</span> Product & Incentive Setup</a><a href="#" data-page="notifications"><span class="ico">♧</span> Notifications & History</a><a href="#" data-page="team-chat"><span class="ico">☏</span> Team Chat Moderation</a><a href="#"><span class="ico">▦</span> Attendance & Salary</a><a href="#"><span class="ico">▤</span> Reports & Analytics</a><a href="#"><span class="ico">◉</span> Training & Motivation</a><a href="#"><span class="ico">☏</span> Team Chat</a><a href="#"><span class="ico">♧</span> Notifications</a><a href="#"><span class="ico">⚙</span> Settings</a></nav><div class="sidefoot">Digi Kart Digitals · Corporate Workspace<br>Responsive UI Concept</div></aside>
 <main class="main"><header class="topbar"><div class="brandmobile"><div class="brandmark">DK</div>Digi Kart Digitals</div><div class="search">⌕ &nbsp; Search customer, lead, sale, service, IMEI…</div><div class="topright"><button class="circlebtn">＋</button><button class="circlebtn">♧<span class="dot">12</span></button><button class="circlebtn">▤<span class="dot" style="background:#0b9d58">3</span></button><div class="profile"><img src="admin-avatar.png" alt="Admin profile"><span>Admin<br><small style="color:#8290a6;font-weight:500">Super Admin</small></span>⌄</div></div></header>
 <section class="content" id="dashboardView"><div class="welcome"><div><div class="eyebrow">Business Overview / Admin Workspace</div><h1>శుభోదయం, Admin 👋</h1><p>మీ వ్యాపార పనితీరు – ఈరోజు ముఖ్యమైన వివరాలు</p></div><div class="filters"><button class="filter">⌂ &nbsp; Main Store ▾</button><button class="filter">▦ &nbsp; ఈ నెల ▾</button></div></div>
 <div class="hero"><div><h2>ఈరోజు మీ ప్రయత్నమే<br>రేపటి విజయానికి మెట్టుదారి!</h2><p>లక్ష్యంపై దృష్టి పెట్టండి · ప్రతి కస్టమర్‌తో మంచి అనుభవం సృష్టించండి</p></div><div class="hero-tag">మోటివేషన్ · రోజువారీ సందేశం</div></div>
@@ -139,6 +144,28 @@
   </div>
   <div style="margin-top:14px"><button class="employee-btn secondary" id="backFromServiceCenters" type="button">← Dashboard</button></div>
 </section>
+
+<section class="product-admin-view" id="productAdminView" aria-label="Product and Incentive Management">
+ <div class="employee-head"><div><h2>▣ Product Master & Incentive Approval</h2><p>Employee Product Requests పరిశీలించండి · Incentive Rate Audit శాశ్వతంగా ఉంటుంది</p></div><button class="employee-btn secondary" id="refreshProductAdmin" type="button">↻ Refresh</button></div>
+ <div class="employee-panel"><div class="cardtitle"><h3>Pending Product Requests</h3><span class="sub" id="productRequestCount">0 Requests</span></div><div class="admin-status" id="productAdminMessage">Requests లోడ్ చేయండి.</div><div id="productRequestList" class="admin-list"></div></div>
+ <div class="employee-panel" style="margin-top:14px"><h3 style="margin-top:0">✎ Update Existing Product Incentive Rate</h3><form id="rateUpdateForm" class="admin-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px"><div><label>Category *</label><input id="rateCategory" required placeholder="TV / AC / Washing Machine"></div><div><label>Product Name *</label><input id="rateProductName" required placeholder="Product Name"></div><div><label>New Incentive ₹ *</label><input id="rateNewAmount" required type="number" min="0" step="0.01"></div><div><label>Effective From</label><input id="rateEffectiveFrom" type="date"></div><div><label>Effective To (optional)</label><input id="rateEffectiveTo" type="date"></div><div style="display:flex;align-items:end"><button class="employee-btn" type="submit">Save New Rate</button></div></form><div class="admin-status" id="rateUpdateMessage">Pending Incentive Approvals ఉన్నప్పుడు Rate మార్పు SQLలోనే Block అవుతుంది. పాత Sales / Incentives మారవు.</div></div>
+ <div class="employee-panel" style="margin-top:14px"><div class="cardtitle"><h3>Incentive Rate Change History · Permanent</h3><span class="sub">Old Rate → New Rate · Changed By · Date</span></div><div id="rateAuditList" class="admin-list"><div class="employee-empty">Refresh క్లిక్ చేయండి.</div></div></div>
+ <div style="margin-top:14px"><button class="employee-btn secondary" id="backFromProducts" type="button">← Dashboard</button></div>
+</section>
+<section class="notification-admin-view" id="notificationAdminView" aria-label="Notifications Management">
+ <div class="employee-head"><div><h2>♧ Notifications & Announcements</h2><p>All Employees లేదా ఒక Employee‌కు App Updates / ముఖ్యమైన సమాచారం పంపండి · History 30 Days</p></div><button class="employee-btn secondary" id="refreshNotifications" type="button">↻ Refresh</button></div>
+ <div class="admin-grid"><div class="employee-panel"><h3 style="margin-top:0">＋ Send Notification</h3><form id="adminNotificationForm" class="admin-form"><label>Title *</label><input id="adminNoticeTitle" required maxlength="150"><label>Message *</label><textarea id="adminNoticeMessage" required rows="4" maxlength="3000"></textarea><label>Send To</label><select id="adminNoticeTarget"><option value="">All Active Employees</option></select><button class="employee-btn" type="submit">Send Notification</button></form><div class="admin-status" id="adminNoticeMessageStatus"></div></div>
+ <div class="employee-panel"><h3 style="margin-top:0">Notification History · 30 Days</h3><div id="adminNotificationList" class="admin-list"><div class="employee-empty">Refresh క్లిక్ చేయండి.</div></div></div></div>
+ <div style="margin-top:14px"><button class="employee-btn secondary" id="backFromNotifications" type="button">← Dashboard</button></div>
+</section>
+
+
+<section class="notification-admin-view" id="teamChatAdminView" aria-label="Team Chat Moderation">
+ <div class="employee-head"><div><h2>☏ Team Chat Moderation</h2><p>గత 7 రోజుల Group Messages / Photos · Admin‌కు Delete అనుమతి</p></div><button class="employee-btn secondary" id="refreshAdminChat" type="button">↻ Refresh</button></div>
+ <div class="employee-panel"><div class="admin-status" id="adminChatStatus">Chat Messages లోడ్ చేయండి.</div><div id="adminChatList" class="admin-list"></div></div>
+ <div style="margin-top:14px"><button class="employee-btn secondary" id="backFromAdminChat" type="button">← Dashboard</button></div>
+</section>
+
 <section class="employee-view" id="employeeView" aria-label="Employee Management">
   <div class="employee-head">
     <div>
@@ -224,6 +251,9 @@
 
   const reopens = document.getElementById('reopenView');
   const serviceCenterView = document.getElementById('serviceCenterView');
+  const productAdminView = document.getElementById('productAdminView');
+  const notificationAdminView = document.getElementById('notificationAdminView');
+  const teamChatAdminView = document.getElementById('teamChatAdminView');
   const serviceCenterList = document.getElementById('serviceCenterList');
   const serviceCenterMessage = document.getElementById('serviceCenterMessage');
   let serviceCenterRecords = [];
@@ -236,12 +266,47 @@
     pendingCallbacks.set(requestId, {type:type, payload:payload});
     window.parent.postMessage({type:type, requestId:requestId, payload:payload || {}}, window.location.origin);
   }
+  function loadProductAdmin(){
+    document.getElementById('productAdminMessage').textContent='Pending Product Requests లోడ్ అవుతున్నాయి…';
+    sendToApp('DK_LIST_PRODUCT_REQUESTS',{});sendToApp('DK_LIST_RATE_AUDIT',{});
+  }
+  function renderProductRequests(rows){
+    const root=document.getElementById('productRequestList');root.innerHTML='';document.getElementById('productRequestCount').textContent=(rows||[]).length+' Requests';
+    if(!rows||!rows.length){root.appendChild(node('div','employee-empty','Pending Product Requests లేవు.'));return;}
+    rows.forEach(r=>{
+      const card=node('article','admin-record');card.append(node('h4','','Employee: '+(r.employee?.full_name||r.employee?.employee_code||'Employee')+' · '+new Date(r.created_at).toLocaleString('en-IN')));
+      const name=document.createElement('input');name.value=r.product_name||'';name.placeholder='Product Name *';
+      const category=document.createElement('input');category.value=r.product_category||'';category.placeholder='Category *';
+      const brand=document.createElement('input');brand.value=r.brand||'';brand.placeholder='Brand';
+      const model=document.createElement('input');model.value=r.model||'';model.placeholder='Model';
+      if(r.employee_note)card.append(node('p','','Employee Note: '+r.employee_note));
+      const amount=document.createElement('input');amount.type='number';amount.min='0';amount.step='0.01';amount.placeholder='Incentive Amount ₹ (Approval required)';amount.value='';
+      const note=document.createElement('textarea');note.rows=2;note.placeholder='Admin Note / Reject Reason';
+      const actions=node('div','admin-actions');const approve=node('button','approve','Approve & Save Product');const reject=node('button','reject','Reject Request');
+      approve.addEventListener('click',()=>{if(!name.value.trim()||!category.value.trim()||amount.value===''||Number(amount.value)<0){alert('Product Name, Category మరియు Incentive Amount నమోదు చేయండి.');return;}approve.disabled=true;sendToApp('DK_DECIDE_PRODUCT_REQUEST',{requestId:r.id,decision:'approved',incentiveAmount:Number(amount.value),adminNote:note.value,productName:name.value.trim(),productCategory:category.value.trim(),brand:brand.value.trim(),model:model.value.trim()});});
+      reject.addEventListener('click',()=>{if(!note.value.trim()&&!confirm('Reject Reason ఇవ్వలేదు. అయినా Reject చేయాలా?'))return;reject.disabled=true;sendToApp('DK_DECIDE_PRODUCT_REQUEST',{requestId:r.id,decision:'rejected',adminNote:note.value});});
+      actions.append(approve,reject);card.append(name,category,brand,model,amount,note,actions);root.appendChild(card);
+    });
+  }
+  function renderRateAudit(rows){
+    const root=document.getElementById('rateAuditList');root.innerHTML='';
+    if(!rows||!rows.length){root.appendChild(node('div','employee-empty','ఇంకా Rate Change History లేదు.'));return;}
+    rows.forEach(r=>{const card=node('article','admin-record');card.append(node('h4','',r.product_name+' · '+r.product_category));card.append(node('p','','₹'+(r.old_amount??'—')+' → ₹'+r.new_amount+' · '+(r.employee?.full_name||'Admin')+' · '+new Date(r.changed_at).toLocaleString('en-IN')));root.appendChild(card);});
+  }
+  function loadAdminNotifications(){sendToApp('DK_LIST_NOTIFICATIONS',{});}
+  function loadAdminChat(){document.getElementById('adminChatStatus').textContent='Messages లోడ్ అవుతున్నాయి…';sendToApp('DK_LIST_TEAM_CHAT',{});}
+  function renderAdminChat(rows){const root=document.getElementById('adminChatList');root.innerHTML='';if(!rows||!rows.length){root.appendChild(node('div','employee-empty','గత 7 రోజుల్లో Chat Messages లేవు.'));return;}rows.forEach(m=>{const card=node('article','admin-record');card.append(node('h4','',(m.employee?.full_name||m.employee?.employee_code||'Employee')+' · '+new Date(m.created_at).toLocaleString('en-IN')));if(m.message_text)card.append(node('p','',m.message_text));if(m.image_url){const img=document.createElement('img');img.src=m.image_url;img.alt='Chat attachment';img.style.cssText='max-width:240px;max-height:180px;display:block;border-radius:8px';card.append(img);}const actions=node('div','admin-actions');const del=node('button','reject','Delete Message');del.addEventListener('click',()=>{if(confirm('ఈ Chat Message / Photo శాశ్వతంగా Delete చేయాలా?'))sendToApp('DK_DELETE_TEAM_CHAT',{id:m.id,imagePath:m.image_path||null});});actions.append(del);card.append(actions);root.appendChild(card);});}
+  function loadNotificationEmployees(){sendToApp('DK_LIST_EMPLOYEES',{});}
+  function renderAdminNotifications(rows){const root=document.getElementById('adminNotificationList');root.innerHTML='';if(!rows||!rows.length){root.appendChild(node('div','employee-empty','గత 30 రోజుల్లో Notifications లేవు.'));return;}rows.forEach(r=>{const card=node('article','admin-record');card.append(node('h4','',r.title));card.append(node('p','',r.message));card.append(node('p','','To: '+(r.target_employee_id||'All Employees')+' · '+new Date(r.created_at).toLocaleString('en-IN')));root.appendChild(card);});}
   function showPage(page){
-    if(!dashboard || !employees || !reopens || !serviceCenterView) return;
+    if(!dashboard || !employees || !reopens || !serviceCenterView || !productAdminView || !notificationAdminView || !teamChatAdminView) return;
     dashboard.style.display = page === 'dashboard' ? '' : 'none';
     employees.classList.toggle('show', page === 'employees');
     reopens.classList.toggle('show', page === 'reopens');
     serviceCenterView.classList.toggle('show', page === 'service-centers');
+    productAdminView.classList.toggle('show', page === 'products');
+    notificationAdminView.classList.toggle('show', page === 'notifications');
+    teamChatAdminView.classList.toggle('show', page === 'team-chat');
     document.querySelectorAll('.nav a[data-page]').forEach(function(link){
       link.classList.toggle('active', link.dataset.page === page);
     });
@@ -249,6 +314,9 @@
     if(page === 'reopens') loadReopens();
     if(page === 'service-centers') loadServiceCenters();
     if(page === 'employees') loadEmployees();
+    if(page === 'products') loadProductAdmin();
+    if(page === 'notifications') { loadAdminNotifications(); loadNotificationEmployees(); }
+    if(page === 'team-chat') loadAdminChat();
   }
   function loadEmployees(){
     if(!employeeList || !employeeListMessage) return;
@@ -605,6 +673,18 @@
       renderPerformance();
     }
   });
+  window.addEventListener('message',function(event){
+    if(event.origin!==window.location.origin)return;const m=event.data||{};
+    if(m.type==='DK_LIST_PRODUCT_REQUESTS_RESULT'){document.getElementById('productAdminMessage').textContent=m.success?'Pending Requests: '+(m.data||[]).length:'Load failed: '+(m.error||'Unknown');if(m.success)renderProductRequests(m.data||[]);}
+    if(m.type==='DK_LIST_RATE_AUDIT_RESULT'&&m.success)renderRateAudit(m.data||[]);
+    if(m.type==='DK_DECIDE_PRODUCT_REQUEST_RESULT'){document.getElementById('productAdminMessage').textContent=m.success?'✓ Decision Saved. Product / Notification data refresh అవుతోంది…':'Decision failed: '+(m.error||'Unknown');if(m.success)loadProductAdmin();}
+    if(m.type==='DK_LIST_NOTIFICATIONS_RESULT'){if(m.success)renderAdminNotifications(m.data||[]);else document.getElementById('adminNotificationList').textContent='Load failed: '+(m.error||'Unknown');}
+    if(m.type==='DK_LIST_TEAM_CHAT_RESULT'){document.getElementById('adminChatStatus').textContent=m.success?'Messages: '+(m.data||[]).length:'Load failed: '+(m.error||'Unknown');if(m.success)renderAdminChat(m.data||[]);}
+    if(m.type==='DK_DELETE_TEAM_CHAT_RESULT'){document.getElementById('adminChatStatus').textContent=m.success?'Message deleted.':'Delete failed: '+(m.error||'Unknown');if(m.success)loadAdminChat();}
+    if(m.type==='DK_SEND_NOTIFICATION_RESULT'){document.getElementById('adminNoticeMessageStatus').textContent=m.success?'✓ Notification పంపబడింది.':'Send failed: '+(m.error||'Unknown');if(m.success){document.getElementById('adminNotificationForm').reset();loadAdminNotifications();}}
+    if(m.type==='DK_UPDATE_PRODUCT_RATE_RESULT'){document.getElementById('rateUpdateMessage').textContent=m.success?'✓ Rate updated. Previous Sales / Incentives remain unchanged.':'Rate update blocked: '+(m.error||'Unknown');if(m.success){document.getElementById('rateUpdateForm').reset();loadProductAdmin();}}
+    if(m.type==='DK_LIST_EMPLOYEES_RESULT'&&m.success){const sel=document.getElementById('adminNoticeTarget');const keep=sel.value;sel.innerHTML='<option value="">All Active Employees</option>';(m.data||[]).filter(e=>e.status==='active').forEach(e=>sel.appendChild(new Option((e.full_name||e.employee_code)+' · '+e.employee_code,e.id)));if(Array.from(sel.options).some(o=>o.value===keep))sel.value=keep;}
+  });
   document.getElementById('refreshPerformance').addEventListener('click',requestPerformance);
   performancePeriod.addEventListener('change',renderPerformance);
   performanceEmployee.addEventListener('change',renderPerformance);
@@ -617,6 +697,16 @@
   });
   document.getElementById('backToDashboard').addEventListener('click', function(){ showPage('dashboard'); });
   document.querySelectorAll('[data-page="reopens"]').forEach(function(link){ link.addEventListener('click', function(event){ event.preventDefault(); showPage('reopens'); }); });
+  document.querySelectorAll('[data-page="products"]').forEach(function(link){link.addEventListener('click',function(event){event.preventDefault();showPage('products');});});
+  document.querySelectorAll('[data-page="notifications"]').forEach(function(link){link.addEventListener('click',function(event){event.preventDefault();showPage('notifications');});});
+  document.querySelectorAll('[data-page="team-chat"]').forEach(function(link){link.addEventListener('click',function(event){event.preventDefault();showPage('team-chat');});});
+  document.getElementById('refreshAdminChat').addEventListener('click',loadAdminChat);document.getElementById('backFromAdminChat').addEventListener('click',function(){showPage('dashboard');});
+  document.getElementById('refreshProductAdmin').addEventListener('click',loadProductAdmin);
+  document.getElementById('backFromProducts').addEventListener('click',function(){showPage('dashboard');});
+  document.getElementById('refreshNotifications').addEventListener('click',loadAdminNotifications);
+  document.getElementById('backFromNotifications').addEventListener('click',function(){showPage('dashboard');});
+  document.getElementById('adminNotificationForm').addEventListener('submit',function(e){e.preventDefault();document.getElementById('adminNoticeMessageStatus').textContent='Notification పంపుతోంది…';sendToApp('DK_SEND_NOTIFICATION',{title:document.getElementById('adminNoticeTitle').value.trim(),message:document.getElementById('adminNoticeMessage').value.trim(),targetEmployeeId:document.getElementById('adminNoticeTarget').value||null});});
+  document.getElementById('rateUpdateForm').addEventListener('submit',function(e){e.preventDefault();document.getElementById('rateUpdateMessage').textContent='Rate update పరిశీలిస్తోంది…';sendToApp('DK_UPDATE_PRODUCT_RATE',{category:document.getElementById('rateCategory').value.trim(),productName:document.getElementById('rateProductName').value.trim(),amount:Number(document.getElementById('rateNewAmount').value),effectiveFrom:document.getElementById('rateEffectiveFrom').value||null,effectiveTo:document.getElementById('rateEffectiveTo').value||null});});
   document.getElementById('refreshReopens').addEventListener('click', loadReopens);
   requestPerformance();
   document.getElementById('backFromReopens').addEventListener('click', function(){ showPage('dashboard'); });
