@@ -129,10 +129,6 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionDraft, setCorrectionDraft] = useState({module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
   const [adminQueries, setAdminQueries] = useState([]);
-  const [productRequestDraft, setProductRequestDraft] = useState({product_name:'',product_category:'TV',brand:'',model:'',employee_note:''});
-  const [productRequestMessage, setProductRequestMessage] = useState('');
-  const [productRequestBusy, setProductRequestBusy] = useState(false);
-  const [myProductRequests, setMyProductRequests] = useState([]);
   const [officialProducts, setOfficialProducts] = useState([]);
   const [employeeNotifications, setEmployeeNotifications] = useState([]);
   const [teamChatMessages, setTeamChatMessages] = useState([]);
@@ -332,7 +328,6 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     const channel = supabase.channel('dk-employee-comms-'+employeeId)
       .on('postgres_changes',{event:'*',schema:'public',table:'dk_team_chat_messages'},()=>loadEmployeeComms())
       .on('postgres_changes',{event:'INSERT',schema:'public',table:'dk_notifications'},()=>loadEmployeeComms())
-      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'dk_product_requests',filter:`requested_by=eq.${employeeId}`},()=>loadEmployeeComms())
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [employeeId]);
@@ -769,34 +764,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     } finally { setCustomerPhotoUploading(false); }
   }
 
-  async function submitProductRequest(e) {
-    e.preventDefault();
-    if (!productRequestDraft.product_name.trim() || !productRequestDraft.product_category.trim()) {
-      setProductRequestMessage('Product Name మరియు Category తప్పనిసరిగా నమోదు చేయండి.'); return;
-    }
-    setProductRequestBusy(true); setProductRequestMessage('Request పంపుతోంది…');
-    try {
-      const { data, error } = await supabase.from('dk_product_requests').insert({
-        requested_by: employeeId,
-        product_name: productRequestDraft.product_name.trim(),
-        product_category: productRequestDraft.product_category.trim(),
-        brand: productRequestDraft.brand.trim() || null,
-        model: productRequestDraft.model.trim() || null,
-        employee_note: productRequestDraft.employee_note.trim() || null
-      }).select('id').single();
-      if (error) throw error;
-      setProductRequestMessage('✓ Product Request Admin‌కు పంపబడింది. Approval వచ్చిన తర్వాత Official Product List‌లో కనిపిస్తుంది.');
-      setMyProductRequests(rows => [{id:data.id,...productRequestDraft,status:'pending',created_at:new Date().toISOString()},...rows]);
-      setProductRequestDraft({product_name:'',product_category:'TV',brand:'',model:'',employee_note:''});
-    } catch (error) { setProductRequestMessage('Request పంపలేకపోయాం: '+error.message); }
-    finally { setProductRequestBusy(false); }
-  }
-
   async function loadEmployeeComms() {
-    const [n,c,r,products] = await Promise.all([
+    const [n,c,products] = await Promise.all([
       supabase.from('dk_notifications').select('id,title,message,notification_type,created_at,expires_at').order('created_at',{ascending:false}).limit(100),
       supabase.from('dk_team_chat_messages').select('id,employee_id,message_text,image_path,created_at,employee:employees(full_name,employee_code)').gte('created_at',new Date(Date.now()-7*86400000).toISOString()).order('created_at',{ascending:true}).limit(300),
-      supabase.from('dk_product_requests').select('id,product_name,product_category,status,admin_note,created_at').eq('requested_by',employeeId).order('created_at',{ascending:false}).limit(50),
       supabase.from('dk_product_master').select('id,product_name,product_category,brand,model').eq('is_active',true).order('product_name')
     ]);
     if (!n.error) setEmployeeNotifications(n.data||[]);
@@ -807,7 +778,6 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       await Promise.all(paths.map(async path=>{const {data}=await supabase.storage.from('dk-team-chat').createSignedUrl(path,3600);if(data?.signedUrl)signed[path]=data.signedUrl;}));
       setTeamChatMessages(rows.map(x=>({...x,image_url:signed[x.image_path]||''})));
     }
-    if (!r.error) setMyProductRequests(r.data||[]);
     if (!products.error) setOfficialProducts(products.data||[]);
   }
 
@@ -1900,7 +1870,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div>{label('Customer Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm({...leadForm,name:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
           <div>{label('Mobile Number')}<input value={leadForm.mobile} readOnly style={field}/></div>
           <div>{label('Address / Area')}<input value={leadForm.address} onChange={e=>setLeadForm({...leadForm,address:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
-          <div>{label('Product Category *')}<select value={leadForm.category} onChange={e=>{setLeadForm({...leadForm,category:e.target.value});setProductRequestDraft(v=>({...v,product_category:e.target.value}));}} style={field}>{['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
+          <div>{label('Product Category *')}<select value={leadForm.category} onChange={e=>setLeadForm({...leadForm,category:e.target.value})} style={field}>{['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
           <div>{label('Official Product List')}<select value='' onChange={e=>{const p=officialProducts.find(x=>x.id===e.target.value);if(p)setLeadForm(v=>({...v,brand:[p.product_name,p.brand,p.model].filter(Boolean).join(' · ')}));}} style={field}><option value=''>Select Product (Optional)</option>{officialProducts.filter(p=>p.product_category===leadForm.category).map(p=><option key={p.id} value={p.id}>{p.product_name}{p.brand?' · '+p.brand:''}{p.model?' · '+p.model:''}</option>)}</select></div>
           <div>{label('Brand / Model')}<input value={leadForm.brand} onChange={e=>setLeadForm({...leadForm,brand:e.target.value})} style={field}/></div>
           <div>{label('Lead Source *')}<select value={leadForm.source} onChange={e=>setLeadForm({...leadForm,source:e.target.value})} style={field}>{[['field_visit','Field Visit'],['direct_walkin','Direct Walk-in'],['reference','Reference'],['whatsapp','WhatsApp'],['phone_call','Phone Call'],['outside_lead','Outside Lead'],['other','Other']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
@@ -1910,20 +1880,6 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div>{label('Priority')}<select value={leadForm.priority} onChange={e=>setLeadForm({...leadForm,priority:e.target.value})} style={field}><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
           <div style={{gridColumn:'1/-1'}}>{label('Requirement / Remarks')}<textarea value={leadForm.details} onChange={e=>setLeadForm({...leadForm,details:e.target.value})} style={{...field,minHeight:70}}/></div>
         </div><button disabled={busy || !leadMobileChecked} style={{...btn,marginTop:14}}>{busy?'Saving...':'Lead Save'}</button></fieldset></form>
-        {leadForm.category==='Other' && <section style={{...panel,marginTop:14,border:'1px solid #f0d49b',background:'#fffdf7'}}>
-          <h3 style={{marginTop:0}}>＋ కొత్త Product Request (Others)</h3>
-          <p style={{fontSize:12,color:'#667085'}}>Official Product List‌లో లేని Product‌ను Admin Approval కోసం పంపండి. Admin Save చేసిన తర్వాత మాత్రమే అందరికీ కనిపిస్తుంది.</p>
-          <form onSubmit={submitProductRequest} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
-            <input required maxLength={120} placeholder="Product Name *" value={productRequestDraft.product_name} onChange={e=>setProductRequestDraft(v=>({...v,product_name:e.target.value}))} style={field}/>
-            <select value={productRequestDraft.product_category} onChange={e=>setProductRequestDraft(v=>({...v,product_category:e.target.value}))} style={field}>{['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Mixer Grinder','Microwave Oven','Geyser','Other'].map(x=><option key={x}>{x}</option>)}</select>
-            <input placeholder="Brand" value={productRequestDraft.brand} onChange={e=>setProductRequestDraft(v=>({...v,brand:e.target.value}))} style={field}/>
-            <input placeholder="Model" value={productRequestDraft.model} onChange={e=>setProductRequestDraft(v=>({...v,model:e.target.value}))} style={field}/>
-            <textarea placeholder="వివరాలు / కారణం" value={productRequestDraft.employee_note} onChange={e=>setProductRequestDraft(v=>({...v,employee_note:e.target.value}))} style={{...field,gridColumn:'1/-1'}}/>
-            <button disabled={productRequestBusy} style={{...btn,gridColumn:'1/-1',background:'#8a5a12'}}>{productRequestBusy?'Sending…':'Send Product Request to Admin'}</button>
-          </form>
-          {productRequestMessage&&<p role="status" style={{fontSize:12,color:'#80520a'}}>{productRequestMessage}</p>}
-          {myProductRequests.length>0&&<div style={{marginTop:10}}><b style={{fontSize:13}}>My Product Requests</b>{myProductRequests.slice(0,5).map(r=><div key={r.id} style={{fontSize:12,padding:'7px 0',borderBottom:'1px solid #eee'}}>{r.product_name} · {String(r.status).toUpperCase()} {r.admin_note?`· ${r.admin_note}`:''}</div>)}</div>}
-        </section>}
       </>}
       {active==='followups' && (() => {
         const buckets = {
@@ -2817,7 +2773,7 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCT_REQUESTS','DK_DECIDE_PRODUCT_REQUEST','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT'];
       if (!supported.includes(request.type)) return;
 
       if (request.type === 'DK_LIST_SERVICE_CENTERS') {
@@ -2873,22 +2829,28 @@ export default function App() {
         try{const id=request.payload?.id;const imagePath=request.payload?.imagePath||null;const {error}=await supabase.from('dk_team_chat_messages').delete().eq('id',id);if(error)throw error;if(imagePath){const {error:storageError}=await supabase.storage.from('dk-team-chat').remove([imagePath]);if(storageError)throw storageError;}reply(true,null);}catch(error){reply(false,error.message||'Delete failed');}return;
       }
 
-      if (request.type === 'DK_LIST_PRODUCT_REQUESTS' || request.type === 'DK_LIST_RATE_AUDIT' || request.type === 'DK_LIST_NOTIFICATIONS') {
+      if (['DK_LIST_PRODUCTS','DK_LIST_RATE_AUDIT','DK_LIST_NOTIFICATIONS'].includes(request.type)) {
         const replyType=request.type+'_RESULT';
         const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:replyType,requestId:request.requestId,success,data:data||[],error:error||null},window.location.origin);
         if(!session||!profileState.admin){reply(false,[],'Admin అనుమతి అవసరం.');return;}
         try {
-          const table=request.type==='DK_LIST_PRODUCT_REQUESTS'?'dk_product_requests':request.type==='DK_LIST_RATE_AUDIT'?'dk_incentive_rate_audit':'dk_notifications';
-          const select=request.type==='DK_LIST_PRODUCT_REQUESTS'?'id,requested_by,product_name,product_category,brand,model,employee_note,status,admin_note,created_at,employee:employees(full_name,employee_code)':request.type==='DK_LIST_RATE_AUDIT'?'id,product_category,product_name,old_amount,new_amount,changed_at,action,employee:employees(full_name,employee_code)':'id,title,message,notification_type,target_employee_id,created_at,expires_at';
-          let query=supabase.from(table).select(select).order(request.type==='DK_LIST_RATE_AUDIT'?'changed_at':'created_at',{ascending:false}).limit(300);
-          if(request.type==='DK_LIST_PRODUCT_REQUESTS') query=query.eq('status','pending');
-          const {data,error}=await query;if(error)throw error;reply(true,data||[],null);
+          const table=request.type==='DK_LIST_PRODUCTS'?'dk_product_master':request.type==='DK_LIST_RATE_AUDIT'?'dk_incentive_rate_audit':'dk_notifications';
+          const select=request.type==='DK_LIST_PRODUCTS'?'id,product_name,product_category,brand,model,is_active,created_at':request.type==='DK_LIST_RATE_AUDIT'?'id,product_category,product_name,old_amount,new_amount,changed_at,action,employee:employees(full_name,employee_code)':'id,title,message,notification_type,target_employee_id,created_at,expires_at';
+          const order=request.type==='DK_LIST_RATE_AUDIT'?'changed_at':'created_at';
+          const {data,error}=await supabase.from(table).select(select).order(order,{ascending:false}).limit(300);
+          if(error)throw error;reply(true,data||[],null);
         }catch(error){reply(false,[],error.message||'Load failed');} return;
       }
-      if(request.type==='DK_DECIDE_PRODUCT_REQUEST'){
-        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_DECIDE_PRODUCT_REQUEST_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
+      if(request.type==='DK_SAVE_PRODUCT'){
+        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_SAVE_PRODUCT_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
         if(!session||!profileState.admin){reply(false,null,'Admin అనుమతి అవసరం.');return;}
-        try{const p=request.payload||{};const {data,error}=await supabase.rpc('dk_admin_decide_product_request',{p_request_id:p.requestId,p_decision:p.decision,p_admin_note:p.adminNote||null,p_incentive_amount:p.incentiveAmount===undefined?null:Number(p.incentiveAmount),p_product_name:p.productName||null,p_product_category:p.productCategory||null,p_brand:p.brand||null,p_model:p.model||null});if(error)throw error;reply(true,data,null);}catch(error){reply(false,null,error.message||'Decision failed');}return;
+        try{
+          const p=request.payload||{};const name=String(p.product_name||'').trim();const category=String(p.product_category||'').trim();
+          if(!name||!category)throw new Error('Product Name మరియు Category తప్పనిసరి.');
+          const values={product_name:name,product_category:category,brand:String(p.brand||'').trim()||null,model:String(p.model||'').trim()||null,is_active:p.is_active!==false,updated_at:new Date().toISOString()};
+          const query=p.id?supabase.from('dk_product_master').update(values).eq('id',p.id).select('id,product_name,product_category,brand,model,is_active').single():supabase.from('dk_product_master').insert({...values,created_by:profileState.profile?.id||null}).select('id,product_name,product_category,brand,model,is_active').single();
+          const {data,error}=await query;if(error)throw error;reply(true,data,null);
+        }catch(error){reply(false,null,error.message||'Product Save failed');}return;
       }
       if(request.type==='DK_UPDATE_PRODUCT_RATE'){
         const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_UPDATE_PRODUCT_RATE_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
