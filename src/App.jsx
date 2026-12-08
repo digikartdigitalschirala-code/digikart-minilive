@@ -138,6 +138,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const emptySaleItem = () => ({category:'TV', product:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, service_center_id:'', service_center_name:'', service_center_phone:'', serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:'', wifi_required:false, wifi_provider:'', wifi_provider_name:'', wifi_provider_phone:'', wifi_price:'', wifi_location_url:'', wifi_remarks:''});
   const [saleLeadId, setSaleLeadId] = useState('');
   const [saleCustomerSearch, setSaleCustomerSearch] = useState('');
+  const [saleHistoryLeads, setSaleHistoryLeads] = useState([]);
+  const [saleHistorySearching, setSaleHistorySearching] = useState(false);
+  const [saleHistoryError, setSaleHistoryError] = useState('');
+  const saleHistoryRequestRef = useRef(0);
   const [saleItems, setSaleItems] = useState([emptySaleItem()]);
   const [wifiRequests, setWifiRequests] = useState([]);
   const [wifiFollowupDrafts, setWifiFollowupDrafts] = useState({});
@@ -229,7 +233,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       canExchange ? supabase.from('exchange_records').select('id,exchange_code,sale_id,sale_item_id,customer_id,old_product_name,old_brand_model,old_product_condition,old_product_description,status,followup_due_at,current_assignee_id,received_at,received_by,created_at,customer:customers(id,full_name,mobile_number,address,photo_path),item:sale_items(product_name,brand,model),sale:sales(sale_code)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       supabase.from('lead_reopen_requests').select('id,lead_id,status,requester_relation,new_cycle_lead_id,created_at').eq('requester_employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
       supabase.from('employee_admin_queries').select('id,subject,message,status,admin_reply,created_at,replied_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
-      canViewSales ? supabase.from('sales').select('id,sale_code,lead_id,customer_id,sale_date,sale_closer_id,entered_by,status,remarks,created_at,customer:customers(full_name,mobile_number),items:sale_items(*)').eq('sale_closer_id', employeeId).order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
+      canViewSales ? supabase.from('sales').select('id,sale_code,lead_id,customer_id,sale_date,sale_closer_id,entered_by,status,remarks,created_at,customer:customers(full_name,mobile_number),items:sale_items(*)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canIncentives ? supabase.from('incentive_allocations').select('id,incentive_record_id,employee_id,allocation_type,percentage,amount,created_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       (canInstall || canSales) ? supabase.from('service_centers').select('id,company_name,phone_number,is_active').eq('is_active',true).order('company_name',{ascending:true}) : Promise.resolve({data:[],error:null})
     ]);
@@ -304,15 +308,71 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     return customersById[lead?.customer_id] || joined;
   }
 
-  const filteredSaleLeads = leads.filter(lead => {
+  // Sale Entry search includes the employee's loaded Leads plus every Lead
+  // returned by the secure mobile-history RPC (including other employees' Leads).
+  const saleEntryLeads = [...new Map([...leads, ...saleHistoryLeads].map(lead => [lead.id, lead])).values()];
+  const filteredSaleLeads = saleEntryLeads.filter(lead => {
     const customer = customerFor(lead);
     const q = String(saleCustomerSearch || '').trim().toLowerCase();
-    if (!q) return true;
+    if (!q) return leads.some(ownLead => ownLead.id === lead.id);
     const digits = q.replace(/\D/g, '');
     const fields = [customer?.full_name, customer?.mobile_number, lead?.lead_code, lead?.product_category, lead?.product_brand_model].map(x => String(x || '').toLowerCase());
     return fields.some(x => x.includes(q)) || (digits.length > 0 && String(customer?.mobile_number || '').replace(/\D/g, '').includes(digits));
   });
-  const selectedSaleLead = leads.find(lead => lead.id === saleLeadId) || null;
+  const selectedSaleLead = saleEntryLeads.find(lead => lead.id === saleLeadId) || null;
+
+  useEffect(() => {
+    const digits = String(saleCustomerSearch || '').replace(/\D/g, '');
+    const requestId = ++saleHistoryRequestRef.current;
+    if (digits.length !== 10 || !canSales) {
+      setSaleHistoryLeads([]);
+      setSaleHistoryError('');
+      setSaleHistorySearching(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(async () => {
+      setSaleHistorySearching(true);
+      setSaleHistoryError('');
+      try {
+        const { data, error } = await supabase.rpc('dk_search_customer_lead_history', { p_mobile_number: digits });
+        if (requestId !== saleHistoryRequestRef.current) return;
+        if (error) throw error;
+        const customer = data?.found ? {
+          id: data.customer_id || null,
+          full_name: data.customer_name || '',
+          mobile_number: data.mobile_number || digits,
+          address: data.address || ''
+        } : null;
+        const mapped = (Array.isArray(data?.leads) ? data.leads : []).map(row => ({
+          id: row.lead_id,
+          lead_code: row.lead_code,
+          customer_id: data.customer_id,
+          customer,
+          product_category: row.product_category || '',
+          product_brand_model: row.brand_model || '',
+          requirement_details: row.requirement_details || '',
+          status: row.status || '',
+          original_lead_owner_id: row.lead_owner_id || null,
+          original_lead_owner_name: row.lead_owner_name || 'Owner details unavailable',
+          created_at: row.created_at || null,
+          updated_at: row.updated_at || null,
+          closed_at: row.closed_at || null,
+          parent_lead_id: row.parent_lead_id || null,
+          reopen_cycle_type: row.reopen_cycle_type || null,
+          lead_source: row.lead_source || ''
+        })).filter(row => row.id);
+        setSaleHistoryLeads(mapped);
+      } catch (err) {
+        if (requestId === saleHistoryRequestRef.current) {
+          setSaleHistoryLeads([]);
+          setSaleHistoryError('పాత Leads History చదవలేకపోయాం: ' + (err.message || 'Unknown error'));
+        }
+      } finally {
+        if (requestId === saleHistoryRequestRef.current) setSaleHistorySearching(false);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [saleCustomerSearch, canSales]);
   function toggleSaleItemInstallation(index, checked) {
     const customer = selectedSaleLead ? (customerFor(selectedSaleLead) || {}) : {};
     updateSaleItem(index, {
@@ -325,7 +385,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }
   const saleApprovalState = (sale) => { const itemRecords = (sale?.items || []).map(it => myIncentiveRecords.find(r => r.sale_item_id === it.id)).filter(Boolean); if (!itemRecords.length) return 'unknown'; if (itemRecords.some(r => r.calculation_status === 'approved')) return 'approved'; if (itemRecords.every(r => r.calculation_status === 'pending_approval')) return 'pending'; return 'locked'; };
   const selectedSaleLeadOwner = selectedSaleLead?.original_lead_owner_id
-    ? (leadOwnersById[selectedSaleLead.original_lead_owner_id] || null)
+    ? (leadOwnersById[selectedSaleLead.original_lead_owner_id] || (selectedSaleLead.original_lead_owner_name ? {full_name:selectedSaleLead.original_lead_owner_name} : null))
     : null;
 
   const myLeadCategories = [...new Set(leads.map(x => x.product_category).filter(Boolean))].sort();
@@ -1289,7 +1349,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   async function createSale(e) {
     e.preventDefault(); setBusy(true); setNotice('');
     try {
-      const chosenLead = leads.find(x => x.id === saleLeadId);
+      const chosenLead = saleEntryLeads.find(x => x.id === saleLeadId);
       if (!chosenLead) throw new Error('దయచేసి సరైన Lead ఎంచుకోండి.');
       if (!saleItems.length) throw new Error('కనీసం ఒక Product జోడించండి.');
       const items = saleItems.map((item, index) => {
@@ -1813,8 +1873,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <section style={{marginBottom:16,padding:14,border:'1px solid #bfdbfe',background:'#eff6ff',borderRadius:13}}>
           <div style={{fontWeight:850,color:'#17366f',marginBottom:8}}>1. Customer Search · ముందుగా Mobile Number ద్వారా వెతకండి</div>
           <input type="search" inputMode="search" value={saleCustomerSearch} onChange={e=>{setSaleCustomerSearch(e.target.value);setSaleLeadId('');}} placeholder="Customer Mobile Number / Name / Lead ID Search" aria-label="Search customer by mobile number, name or lead ID" style={{...field,minHeight:50,border:'2px solid #2563eb',background:'#fff',fontSize:15,fontWeight:650}} />
-          <div style={{fontSize:12,color:'#52627a',margin:'7px 0 10px'}}>Matching Leads: {filteredSaleLeads.length}. ఒక Customer కి ఒకటి కంటే ఎక్కువ Leads ఉంటే సరైన Product Lead ఎంచుకోండి.</div>
-          <div>{label('Select Customer / Converted Lead *')}<select required value={saleLeadId} onChange={e=>{const nextId=e.target.value;setSaleLeadId(nextId);const nextLead=leads.find(lead=>lead.id===nextId);const nextCustomer=nextLead?(customerFor(nextLead)||{}):{};setSaleItems(items=>items.map(item=>item.installation?{...item,contact:nextCustomer.mobile_number||'',installation_address:nextCustomer.address||''}:item));}} style={field}><option value="">Customer & Lead ఎంచుకోండి</option>{filteredSaleLeads.map(l=>{const c=customerFor(l)||{};const owner=leadOwnersById[l.original_lead_owner_id];return <option key={l.id} value={l.id}>{c.full_name||'Customer'} · {c.mobile_number||'No Mobile'} · {l.lead_code} · {l.product_category} · Owner: {owner?.full_name||'Owner details unavailable'}{l.product_brand_model?' · '+l.product_brand_model:''}</option>})}</select></div>
+          <div style={{fontSize:12,color:'#52627a',margin:'7px 0 10px'}}>Matching Leads: {filteredSaleLeads.length}{saleHistorySearching?' · పాత Leads వెతుకుతున్నాం...':''}. ఇతర ఉద్యోగులు నమోదు చేసిన Leads కూడా ఇక్కడ కనిపిస్తాయి; సరైన Product Lead ఎంచుకోండి.</div>
+          {saleHistoryError && <div role="alert" style={{marginBottom:9,padding:9,borderRadius:8,background:'#fff1f2',color:'#9f1239',fontSize:12}}>{saleHistoryError}</div>}
+          <div>{label('Select Customer / Converted Lead *')}<select required value={saleLeadId} onChange={e=>{const nextId=e.target.value;setSaleLeadId(nextId);const nextLead=saleEntryLeads.find(lead=>lead.id===nextId);const nextCustomer=nextLead?(customerFor(nextLead)||{}):{};setSaleItems(items=>items.map(item=>item.installation?{...item,contact:nextCustomer.mobile_number||'',installation_address:nextCustomer.address||''}:item));}} style={field}><option value="">Customer & Lead ఎంచుకోండి</option>{filteredSaleLeads.map(l=>{const c=customerFor(l)||{};const owner=leadOwnersById[l.original_lead_owner_id];return <option key={l.id} value={l.id}>{c.full_name||'Customer'} · {c.mobile_number||'No Mobile'} · {l.lead_code} · {l.product_category} · Owner: {owner?.full_name||l.original_lead_owner_name||'Owner details unavailable'}{l.product_brand_model?' · '+l.product_brand_model:''}</option>})}</select></div>
           {selectedSaleLead && (() => { const saleCustomer = customerFor(selectedSaleLead) || {}; const owner = selectedSaleLeadOwner; return <div style={{marginTop:10,padding:14,background:'linear-gradient(135deg,#ffffff 0%,#eff6ff 55%,#f0fdf4 100%)',border:'1px solid #93c5fd',borderRadius:14,boxShadow:'0 8px 22px #1d4ed814'}}>
             <div style={{display:'flex',alignItems:'center',gap:14,marginBottom:13}}>
               {saleCustomer.photo_signed_url ? <img src={saleCustomer.photo_signed_url} alt={`${saleCustomer.full_name || 'Customer'} profile`} loading="lazy" style={{width:72,height:72,flex:'0 0 72px',borderRadius:16,objectFit:'cover',border:'2px solid #d7b66d',background:'#eef3fb'}} onError={e=>{e.currentTarget.style.display='none';}}/> : <div aria-label="Customer photo not available" style={{width:72,height:72,flex:'0 0 72px',borderRadius:16,display:'grid',placeItems:'center',background:'linear-gradient(145deg,#102d61,#2467b8)',color:'#f4d58a',fontSize:32,border:'2px solid #d7b66d'}}>👤</div>}
