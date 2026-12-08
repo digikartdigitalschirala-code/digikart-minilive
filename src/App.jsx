@@ -2727,7 +2727,7 @@ export default function App() {
 
       if (request.type === 'DK_DECIDE_REOPEN_REQUEST') {
         try {
-          const { data, error } = await supabase.rpc('dk_decide_lead_reopen', { p_request_id: request.payload?.requestId, p_decision: request.payload?.decision, p_decision_reason: request.payload?.reason || null });
+          const { data, error } = await supabase.rpc('dk_decide_lead_reopen', { p_request_id: request.payload?.requestId, p_decision: request.payload?.decision, p_decision_reason: request.payload?.reason || null, p_assigned_employee_id: request.payload?.assignedEmployeeId || null });
           if (error) throw error;
           dashboardFrame.current?.contentWindow?.postMessage({ type: 'DK_DECIDE_REOPEN_REQUEST_RESULT', requestId: request.requestId, success: true, data }, window.location.origin);
         } catch (error) { dashboardFrame.current?.contentWindow?.postMessage({ type: 'DK_DECIDE_REOPEN_REQUEST_RESULT', requestId: request.requestId, success: false, error: error.message || 'Decision failed' }, window.location.origin); }
@@ -2736,17 +2736,19 @@ export default function App() {
 
       if (request.type === 'DK_GET_PERFORMANCE') {
         try {
-          const [employeesResult, leadsResult, followupsResult, salesResult, installationsResult, exchangesResult] = await Promise.all([
+          const [employeesResult, leadsResult, followupsResult, salesResult, installationsResult, exchangesResult, historyResult, contactAttemptsResult] = await Promise.all([
             supabase.from('employees').select('id,employee_code,full_name,role,status').eq('status','active').order('full_name').limit(500),
             supabase.from('leads').select('id,original_lead_owner_id,created_at,status').order('created_at',{ascending:false}).limit(5000),
             supabase.from('lead_followups').select('id,task_assignee_id,status,created_at,scheduled_at,completed_at').order('created_at',{ascending:false}).limit(5000),
             supabase.from('sales').select('id,sale_closer_id,entered_by,sale_date,created_at,status').order('created_at',{ascending:false}).limit(5000),
             supabase.from('installation_tasks').select('id,current_assignee_id,status,created_at').order('created_at',{ascending:false}).limit(5000),
-            supabase.from('exchange_records').select('id,current_assignee_id,status,received_at,created_at').order('created_at',{ascending:false}).limit(5000)
+            supabase.from('exchange_records').select('id,current_assignee_id,status,received_at,created_at').order('created_at',{ascending:false}).limit(5000),
+            supabase.from('lead_status_history').select('id,lead_id,changed_by,old_status,new_status,reason,created_at').order('created_at',{ascending:false}).limit(10000),
+            supabase.from('lead_contact_attempts').select('id,lead_id,performed_by,contact_result,attempted_at').order('attempted_at',{ascending:false}).limit(10000)
           ]);
-          const failed = [employeesResult,leadsResult,followupsResult,salesResult,installationsResult,exchangesResult].find(x=>x.error);
+          const failed = [employeesResult,leadsResult,followupsResult,salesResult,installationsResult,exchangesResult,historyResult,contactAttemptsResult].find(x=>x.error);
           if (failed) throw failed.error;
-          const data = { employees:employeesResult.data||[], leads:leadsResult.data||[], followups:followupsResult.data||[], sales:salesResult.data||[], installations:installationsResult.data||[], exchanges:exchangesResult.data||[] };
+          const data = { employees:employeesResult.data||[], leads:leadsResult.data||[], followups:followupsResult.data||[], sales:salesResult.data||[], installations:installationsResult.data||[], exchanges:exchangesResult.data||[], leadStatusHistory:historyResult.data||[], contactAttempts:contactAttemptsResult.data||[] };
           dashboardFrame.current?.contentWindow?.postMessage({type:'DK_GET_PERFORMANCE_RESULT',requestId:request.requestId,success:true,data},window.location.origin);
         } catch (error) {
           dashboardFrame.current?.contentWindow?.postMessage({type:'DK_GET_PERFORMANCE_RESULT',requestId:request.requestId,success:false,error:error.message||'Performance data load failed'},window.location.origin);
