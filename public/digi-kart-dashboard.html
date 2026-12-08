@@ -170,8 +170,9 @@
   <h3 style="margin-top:0">✎ Add / Update Incentive Rate</h3>
   <p class="sub">ముందుగా Product Create చేసి, Incentive Amount‌ను తర్వాత కూడా నమోదు చేయవచ్చు. Rate మార్పు కొత్త Version‌గా సేవ్ అవుతుంది.</p>
   <form id="rateUpdateForm" class="admin-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px">
-   <div><label>Category *</label><input id="rateCategory" required placeholder="TV / AC / Washing Machine"></div>
-   <div><label>Product Name *</label><input id="rateProductName" required placeholder="Product Name"></div>
+   <div><label>Saved Product *</label><select id="rateProductSelect" required><option value="">ముందుగా Product Create చేయండి</option></select></div>
+   <div><label>Category</label><input id="rateCategory" readonly placeholder="Product ఎంచుకోండి"></div>
+   <div><label>Product Name</label><input id="rateProductName" readonly placeholder="Product ఎంచుకోండి"></div>
    <div><label>New Incentive ₹ *</label><input id="rateNewAmount" required type="number" min="0" step="0.01"></div>
    <div><label>Effective From</label><input id="rateEffectiveFrom" type="date"></div>
    <div><label>Effective To (optional)</label><input id="rateEffectiveTo" type="date"></div>
@@ -179,7 +180,7 @@
   </form>
   <div class="admin-status" id="rateUpdateMessage">Pending Incentive Approvals ఉన్నప్పుడు Rate మార్పు Block అవుతుంది. పాత Sales / Incentives మారవు.</div>
  </div>
- <div class="employee-panel" style="margin-top:14px"><div class="cardtitle"><h3>Incentive Rate Change History · Permanent</h3><span class="sub">Old Rate → New Rate · Changed By · Date</span></div><div id="rateAuditList" class="admin-list"><div class="employee-empty">Refresh క్లిక్ చేయండి.</div></div></div>
+ <details class="employee-panel" style="margin-top:14px"><summary style="cursor:pointer;font-weight:850;color:#344054">Old Incentive Rate History · Archive (పాత రికార్డులు భద్రంగా ఉంటాయి)</summary><p class="sub">ఇవి పాత Audit Records మాత్రమే. Delete చేయలేదు. కొత్త Product / Rate నమోదు చేసేటప్పుడు ఈ పాత వివరాలు అడ్డుపడవు.</p><div id="rateAuditList" class="admin-list"><div class="employee-empty">Refresh క్లిక్ చేయండి.</div></div></details>
  <div style="margin-top:14px"><button class="employee-btn secondary" id="backFromProducts" type="button">← Dashboard</button></div>
 </section>
 <section class="notification-admin-view" id="notificationAdminView" aria-label="Notifications Management">
@@ -291,6 +292,7 @@
   const reopenMessage = document.getElementById('reopenMessage');
   let requestCounter = 0;
   const pendingCallbacks = new Map();
+  let productMasterRecords = [];
   function sendToApp(type, payload){
     const requestId = 'reopen-' + (++requestCounter) + '-' + Date.now();
     pendingCallbacks.set(requestId, {type:type, payload:payload});
@@ -307,7 +309,25 @@
     document.getElementById('productFormTitle').textContent='＋ Create New Product';
     document.getElementById('saveProductMaster').textContent='Create Product';
   }
+  function syncRateProductFields(){
+    const selectedId=document.getElementById('rateProductSelect').value;
+    const product=productMasterRecords.find(item=>String(item.id)===selectedId);
+    document.getElementById('rateCategory').value=product?.product_category||'';
+    document.getElementById('rateProductName').value=product?.product_name||'';
+    document.getElementById('rateNewAmount').disabled=!product;
+    document.getElementById('rateEffectiveFrom').disabled=!product;
+    document.getElementById('rateEffectiveTo').disabled=!product;
+    document.querySelector('#rateUpdateForm button[type=submit]').disabled=!product;
+  }
   function renderProductMaster(rows){
+    productMasterRecords = rows || [];
+    const rateSelect=document.getElementById('rateProductSelect');
+    const selectedRateProduct=rateSelect.value;
+    rateSelect.innerHTML='';
+    rateSelect.appendChild(new Option(productMasterRecords.length?'Select saved product':'ముందుగా Product Create చేయండి',''));
+    productMasterRecords.filter(item=>item.is_active!==false).forEach(item=>rateSelect.appendChild(new Option((item.product_name||'')+' · '+(item.product_category||''),item.id)));
+    if(productMasterRecords.some(item=>item.is_active!==false && String(item.id)===selectedRateProduct)) rateSelect.value=selectedRateProduct;
+    syncRateProductFields();
     const root=document.getElementById('productMasterList');root.innerHTML='';
     document.getElementById('productMasterCount').textContent=(rows||[]).length+' Products';
     if(!rows||!rows.length){root.appendChild(node('div','employee-empty','ఇంకా Products Create చేయలేదు.'));return;}
@@ -758,7 +778,8 @@
   document.getElementById('refreshNotifications').addEventListener('click',loadAdminNotifications);
   document.getElementById('backFromNotifications').addEventListener('click',function(){showPage('dashboard');});
   document.getElementById('adminNotificationForm').addEventListener('submit',function(e){e.preventDefault();document.getElementById('adminNoticeMessageStatus').textContent='Notification పంపుతోంది…';sendToApp('DK_SEND_NOTIFICATION',{title:document.getElementById('adminNoticeTitle').value.trim(),message:document.getElementById('adminNoticeMessage').value.trim(),targetEmployeeId:document.getElementById('adminNoticeTarget').value||null});});
-  document.getElementById('rateUpdateForm').addEventListener('submit',function(e){e.preventDefault();document.getElementById('rateUpdateMessage').textContent='Rate update పరిశీలిస్తోంది…';sendToApp('DK_UPDATE_PRODUCT_RATE',{category:document.getElementById('rateCategory').value.trim(),productName:document.getElementById('rateProductName').value.trim(),amount:Number(document.getElementById('rateNewAmount').value),effectiveFrom:document.getElementById('rateEffectiveFrom').value||null,effectiveTo:document.getElementById('rateEffectiveTo').value||null});});
+  document.getElementById('rateProductSelect').addEventListener('change',syncRateProductFields);
+  document.getElementById('rateUpdateForm').addEventListener('submit',function(e){e.preventDefault();const selected=productMasterRecords.find(item=>String(item.id)===document.getElementById('rateProductSelect').value);if(!selected){document.getElementById('rateUpdateMessage').textContent='ముందుగా Product Master‌లో Product Create చేసి Select చేయండి.';return;}document.getElementById('rateUpdateMessage').textContent='Rate update పరిశీలిస్తోంది…';sendToApp('DK_UPDATE_PRODUCT_RATE',{productId:selected.id,category:selected.product_category,productName:selected.product_name,amount:Number(document.getElementById('rateNewAmount').value),effectiveFrom:document.getElementById('rateEffectiveFrom').value||null,effectiveTo:document.getElementById('rateEffectiveTo').value||null});});
   document.getElementById('refreshReopens').addEventListener('click', loadReopens);
   requestPerformance();
   document.getElementById('backFromReopens').addEventListener('click', function(){ showPage('dashboard'); });
