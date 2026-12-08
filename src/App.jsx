@@ -138,7 +138,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [teamChatNotice, setTeamChatNotice] = useState('');
   const [querySubject, setQuerySubject] = useState('');
   const [queryMessage, setQueryMessage] = useState('');
-  const [leadForm, setLeadForm] = useState({name:'', mobile:'', address:'', category:'TV', brand:'', details:'', source:'field_visit', expected:'', expectedTime:'', budget:'', priority:'medium', remarks:''});
+  const [leadForm, setLeadForm] = useState({name:'', mobile:'', address:'', category:'TV', product_master_id:'', brand:'', details:'', source:'field_visit', expected:'', expectedTime:'', budget:'', priority:'medium', remarks:''});
   const [myLeadSearch, setMyLeadSearch] = useState('');
   const [myLeadCategory, setMyLeadCategory] = useState('all');
   const [myLeadFromDate, setMyLeadFromDate] = useState('');
@@ -842,6 +842,27 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       if (error) throw error;
       const rpcResult = Array.isArray(data) ? (data[0] || {}) : (data || {});
       let autoFollowupMessage = '';
+      let productLinkMessage = '';
+      let createdLeadId = rpcResult.lead_id || rpcResult.id || rpcResult.lead?.id || null;
+      if (!createdLeadId && rpcResult.lead_code) {
+        const { data: matchedLead, error: lookupError } = await supabase
+          .from('leads').select('id').eq('lead_code', rpcResult.lead_code).maybeSingle();
+        if (!lookupError && matchedLead?.id) createdLeadId = matchedLead.id;
+        else if (lookupError) productLinkMessage = `Product Link చేయలేకపోయాం: ${lookupError.message}`;
+      }
+      if (leadForm.product_master_id) {
+        if (!createdLeadId) {
+          productLinkMessage = 'Lead Save అయింది, కానీ Product ID Link చేయడానికి Lead ID దొరకలేదు. Admin‌ను సంప్రదించండి.';
+        } else {
+          const { data: linkResult, error: linkError } = await supabase.rpc('dk_link_lead_product_master', {
+            p_lead_id: createdLeadId,
+            p_product_master_id: leadForm.product_master_id
+          });
+          if (linkError || linkResult?.success !== true) {
+            productLinkMessage = `Lead Save అయింది, కానీ Product Link కాలేదు: ${linkError?.message || linkResult?.message || 'Unknown error'}`;
+          }
+        }
+      }
       if (leadForm.expected && leadForm.expectedTime) {
         // The RPC may return only lead_code; resolve the saved Lead ID from that code.
         let newLeadId = rpcResult.lead_id || rpcResult.id || rpcResult.lead?.id || null;
@@ -878,7 +899,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           autoFollowupMessage = ' Lead Save అయింది, కానీ Lead ID దొరకలేదు. Follow-up సృష్టించలేదు.';
         }
       }
-      setLeadForm({name:'',mobile:'',address:'',category:'TV',brand:'',details:'',source:'field_visit',expected:'',expectedTime:'',budget:'',priority:'medium',remarks:''});
+      autoFollowupMessage = [productLinkMessage, autoFollowupMessage].filter(Boolean).join(' ');
+      setLeadForm({name:'',mobile:'',address:'',category:'TV',product_master_id:'',brand:'',details:'',source:'field_visit',expected:'',expectedTime:'',budget:'',priority:'medium',remarks:''});
       setLeadMobileChecked(false); setLeadCustomerMatch(null); setLeadCustomerHistory(null); closeCustomer360(); setCustomerPhotoFile(null); setCustomerPhotoPreview('');
       setNotice('');
       setLeadSuccess({
@@ -1871,8 +1893,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div>{label('Customer Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm({...leadForm,name:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
           <div>{label('Mobile Number')}<input value={leadForm.mobile} readOnly style={field}/></div>
           <div>{label('Address / Area')}<input value={leadForm.address} onChange={e=>setLeadForm({...leadForm,address:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
-          <div>{label('Product Category *')}<select value={leadForm.category} onChange={e=>{setLeadForm({...leadForm,category:e.target.value});setProductRequestDraft(v=>({...v,product_category:e.target.value}));}} style={field}>{['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
-          <div>{label('Official Product List')}<select value='' onChange={e=>{const p=officialProducts.find(x=>x.id===e.target.value);if(p)setLeadForm(v=>({...v,brand:[p.product_name,p.brand,p.model].filter(Boolean).join(' · ')}));}} style={field}><option value=''>Select Product (Optional)</option>{officialProducts.filter(p=>p.product_category===leadForm.category).map(p=><option key={p.id} value={p.id}>{p.product_name}{p.brand?' · '+p.brand:''}{p.model?' · '+p.model:''}</option>)}</select></div>
+          <div>{label('Product Category *')}<select value={leadForm.category} onChange={e=>setLeadForm(v=>({...v,category:e.target.value,product_master_id:'',brand:''}))} style={field}>{Array.from(new Map([...['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Other'],...officialProducts.map(p=>p.product_category)].filter(Boolean).map(x=>[String(x).trim().toLowerCase(),String(x).trim()])).values()).map(x=><option key={x}>{x}</option>)}</select></div>
+          <div>{label('Product Master Selection *')}<select required value={leadForm.product_master_id||''} onChange={e=>{const p=officialProducts.find(x=>x.id===e.target.value);setLeadForm(v=>({...v,product_master_id:p?.id||'',brand:p?[p.product_name,p.brand,p.model].filter(Boolean).join(' · '):''}));}} style={field}><option value=''>Select Product from Admin Master</option>{officialProducts.filter(p=>String(p.product_category||'').trim().toLowerCase()===String(leadForm.category||'').trim().toLowerCase()).map(p=><option key={p.id} value={p.id}>{p.product_name}{p.brand?' · '+p.brand:''}{p.model?' · '+p.model:''}</option>)}</select></div>
           <div>{label('Brand / Model')}<input value={leadForm.brand} onChange={e=>setLeadForm({...leadForm,brand:e.target.value})} style={field}/></div>
           <div>{label('Lead Source *')}<select value={leadForm.source} onChange={e=>setLeadForm({...leadForm,source:e.target.value})} style={field}>{[['field_visit','Field Visit'],['direct_walkin','Direct Walk-in'],['reference','Reference'],['whatsapp','WhatsApp'],['phone_call','Phone Call'],['outside_lead','Outside Lead'],['other','Other']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
           <div>{label('Expected Purchase Date')}<input type="date" value={leadForm.expected} onChange={e=>setLeadForm({...leadForm,expected:e.target.value,expectedTime:e.target.value?leadForm.expectedTime:''})} style={field}/></div>
@@ -2774,8 +2796,29 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS'];
       if (!supported.includes(request.type)) return;
+
+
+      if (request.type === 'DK_GET_ADMIN_MENU_SETTINGS' || request.type === 'DK_SAVE_ADMIN_MENU_SETTINGS') {
+        const resultType = request.type + '_RESULT';
+        const reply = (success, data, error) => dashboardFrame.current?.contentWindow?.postMessage({type:resultType,requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
+        if (!session || !profileState.admin) { reply(false,null,'Admin అనుమతి అవసరం.'); return; }
+        try {
+          if (request.type === 'DK_GET_ADMIN_MENU_SETTINGS') {
+            const {data,error} = await supabase.from('dk_admin_ui_preferences').select('hidden_menu_keys').eq('user_id',session.user.id).maybeSingle();
+            if (error) throw error;
+            reply(true,{hidden_menu_keys:data?.hidden_menu_keys||[]},null);
+          } else {
+            const allowed = new Set(['customers','leads','followups','sales','incentives','service-records','installation','service-centers','campaigns','employees','reopens','products','notifications-history','team-chat-moderation','attendance','reports','training','team-chat','notifications']);
+            const hidden = Array.isArray(request.payload?.hidden_menu_keys) ? [...new Set(request.payload.hidden_menu_keys.filter(k=>allowed.has(k)))] : [];
+            const {data,error} = await supabase.from('dk_admin_ui_preferences').upsert({user_id:session.user.id,hidden_menu_keys:hidden,updated_at:new Date().toISOString()},{onConflict:'user_id'}).select('hidden_menu_keys').single();
+            if (error) throw error;
+            reply(true,{hidden_menu_keys:data.hidden_menu_keys||[]},null);
+          }
+        } catch(error) { reply(false,null,error.message||'Menu Settings operation failed'); }
+        return;
+      }
 
       if (request.type === 'DK_LIST_SERVICE_CENTERS') {
         const reply = (success, data, error) => dashboardFrame.current?.contentWindow?.postMessage({ type:'DK_LIST_SERVICE_CENTERS_RESULT', requestId:request.requestId, success, data:data||[], error:error||null }, window.location.origin);
@@ -2869,7 +2912,7 @@ export default function App() {
       if(request.type==='DK_UPDATE_PRODUCT_RATE'){
         const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_UPDATE_PRODUCT_RATE_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
         if(!session||!profileState.admin){reply(false,null,'Admin అనుమతి అవసరం.');return;}
-        try{const p=request.payload||{};const {data,error}=await supabase.rpc('dk_admin_update_product_rate',{p_product_category:p.category,p_product_name:p.productName,p_incentive_amount:Number(p.amount),p_effective_from:p.effectiveFrom,p_effective_to:p.effectiveTo});if(error)throw error;reply(true,data,null);}catch(error){reply(false,null,error.message||'Rate update failed');}return;
+        try{const p=request.payload||{};if(!p.productId)throw new Error('Product Master నుంచి Product Select చేయండి.');const {data:product,error:productError}=await supabase.from('dk_product_master').select('id,product_name,product_category').eq('id',p.productId).maybeSingle();if(productError)throw productError;if(!product)throw new Error('ఎంచుకున్న Product Master‌లో లేదు.');if(product.product_name!==p.productName||product.product_category!==p.category)throw new Error('Product వివరాలు మారాయి. Refresh చేసి మళ్లీ Select చేయండి.');const {data,error}=await supabase.rpc('dk_admin_update_product_rate',{p_product_category:product.product_category,p_product_name:product.product_name,p_incentive_amount:Number(p.amount),p_effective_from:p.effectiveFrom,p_effective_to:p.effectiveTo});if(error)throw error;reply(true,data,null);}catch(error){reply(false,null,error.message||'Rate update failed');}return;
       }
       if(request.type==='DK_SEND_NOTIFICATION'){
         const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_SEND_NOTIFICATION_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
