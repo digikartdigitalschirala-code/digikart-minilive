@@ -125,6 +125,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [notice, setNotice] = useState('');
   const [leadSuccess, setLeadSuccess] = useState(null);
   const [saleSuccess, setSaleSuccess] = useState(null);
+  const saleSubmitLockRef = useRef(false); // Prevent repeated sale RPC calls from rapid/double clicks.
   const [correctionRequests, setCorrectionRequests] = useState([]);
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionDraft, setCorrectionDraft] = useState({module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
@@ -1516,7 +1517,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }
 
   async function createSale(e) {
-    e.preventDefault(); setBusy(true); setNotice('');
+    e.preventDefault();
+    if (saleSubmitLockRef.current) return;
+    saleSubmitLockRef.current = true;
+    setBusy(true); setNotice('');
     try {
       const chosenLead = saleEntryLeads.find(x => x.id === saleLeadId);
       if (!chosenLead) throw new Error('దయచేసి సరైన Lead ఎంచుకోండి.');
@@ -1547,6 +1551,14 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           exchange_followup_due_at: item.exchange && !item.old_received && item.exchange_due_at ? new Date(item.exchange_due_at).toISOString() : null
         };
       });
+      // A lead can be closed through one multi-product sale only.
+      // Check existing sales before calling the RPC to avoid duplicate sale headers.
+      const { data: priorSales, error: priorSalesError } = await supabase
+        .from('sales').select('id,sale_code').eq('lead_id', chosenLead.id).limit(1);
+      if (priorSalesError) throw new Error('ఈ Lead‌కు ఇప్పటికే Sale ఉందో నిర్ధారించలేకపోయాం. Duplicate కాకుండా Sale ఆపబడింది: ' + priorSalesError.message);
+      if (Array.isArray(priorSales) && priorSales.length) {
+        throw new Error(`ఈ Lead‌కు ఇప్పటికే Sale నమోదు అయింది (${priorSales[0].sale_code || priorSales[0].id}). కొత్త Sale చేయకుండా Admin‌ను సంప్రదించండి.`);
+      }
       const { data, error } = await supabase.rpc('dk_create_sale_multi', {
         p_lead_id: chosenLead.id,
         p_remarks: null,
@@ -1652,7 +1664,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       await loadData();
     } catch(err) {
       setNotice('Sale సేవ్ కాలేదు: ' + (err.message || 'Unknown error'));
-    } finally { setBusy(false); }
+    } finally { saleSubmitLockRef.current = false; setBusy(false); }
   }
 
   const field = {width:'100%',padding:11,border:'1px solid #ccd4e0',borderRadius:8,boxSizing:'border-box',fontSize:14};
@@ -1742,7 +1754,14 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       @keyframes dkSuccessCheck{0%{stroke-dashoffset:52}100%{stroke-dashoffset:0}}
       @keyframes dkSuccessShine{0%{transform:translateX(-130%) rotate(18deg)}100%{transform:translateX(230%) rotate(18deg)}}
       .dk-success-backdrop{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;padding:18px;background:rgba(5,20,48,.62);backdrop-filter:blur(7px);animation:dkSuccessBackdrop .22s ease-out}
-      .dk-success-card{position:relative;width:min(440px,100%);overflow:hidden;border:1px solid rgba(255,255,255,.8);border-radius:26px;background:linear-gradient(155deg,#fff 0%,#f5fffb 55%,#f0f6ff 100%);box-shadow:0 28px 90px rgba(2,16,45,.38);text-align:center;padding:30px 26px 24px;animation:dkSuccessPop .48s cubic-bezier(.2,.85,.25,1)}
+      .dk-success-card{position:relative;width:min(640px,100%);max-height:calc(100vh - 36px);overflow-y:auto;overflow-x:hidden;border:1px solid rgba(255,255,255,.8);border-radius:26px;background:linear-gradient(145deg,#ffffff 0%,#e8f7ff 28%,#f4edff 62%,#e7fff4 100%);box-shadow:0 30px 100px rgba(2,16,45,.48);text-align:center;padding:30px 30px 24px;animation:dkSuccessPop .48s cubic-bezier(.2,.85,.25,1)}
+      .dk-sale-success-card{border:2px solid #ffffff!important;background:linear-gradient(135deg,#e4f6ff 0%,#f1eaff 42%,#e2fff2 100%)!important}
+      .dk-sale-success-card .dk-success-meta>div{background:linear-gradient(145deg,#fff,#f5fbff);border-color:#b9d8f5;box-shadow:0 4px 12px #1d5da00c}
+      .dk-sale-success-card .dk-success-meta>div:nth-child(4n+1){border-left:4px solid #0787d9}
+      .dk-sale-success-card .dk-success-meta>div:nth-child(4n+2){border-left:4px solid #7c4de3}
+      .dk-sale-success-card .dk-success-meta>div:nth-child(4n+3){border-left:4px solid #e58a21}
+      .dk-sale-success-card .dk-success-meta>div:nth-child(4n){border-left:4px solid #08a477}
+      .dk-sale-success-card h2{background:linear-gradient(90deg,#123b85,#7438bb,#087c69);-webkit-background-clip:text;background-clip:text;color:transparent!important}
       .dk-success-card:before{content:'';position:absolute;inset:-40% auto -40% -35%;width:35%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent);animation:dkSuccessShine 1.15s .25s ease-out both;pointer-events:none}
       .dk-success-icon{width:86px;height:86px;margin:0 auto 14px;border-radius:26px;display:grid;place-items:center;background:linear-gradient(145deg,#00b77a,#00d5a0);box-shadow:0 12px 28px rgba(0,183,122,.28);transform:rotate(-5deg)}
       .dk-success-check{width:48px;height:48px;fill:none;stroke:#fff;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
@@ -1751,7 +1770,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       .dk-success-meta>div{min-width:0;padding:11px 12px;border:1px solid #dceee8;border-radius:13px;background:rgba(255,255,255,.82)}
       .dk-success-meta small{display:block;color:#728198;font-size:10px;font-weight:800;letter-spacing:.5px;text-transform:uppercase}
       .dk-success-meta b{display:block;margin-top:4px;color:#17366f;font-size:13px;overflow-wrap:anywhere}
-      @media(max-width:480px){.dk-success-card{padding:25px 17px 19px;border-radius:22px}.dk-success-meta{gap:7px}.dk-success-meta>div{padding:9px}}
+      @media(max-width:480px){.dk-success-card{max-height:calc(100vh - 20px);padding:25px 17px 19px;border-radius:22px}.dk-success-meta{gap:7px}.dk-success-meta>div{padding:9px}}
       @media(prefers-reduced-motion:reduce){.dk-success-backdrop,.dk-success-card,.dk-success-card:before,.dk-success-check path{animation:none!important}}
       /* Vivid premium dashboard palette: stronger contrast without changing data or actions */
       .dk-shell{background:linear-gradient(135deg,#e8f2ff 0%,#f3edff 48%,#e8fbf5 100%)}
@@ -1795,7 +1814,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     `}</style>
     <div className="dk-shell">
       {saleSuccess && <div className="dk-success-backdrop" role="presentation">
-        <section className="dk-success-card" role="dialog" aria-modal="true" aria-labelledby="dk-sale-success-title">
+        <section className="dk-success-card dk-sale-success-card" role="dialog" aria-modal="true" aria-labelledby="dk-sale-success-title">
           <div style={{position:'absolute',top:13,right:15,color:'#16805f',fontSize:11,fontWeight:800}}>మీరు Continue నొక్కే వరకు ఇక్కడే ఉంటుంది</div>
           <div className="dk-success-icon"><svg className="dk-success-check" viewBox="0 0 52 52" aria-hidden="true"><path d="M11 27 L21 37 L42 15"/></svg></div>
           <div style={{fontSize:11,fontWeight:900,letterSpacing:1.7,color:'#07966c'}}>SALE SUCCESSFULLY SAVED</div>
@@ -2422,7 +2441,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           return <>
             <section style={{...panel,display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><div><b>Filtered Report · {reportRows.length} Records</b><div style={{fontSize:11,color:'#667085'}}>Selected type + search + date filters ప్రకారం CSV Download</div></div><button type='button' onClick={downloadReport} disabled={!reportRows.length} style={{...btn,background:'#176b43'}}>⬇ Download Selected Report (CSV)</button></section>
             {show('leads')&&<section style={panel}>{sectionTitle('Lead Records · Lead వివరాలు',leadRows.length)}{leadRows.map(x=>leadCard(x))}{!leadRows.length&&<p style={{color:'#667085'}}>ఈ Filter కి Lead Records లేవు.</p>}</section>}
-            {show('sales')&&<section style={panel}>{sectionTitle('Sales Records · Sale వివరాలు',saleRows.length)}{saleRows.map(x=>{const c=Array.isArray(x.customer)?x.customer[0]:x.customer||{};const products=(x.items||[]).map(it=>`${it.product_name||it.product_category} ${it.brand||''} ${it.model||''} × ${it.quantity||1} · ₹${Number(it.line_amount??(Number(it.unit_price||0)*Number(it.quantity||1))).toLocaleString('en-IN')}`).join(' | ');return <article key={x.id} style={{border:'1px solid #e4eaf3',borderRadius:11,padding:12,marginTop:8,background:'#fff'}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{c.full_name||'Customer'} · {x.sale_code}</b><small style={{color:'#667085'}}>{x.sale_date||x.created_at?.slice(0,10)||''}</small></div><div style={{fontSize:13,color:'#475467',marginTop:5}}>{c.mobile_number||'Mobile unavailable'} · {products||'Product details unavailable'} · Status: {x.status}</div><div style={{display:'flex',gap:7,marginTop:9,flexWrap:'wrap'}}><button type='button' onClick={()=>setSelectedSaleForDetails(x)} style={{...btn,background:'#174a8b'}}>View Full Sale Details</button>{c.mobile_number&&<><a href={`tel:${phoneDigits(c.mobile_number)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call</a><a href={whatsappHref(c.mobile_number)} target='_blank' rel='noreferrer' style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}</div></article>;})}{!saleRows.length&&<p style={{color:'#667085'}}>Sales Records లేవు లేదా ఈ Filter కి Match కాలేదు. Sales permission / RLS కూడా తనిఖీ చేయండి.</p>}</section>}
+            {show('sales')&&<section style={panel}>{sectionTitle('Sales Records · Sale వివరాలు',saleRows.length)}{saleRows.map(x=>{const c=Array.isArray(x.customer)?x.customer[0]:x.customer||{};const products=(x.items||[]).map(it=>`${it.product_name||it.product_category||'Product'} ${it.brand||''} ${it.model||''} × ${it.quantity||1} · ₹${Number(it.line_amount??(Number(it.unit_price||0)*Number(it.quantity||1))).toLocaleString('en-IN')}`).join(' | ');return <article key={x.id} style={{border:'1px solid #e4eaf3',borderRadius:11,padding:12,marginTop:8,background:'#fff'}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{c.full_name||'Customer'} · {x.sale_code}</b><small style={{color:'#667085'}}>{x.sale_date||x.created_at?.slice(0,10)||''}</small></div><div style={{fontSize:13,color:'#475467',marginTop:5}}>{c.mobile_number||'Mobile unavailable'} · {products||'Product details unavailable'} · Status: {x.status}</div><div style={{display:'flex',gap:7,marginTop:9,flexWrap:'wrap'}}><button type='button' onClick={()=>setSelectedSaleForDetails(x)} style={{...btn,background:'#174a8b'}}>View Full Sale Details</button>{c.mobile_number&&<><a href={`tel:${phoneDigits(c.mobile_number)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call</a><a href={whatsappHref(c.mobile_number)} target='_blank' rel='noreferrer' style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}</div></article>;})}{!saleRows.length&&<p style={{color:'#667085'}}>Sales Records లేవు లేదా ఈ Filter కి Match కాలేదు. Sales permission / RLS కూడా తనిఖీ చేయండి.</p>}</section>}
             {show('followups')&&<section style={panel}>{sectionTitle('Follow-up Records · Follow-up History',followRows.length)}{followRows.map(x=>{const l=leads.find(z=>z.id===x.lead_id),c=l?customerFor(l):{};return recordRow(x.id,`${c.full_name||'Customer'} · ${l?.lead_code||'Lead'}`,`${c.mobile_number||''} · ${x.customer_response||x.followup_notes||'No note'} · ${x.status}`,new Date(x.scheduled_at||x.created_at).toLocaleString('en-IN'),c.mobile_number);})}{!followRows.length&&<p style={{color:'#667085'}}>Follow-up Records లేవు.</p>}</section>}
             {show('installations')&&<section style={panel}>{sectionTitle('Installation / Service Records',installRows.length)}{installRows.map(x=>{const it=Array.isArray(x.item)?x.item[0]:x.item||{};return recordRow(x.id,x.task_code,`${it.product_name||'Product'} ${it.brand||''} ${it.model||''} · ${x.status}`,x.created_at?.slice(0,10));})}{!installRows.length&&<p style={{color:'#667085'}}>Installation Records లేవు / Permission లేదు.</p>}</section>}
             {show('exchanges')&&<section style={panel}>{sectionTitle('Exchange Records',exchangeRows.length)}{exchangeRows.map(x=>{const c=Array.isArray(x.customer)?x.customer[0]:x.customer||{};return recordRow(x.id,`${c.full_name||'Customer'} · ${x.exchange_code}`,`${c.mobile_number||''} · Old Product: ${x.old_product_name||''} ${x.old_brand_model||''} · ${x.status}`,x.created_at?.slice(0,10),c.mobile_number);})}{!exchangeRows.length&&<p style={{color:'#667085'}}>Exchange Records లేవు / Permission లేదు.</p>}</section>}
