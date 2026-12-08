@@ -183,12 +183,6 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const canIncentives = permissions?.['incentives.view_permitted'] === true || permissions?.['employees.manage'] === true;
 
   useEffect(() => {
-    if (!saleSuccess) return undefined;
-    const timer = window.setTimeout(() => setSaleSuccess(null), 5000);
-    return () => window.clearTimeout(timer);
-  }, [saleSuccess]);
-
-  useEffect(() => {
     if (!leadSuccess) return undefined;
     const timer = window.setTimeout(() => setLeadSuccess(null), 4800);
     return () => window.clearTimeout(timer);
@@ -416,6 +410,21 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       } : {})
     });
   }
+  function matchLeadProductToMaster(lead) {
+    const category = String(lead?.product_category || '').trim().toLowerCase();
+    const savedText = String(lead?.product_brand_model || '').trim().toLowerCase();
+    if (!category || !savedText) return null;
+    const candidates = officialProducts.filter(p => String(p.product_category || '').trim().toLowerCase() === category);
+    return candidates.find(p => {
+      const name = String(p.product_name || '').trim().toLowerCase();
+      const brand = String(p.brand || '').trim().toLowerCase();
+      const model = String(p.model || '').trim().toLowerCase();
+      const full = [p.product_name,p.brand,p.model].filter(Boolean).join(' · ').toLowerCase();
+      return savedText === full || savedText.startsWith(name + ' ·') || savedText === name ||
+        (brand && model && savedText.includes(brand) && savedText.includes(model) && savedText.includes(name));
+    }) || null;
+  }
+
   const saleApprovalState = (sale) => { const itemRecords = (sale?.items || []).map(it => myIncentiveRecords.find(r => r.sale_item_id === it.id)).filter(Boolean); if (!itemRecords.length) return 'unknown'; if (itemRecords.some(r => r.calculation_status === 'approved')) return 'approved'; if (itemRecords.every(r => r.calculation_status === 'pending_approval')) return 'pending'; return 'locked'; };
   const selectedSaleLeadOwner = selectedSaleLead?.original_lead_owner_id
     ? (leadOwnersById[selectedSaleLead.original_lead_owner_id] || (selectedSaleLead.original_lead_owner_name ? {full_name:selectedSaleLead.original_lead_owner_name} : null))
@@ -1523,6 +1532,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         if (item.wifi_required && !/^\d{10}$/.test(String(item.wifi_provider_phone || '').replace(/\D/g,''))) throw new Error(`Product ${index + 1}: Provider 10-digit Phone Number తప్పనిసరి.`);
         if (item.wifi_required && item.wifi_price !== '' && (!Number.isFinite(Number(item.wifi_price)) || Number(item.wifi_price) < 0)) throw new Error(`Product ${index + 1}: WiFi Price సరిచూడండి.`);
         return {
+          product_master_id: item.product_master_id,
           product_category: item.category.trim(), product_name: item.product.trim(),
           brand: item.brand.trim() || null, model: item.model.trim() || null,
           quantity: Number(item.quantity), unit_price: Number(item.unit_price), down_payment: Number(item.down_payment || 0),
@@ -1606,7 +1616,38 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       const installCount = resultItems.filter(x => x.installation_task_created).length;
       const exchangeCount = resultItems.filter(x => x.exchange_status === 'pending').length;
       const receivedCount = resultItems.filter(x => x.exchange_status === 'received').length;
-      setSaleSuccess({saleCode:data?.sale_code || 'Saved',customerName:customerFor(chosenLead)?.full_name || 'Customer',mobile:customerFor(chosenLead)?.mobile_number || '—',products:resultItems.length,installationCount:installCount,exchangeCount,receivedCount,wifiCount:wifiPayload.length-(wifiSaveWarning?wifiPayload.length:0),warning:[installationServiceWarning,wifiSaveWarning].filter(Boolean).join(' ')});
+      let incentiveSummary = { total: 0, rows: [], status: 'pending', message: 'Incentive ఇంకా Calculate కాలేదు. Admin approval / calculation కోసం My Incentives‌లో చూడండి.' };
+      const saleItemIds = resultItems.map(x => x.sale_item_id).filter(Boolean);
+      if (saleItemIds.length) {
+        const { data: incentiveRows, error: incentiveReadError } = await supabase
+          .from('incentive_records')
+          .select('sale_item_id,total_incentive,calculation_status,payment_status')
+          .in('sale_item_id', saleItemIds);
+        if (!incentiveReadError && Array.isArray(incentiveRows) && incentiveRows.length) {
+          const bySaleItem = Object.fromEntries(incentiveRows.map(row => [row.sale_item_id, row]));
+          const rows = resultItems.map((resultItem, index) => {
+            const record = bySaleItem[resultItem.sale_item_id];
+            return {
+              product: saleItems[index]?.product || resultItem.product_name || `Product ${index + 1}`,
+              amount: Number(record?.total_incentive || 0),
+              calculationStatus: record?.calculation_status || 'not_calculated',
+              paymentStatus: record?.payment_status || 'not_paid'
+            };
+          });
+          const total = rows.reduce((sum, row) => sum + row.amount, 0);
+          const pending = rows.some(row => row.calculationStatus === 'pending_approval');
+          incentiveSummary = {
+            total, rows,
+            status: rows.every(row => row.calculationStatus !== 'not_calculated') ? (pending ? 'pending_approval' : 'calculated') : 'pending',
+            message: rows.every(row => row.calculationStatus !== 'not_calculated')
+              ? (pending ? 'ఈ Incentive Admin Approval కోసం Pending‌లో ఉంది.' : 'Incentive వివరాలు నమోదు అయ్యాయి.')
+              : 'కొన్ని Products‌కు Incentive ఇంకా Calculate కాలేదు. Admin‌ను సంప్రదించండి.'
+          };
+        } else if (incentiveReadError) {
+          incentiveSummary.message = 'Incentive వివరాలు చదవలేకపోయాం: ' + incentiveReadError.message;
+        }
+      }
+      setSaleSuccess({saleCode:data?.sale_code || 'Saved',customerName:customerFor(chosenLead)?.full_name || 'Customer',mobile:customerFor(chosenLead)?.mobile_number || '—',products:resultItems.length,productNames:saleItems.map(x=>x.product).filter(Boolean),incentiveSummary,installationCount:installCount,exchangeCount,receivedCount,wifiCount:wifiPayload.length-(wifiSaveWarning?wifiPayload.length:0),warning:[installationServiceWarning,wifiSaveWarning].filter(Boolean).join(' ')});
       setSaleLeadId(''); setSaleCustomerSearch(''); setSaleItems([emptySaleItem()]);
       await loadData();
     } catch(err) {
@@ -1753,9 +1794,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       @media(max-width:560px){.dk-kpi{min-height:92px}.dk-progress-dashboard{padding:14px!important}.dk-trend-panel{gap:10px}}
     `}</style>
     <div className="dk-shell">
-      {saleSuccess && <div className="dk-success-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setSaleSuccess(null);}}>
+      {saleSuccess && <div className="dk-success-backdrop" role="presentation">
         <section className="dk-success-card" role="dialog" aria-modal="true" aria-labelledby="dk-sale-success-title">
-          <div style={{position:'absolute',top:13,right:15,color:'#8a9ab0',fontSize:11,fontWeight:800}}>AUTO CLOSE · 5s</div>
+          <div style={{position:'absolute',top:13,right:15,color:'#16805f',fontSize:11,fontWeight:800}}>మీరు Continue నొక్కే వరకు ఇక్కడే ఉంటుంది</div>
           <div className="dk-success-icon"><svg className="dk-success-check" viewBox="0 0 52 52" aria-hidden="true"><path d="M11 27 L21 37 L42 15"/></svg></div>
           <div style={{fontSize:11,fontWeight:900,letterSpacing:1.7,color:'#07966c'}}>SALE SUCCESSFULLY SAVED</div>
           <h2 id="dk-sale-success-title" style={{margin:'7px 0 5px',fontSize:25,fontWeight:900,color:'#12346a'}}>Congratulations! Sale Saved 🎉</h2>
@@ -1765,6 +1806,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <div><small>Mobile</small><b>{saleSuccess.mobile}</b></div><div><small>Products</small><b>{saleSuccess.products}</b></div>
             <div><small>Installations</small><b>{saleSuccess.installationCount}</b></div><div><small>WiFi Bookings</small><b>{saleSuccess.wifiCount}</b></div>
             <div><small>Exchange Pending</small><b>{saleSuccess.exchangeCount}</b></div><div><small>Exchange Received</small><b>{saleSuccess.receivedCount}</b></div>
+          </div>
+          <div style={{padding:'10px 12px',borderRadius:12,background:'#f5f8ff',border:'1px solid #dbe7fb',color:'#183b70',fontSize:12,lineHeight:1.6,marginBottom:10}}>
+            <b>Sale Products</b>
+            {(saleSuccess.productNames||[]).map((name,index)=><div key={index}>• {name}</div>)}
+          </div>
+          <div style={{padding:'12px',borderRadius:12,background:'#fff8e8',border:'1px solid #f2d59a',color:'#754b08',fontSize:12,lineHeight:1.6,marginBottom:10}}>
+            <b>Incentive Summary</b>
+            <div style={{fontSize:20,fontWeight:900,margin:'5px 0'}}>₹{Number(saleSuccess.incentiveSummary?.total||0).toLocaleString('en-IN')}</div>
+            {(saleSuccess.incentiveSummary?.rows||[]).map((row,index)=><div key={index}>{row.product}: ₹{Number(row.amount||0).toLocaleString('en-IN')} · {row.calculationStatus}</div>)}
+            <div style={{marginTop:5,fontWeight:750}}>{saleSuccess.incentiveSummary?.message||'Incentive calculation status unavailable.'}</div>
           </div>
           <div style={{padding:'10px 12px',borderRadius:12,background:saleSuccess.warning?'#fff7e8':'#edfbf4',color:saleSuccess.warning?'#80520a':'#16734f',fontSize:12,fontWeight:750,lineHeight:1.55}}>
             ✓ Sale Record Saved · Incentive approval Admin పరిశీలనకు లోబడి ఉంటుంది.
@@ -2037,7 +2088,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <input type="search" inputMode="search" value={saleCustomerSearch} onChange={e=>{setSaleCustomerSearch(e.target.value);setSaleLeadId('');}} placeholder="Customer Mobile Number / Name / Lead ID Search" aria-label="Search customer by mobile number, name or lead ID" style={{...field,minHeight:50,border:'2px solid #2563eb',background:'#fff',fontSize:15,fontWeight:650}} />
           <div style={{fontSize:12,color:'#52627a',margin:'7px 0 10px'}}>Matching Leads: {filteredSaleLeads.length}{saleHistorySearching?' · పాత Leads వెతుకుతున్నాం...':''}. ఇతర ఉద్యోగులు నమోదు చేసిన Leads కూడా ఇక్కడ కనిపిస్తాయి; సరైన Product Lead ఎంచుకోండి.</div>
           {saleHistoryError && <div role="alert" style={{marginBottom:9,padding:9,borderRadius:8,background:'#fff1f2',color:'#9f1239',fontSize:12}}>{saleHistoryError}</div>}
-          <div>{label('Select Customer / Converted Lead *')}<select required value={saleLeadId} onChange={e=>{const nextId=e.target.value;setSaleLeadId(nextId);const nextLead=saleEntryLeads.find(lead=>lead.id===nextId);const nextCustomer=nextLead?(customerFor(nextLead)||{}):{};setSaleItems(items=>items.map((item,i)=>{const leadCategory=String(nextLead?.product_category||'').trim();const category=officialProductCategories.find(x=>x.toLowerCase()===leadCategory.toLowerCase())||officialProductCategories[0]||'';return {...item,...(i===0?{category,product:'',product_master_id:'',brand:'',model:''}:{}),...(item.installation?{contact:nextCustomer.mobile_number||'',installation_address:nextCustomer.address||''}:{})};}));}} style={field}><option value="">Customer & Lead ఎంచుకోండి</option>{filteredSaleLeads.map(l=>{const c=customerFor(l)||{};const owner=leadOwnersById[l.original_lead_owner_id];return <option key={l.id} value={l.id}>{c.full_name||'Customer'} · {c.mobile_number||'No Mobile'} · {l.lead_code} · {l.product_category} · Owner: {owner?.full_name||l.original_lead_owner_name||'Owner details unavailable'}{l.product_brand_model?' · '+l.product_brand_model:''}</option>})}</select></div>
+          <div>{label('Select Customer / Converted Lead *')}<select required value={saleLeadId} onChange={e=>{const nextId=e.target.value;setSaleLeadId(nextId);const nextLead=saleEntryLeads.find(lead=>lead.id===nextId);const nextCustomer=nextLead?(customerFor(nextLead)||{}):{};setSaleItems(items=>items.map((item,i)=>{const leadCategory=String(nextLead?.product_category||'').trim();const category=officialProductCategories.find(x=>x.toLowerCase()===leadCategory.toLowerCase())||'';const linkedProduct=matchLeadProductToMaster(nextLead);return {...item,...(i===0?{category,product:linkedProduct?.product_name||'',product_master_id:linkedProduct?.id||'',brand:linkedProduct?.brand||'',model:linkedProduct?.model||''}:{}),...(item.installation?{contact:nextCustomer.mobile_number||'',installation_address:nextCustomer.address||''}:{})};}));}} style={field}><option value="">Customer & Lead ఎంచుకోండి</option>{filteredSaleLeads.map(l=>{const c=customerFor(l)||{};const owner=leadOwnersById[l.original_lead_owner_id];return <option key={l.id} value={l.id}>{c.full_name||'Customer'} · {c.mobile_number||'No Mobile'} · {l.lead_code} · {l.product_category} · Owner: {owner?.full_name||l.original_lead_owner_name||'Owner details unavailable'}{l.product_brand_model?' · '+l.product_brand_model:''}</option>})}</select></div>
           {selectedSaleLead && (() => { const saleCustomer = customerFor(selectedSaleLead) || {}; const owner = selectedSaleLeadOwner; return <div style={{marginTop:10,padding:14,background:'linear-gradient(135deg,#ffffff 0%,#eff6ff 55%,#f0fdf4 100%)',border:'1px solid #93c5fd',borderRadius:14,boxShadow:'0 8px 22px #1d4ed814'}}>
             <div style={{display:'flex',alignItems:'center',gap:14,marginBottom:13}}>
               {saleCustomer.photo_signed_url ? <img src={saleCustomer.photo_signed_url} alt={`${saleCustomer.full_name || 'Customer'} profile`} loading="lazy" style={{width:72,height:72,flex:'0 0 72px',borderRadius:16,objectFit:'cover',border:'2px solid #d7b66d',background:'#eef3fb'}} onError={e=>{e.currentTarget.style.display='none';}}/> : <div aria-label="Customer photo not available" style={{width:72,height:72,flex:'0 0 72px',borderRadius:16,display:'grid',placeItems:'center',background:'linear-gradient(145deg,#102d61,#2467b8)',color:'#f4d58a',fontSize:32,border:'2px solid #d7b66d'}}>👤</div>}
