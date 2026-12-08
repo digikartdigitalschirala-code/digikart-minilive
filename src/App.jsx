@@ -130,6 +130,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [correctionDraft, setCorrectionDraft] = useState({module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
   const [adminQueries, setAdminQueries] = useState([]);
   const [officialProducts, setOfficialProducts] = useState([]);
+  const [officialProductsLoading, setOfficialProductsLoading] = useState(false);
+  const [officialProductsError, setOfficialProductsError] = useState('');
   const [employeeNotifications, setEmployeeNotifications] = useState([]);
   const [teamChatMessages, setTeamChatMessages] = useState([]);
   const [teamChatDraft, setTeamChatDraft] = useState('');
@@ -240,6 +242,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     if (!allowed[tab]) return;
     setNotice('');
     setActive(tab);
+    if (tab === 'leads') loadActiveProductMaster();
   }
 
   async function loadData() {
@@ -765,11 +768,34 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     } finally { setCustomerPhotoUploading(false); }
   }
 
+  async function loadActiveProductMaster() {
+    setOfficialProductsLoading(true);
+    setOfficialProductsError('');
+    try {
+      const { data, error } = await supabase
+        .from('dk_product_master')
+        .select('id,product_name,product_category,brand,model')
+        .eq('is_active', true)
+        .order('product_category', { ascending: true })
+        .order('product_name', { ascending: true });
+      if (error) throw error;
+      const rows = Array.isArray(data) ? data : [];
+      setOfficialProducts(rows);
+      if (!rows.length) setOfficialProductsError('Admin Product Master‌లో Active Products లేవు. Admin‌ను సంప్రదించండి.');
+      return rows;
+    } catch (error) {
+      setOfficialProducts([]);
+      setOfficialProductsError('Product Master Load కాలేదు: ' + (error.message || 'Unknown error') + ' · dk_product_master SELECT RLS Policy తనిఖీ చేయండి.');
+      return [];
+    } finally {
+      setOfficialProductsLoading(false);
+    }
+  }
+
   async function loadEmployeeComms() {
-    const [n,c,products] = await Promise.all([
+    const [n,c] = await Promise.all([
       supabase.from('dk_notifications').select('id,title,message,notification_type,created_at,expires_at').order('created_at',{ascending:false}).limit(100),
-      supabase.from('dk_team_chat_messages').select('id,employee_id,message_text,image_path,created_at,employee:employees(full_name,employee_code)').gte('created_at',new Date(Date.now()-7*86400000).toISOString()).order('created_at',{ascending:true}).limit(300),
-      supabase.from('dk_product_master').select('id,product_name,product_category,brand,model').eq('is_active',true).order('product_name')
+      supabase.from('dk_team_chat_messages').select('id,employee_id,message_text,image_path,created_at,employee:employees(full_name,employee_code)').gte('created_at',new Date(Date.now()-7*86400000).toISOString()).order('created_at',{ascending:true}).limit(300)
     ]);
     if (!n.error) setEmployeeNotifications(n.data||[]);
     if (!c.error) {
@@ -779,8 +805,25 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       await Promise.all(paths.map(async path=>{const {data}=await supabase.storage.from('dk-team-chat').createSignedUrl(path,3600);if(data?.signedUrl)signed[path]=data.signedUrl;}));
       setTeamChatMessages(rows.map(x=>({...x,image_url:signed[x.image_path]||''})));
     }
-    if (!products.error) setOfficialProducts(products.data||[]);
+    await loadActiveProductMaster();
   }
+
+  const officialProductCategories = Array.from(new Map(
+    officialProducts
+      .map(p => String(p.product_category || '').trim())
+      .filter(Boolean)
+      .map(category => [category.toLowerCase(), category])
+  ).values());
+
+  useEffect(() => {
+    if (!officialProductCategories.length) return;
+    const currentIsActive = officialProductCategories.some(
+      category => category.toLowerCase() === String(leadForm.category || '').trim().toLowerCase()
+    );
+    if (!currentIsActive) {
+      setLeadForm(current => ({ ...current, category: officialProductCategories[0], product_master_id: '', brand: '' }));
+    }
+  }, [officialProducts]);
 
   async function compressTeamChatImage(file) {
     if (!file) return null;
@@ -823,6 +866,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   async function createLead(e) {
     e.preventDefault();
     if (!leadMobileChecked) { setNotice('ముందుగా Mobile Number Search చేయండి.'); return; }
+    const selectedMasterProduct = officialProducts.find(p => p.id === leadForm.product_master_id && p.is_active !== false);
+    if (!selectedMasterProduct) { setNotice('Admin Product Master‌లోని Active Product‌ను తప్పనిసరిగా ఎంచుకోండి. Product List కనిపించకపోతే Refresh చేసి Admin‌ను సంప్రదించండి.'); return; }
+    if (String(selectedMasterProduct.product_category || '').trim().toLowerCase() !== String(leadForm.category || '').trim().toLowerCase()) {
+      setNotice('ఎంచుకున్న Product Category సరిపోలడం లేదు. Category మరియు Product‌ను మళ్లీ ఎంచుకోండి.'); return;
+    }
     if (leadForm.expected && !leadForm.expectedTime) { setNotice('Expected Purchase Date ఇచ్చినప్పుడు Time కూడా తప్పనిసరిగా ఎంచుకోండి.'); return; }
     setBusy(true); setNotice('');
     try {
@@ -900,7 +948,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         }
       }
       autoFollowupMessage = [productLinkMessage, autoFollowupMessage].filter(Boolean).join(' ');
-      setLeadForm({name:'',mobile:'',address:'',category:'TV',product_master_id:'',brand:'',details:'',source:'field_visit',expected:'',expectedTime:'',budget:'',priority:'medium',remarks:''});
+      setLeadForm({name:'',mobile:'',address:'',category:officialProductCategories[0] || '',product_master_id:'',brand:'',details:'',source:'field_visit',expected:'',expectedTime:'',budget:'',priority:'medium',remarks:''});
       setLeadMobileChecked(false); setLeadCustomerMatch(null); setLeadCustomerHistory(null); closeCustomer360(); setCustomerPhotoFile(null); setCustomerPhotoPreview('');
       setNotice('');
       setLeadSuccess({
@@ -1893,8 +1941,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div>{label('Customer Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm({...leadForm,name:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
           <div>{label('Mobile Number')}<input value={leadForm.mobile} readOnly style={field}/></div>
           <div>{label('Address / Area')}<input value={leadForm.address} onChange={e=>setLeadForm({...leadForm,address:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
-          <div>{label('Product Category *')}<select value={leadForm.category} onChange={e=>setLeadForm(v=>({...v,category:e.target.value,product_master_id:'',brand:''}))} style={field}>{Array.from(new Map([...['TV','AC','Refrigerator','Washing Machine','Cooler','Fan','Other'],...officialProducts.map(p=>p.product_category)].filter(Boolean).map(x=>[String(x).trim().toLowerCase(),String(x).trim()])).values()).map(x=><option key={x}>{x}</option>)}</select></div>
-          <div>{label('Product Master Selection *')}<select required value={leadForm.product_master_id||''} onChange={e=>{const p=officialProducts.find(x=>x.id===e.target.value);setLeadForm(v=>({...v,product_master_id:p?.id||'',brand:p?[p.product_name,p.brand,p.model].filter(Boolean).join(' · '):''}));}} style={field}><option value=''>Select Product from Admin Master</option>{officialProducts.filter(p=>String(p.product_category||'').trim().toLowerCase()===String(leadForm.category||'').trim().toLowerCase()).map(p=><option key={p.id} value={p.id}>{p.product_name}{p.brand?' · '+p.brand:''}{p.model?' · '+p.model:''}</option>)}</select></div>
+          <div>{label('Product Category *')}<select required value={leadForm.category} disabled={officialProductsLoading || !officialProductCategories.length} onChange={e=>setLeadForm(v=>({...v,category:e.target.value,product_master_id:'',brand:''}))} style={field}><option value=''>{officialProductsLoading?'Loading Admin Products…':'Select Admin Product Category'}</option>{officialProductCategories.map(x=><option key={x} value={x}>{x}</option>)}</select></div>
+          <div>{label('Product Master Selection *')}<select required value={leadForm.product_master_id||''} disabled={officialProductsLoading || !officialProducts.some(p=>String(p.product_category||'').trim().toLowerCase()===String(leadForm.category||'').trim().toLowerCase())} onChange={e=>{const p=officialProducts.find(x=>x.id===e.target.value);setLeadForm(v=>({...v,product_master_id:p?.id||'',brand:p?[p.product_name,p.brand,p.model].filter(Boolean).join(' · '):''}));}} style={field}><option value=''>Select Product from Admin Master</option>{officialProducts.filter(p=>String(p.product_category||'').trim().toLowerCase()===String(leadForm.category||'').trim().toLowerCase()).map(p=><option key={p.id} value={p.id}>{p.product_name}{p.brand?' · '+p.brand:''}{p.model?' · '+p.model:''}</option>)}</select></div>
+          {officialProductsError && <div style={{gridColumn:'1/-1',padding:10,borderRadius:8,background:'#fff4e5',color:'#8a4b08',fontSize:13}}>{officialProductsError} <button type="button" onClick={loadActiveProductMaster} style={{...btn,marginLeft:8}}>↻ Refresh Products</button></div>}
           <div>{label('Brand / Model')}<input value={leadForm.brand} onChange={e=>setLeadForm({...leadForm,brand:e.target.value})} style={field}/></div>
           <div>{label('Lead Source *')}<select value={leadForm.source} onChange={e=>setLeadForm({...leadForm,source:e.target.value})} style={field}>{[['field_visit','Field Visit'],['direct_walkin','Direct Walk-in'],['reference','Reference'],['whatsapp','WhatsApp'],['phone_call','Phone Call'],['outside_lead','Outside Lead'],['other','Other']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></div>
           <div>{label('Expected Purchase Date')}<input type="date" value={leadForm.expected} onChange={e=>setLeadForm({...leadForm,expected:e.target.value,expectedTime:e.target.value?leadForm.expectedTime:''})} style={field}/></div>
