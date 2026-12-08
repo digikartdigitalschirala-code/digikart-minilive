@@ -2106,7 +2106,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               ['Exchange Records',exchanges.length,'exchanges'],
               ['WiFi Bookings',wifiRequests.length,'wifi'],
               ['My Incentives',myIncentiveAllocations.length,'incentives']
-            ].map(([title,count,key])=><button key={key} type='button' onClick={()=>navigateToTab(key)} style={{textAlign:'left',background:'#f7faff',border:'1px solid #dce7f5',borderRadius:11,padding:12,cursor:'pointer',color:'#17366f'}}><div style={{fontSize:11,color:'#667085',fontWeight:750}}>{title}</div><div style={{fontSize:24,fontWeight:900,marginTop:4}}>{count}</div><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>OPEN DETAILS ↗</div></button>)}
+            ].map(([title,count,key])=><button key={key} type='button' onClick={()=>{setRecordsTypeFilter(key);setRecordsSearch('');setRecordsFromDate('');setRecordsToDate('');}} style={{textAlign:'left',background:'#f7faff',border:'1px solid #dce7f5',borderRadius:11,padding:12,cursor:'pointer',color:'#17366f'}}><div style={{fontSize:11,color:'#667085',fontWeight:750}}>{title}</div><div style={{fontSize:24,fontWeight:900,marginTop:4}}>{count}</div><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>OPEN DETAILS ↗</div></button>)}
           </div>
           <div style={{display:'grid',gridTemplateColumns:'minmax(0,2fr) repeat(3,minmax(0,1fr))',gap:9,marginTop:14}}>
             <input value={recordsSearch} onChange={e=>setRecordsSearch(e.target.value)} placeholder="Search Name / Mobile / Lead ID / Sale ID / Product" style={{...field,border:'2px solid #8bb8f5',background:'#f4f9ff',fontWeight:600}} />
