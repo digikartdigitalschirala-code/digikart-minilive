@@ -3098,7 +3098,7 @@ export default function App() {
             if (error) throw error;
             reply(true,{hidden_menu_keys:data?.hidden_menu_keys||[]},null);
           } else {
-            const allowed = new Set(['customers','leads','followups','sales','incentives','service-records','installation','service-centers','campaigns','employees','reopens','products','notifications-history','team-chat-moderation','attendance','reports','training','team-chat','notifications']);
+            const allowed = new Set(['customers','leads','followups','sales','incentives','service-records','installation','service-centers','campaigns','employees','reopens','data-management','products','notifications-history','team-chat-moderation','attendance','reports','training','team-chat','notifications']);
             const hidden = Array.isArray(request.payload?.hidden_menu_keys) ? [...new Set(request.payload.hidden_menu_keys.filter(k=>allowed.has(k)))] : [];
             const {data,error} = await supabase.from('dk_admin_ui_preferences').upsert({user_id:session.user.id,hidden_menu_keys:hidden,updated_at:new Date().toISOString()},{onConflict:'user_id'}).select('hidden_menu_keys').single();
             if (error) throw error;
