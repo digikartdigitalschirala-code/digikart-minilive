@@ -90,6 +90,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [reopenRequests, setReopenRequests] = useState([]);
   const [customersById, setCustomersById] = useState({});
   const [followups, setFollowups] = useState([]);
+  const [followupSearch, setFollowupSearch] = useState('');
+  const [followupCreatedFrom, setFollowupCreatedFrom] = useState('');
+  const [followupCreatedTo, setFollowupCreatedTo] = useState('');
+  const [followupDueFrom, setFollowupDueFrom] = useState('');
+  const [followupDueTo, setFollowupDueTo] = useState('');
   const [salesRecords, setSalesRecords] = useState([]);
   const [selectedSaleForDetails, setSelectedSaleForDetails] = useState(null);
   const [myIncentiveAllocations, setMyIncentiveAllocations] = useState([]);
@@ -2152,11 +2157,42 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         </div><button disabled={busy || !leadMobileChecked} style={{...btn,marginTop:14}}>{busy?'Saving...':'Lead Save'}</button></fieldset></form>
       </>}
       {active==='followups' && (() => {
+        // Search by customer name/mobile/Lead ID and independently filter the
+        // follow-up creation date and the scheduled (due) date. Date comparison
+        // uses the employee's local calendar date, inclusive of both endpoints.
+        const dateKey = value => {
+          if (!value) return '';
+          const d = new Date(value);
+          if (Number.isNaN(d.getTime())) return '';
+          return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+        };
+        const inDateRange = (value, from, to) => {
+          if (!from && !to) return true;
+          const key = dateKey(value);
+          if (!key) return false;
+          return (!from || key >= from) && (!to || key <= to);
+        };
+        const searchText = followupSearch.trim().toLowerCase();
+        const searchDigits = followupSearch.replace(/\D/g,'');
+        const filteredFollowups = followups.filter(f => {
+          const lead = leads.find(x=>x.id===f.lead_id);
+          const customer = lead ? customerFor(lead) : {};
+          const textMatch = !searchText || [customer.full_name, customer.mobile_number, lead?.lead_code, lead?.product_category, lead?.product_brand_model]
+            .some(value => String(value||'').toLowerCase().includes(searchText));
+          const phoneMatch = !/^\d+$/.test(searchText) || phoneDigits(customer.mobile_number||'').includes(searchDigits);
+          return textMatch && phoneMatch &&
+            inDateRange(f.created_at, followupCreatedFrom, followupCreatedTo) &&
+            inDateRange(f.scheduled_at, followupDueFrom, followupDueTo);
+        });
+        const clearFollowupFilters = () => {
+          setFollowupSearch(''); setFollowupCreatedFrom(''); setFollowupCreatedTo('');
+          setFollowupDueFrom(''); setFollowupDueTo('');
+        };
         const buckets = {
-          overdue: followups.filter(f=>followupBucket(f)==='overdue'),
-          today: followups.filter(f=>followupBucket(f)==='today'),
-          upcoming: followups.filter(f=>followupBucket(f)==='upcoming'),
-          completed: followups.filter(f=>followupBucket(f)==='completed')
+          overdue: filteredFollowups.filter(f=>followupBucket(f)==='overdue'),
+          today: filteredFollowups.filter(f=>followupBucket(f)==='today'),
+          upcoming: filteredFollowups.filter(f=>followupBucket(f)==='upcoming'),
+          completed: filteredFollowups.filter(f=>followupBucket(f)==='completed')
         };
         const ordered = [...buckets.overdue,...buckets.today,...buckets.upcoming,...buckets.completed];
         const renderFollowup = f => {
@@ -2173,7 +2209,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <span className={overdue?'dk-overdue-pulse':''} style={{fontSize:11,fontWeight:900,letterSpacing:.5,color:overdue?'#fff':accent,background:overdue?'#b42318':bucket==='today'?'#fff4db':bucket==='completed'?'#e8f7ee':'#edf3ff',padding:'7px 10px',borderRadius:999}}>{overdue?'● OVERDUE':bucket==='today'?'TODAY':bucket==='completed'?'COMPLETED':'UPCOMING'}</span>
             </div>
             <div style={{display:'flex',gap:12,flexWrap:'wrap',fontSize:13,color:'#475467',marginTop:10}}>
-              <span>🗓 {new Date(f.scheduled_at).toLocaleDateString('en-IN')}</span><b style={{color:accent}}>⏰ {new Date(f.scheduled_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</b>
+              <span>🗓 Due: {new Date(f.scheduled_at).toLocaleDateString('en-IN')}</span><b style={{color:accent}}>⏰ {new Date(f.scheduled_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</b>
+              <span style={{fontSize:11,color:'#718096'}}>Created: {f.created_at?new Date(f.created_at).toLocaleDateString('en-IN'):'—'}</span>
               {overdue&&<b style={{color:'#b42318'}}>Time Missed · Action Required</b>}
             </div>
             {(f.customer_response||(f.followup_notes&&!isSystemOperationNote(f.followup_notes)))&&<div style={{fontSize:13,color:'#667085',marginTop:8,whiteSpace:'pre-wrap'}}>{f.customer_response||''}{f.followup_notes&&!isSystemOperationNote(f.followup_notes)?` · ${f.followup_notes}`:''}</div>}
@@ -2198,6 +2235,26 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <div><div style={{fontSize:11,fontWeight:900,letterSpacing:1.6,color:'#5473a6'}}>DIGI KART DIGITALS · SALES TEAM</div><h2 style={{margin:'4px 0',color:'#102d61'}}>Follow-up Control Center</h2><div style={{fontSize:13,color:'#667085'}}>ప్రతి Customer Follow-upను సమయానికి పూర్తి చేయండి</div></div>
             <button type="button" onClick={loadData} disabled={busy} style={{...btn,background:'#102d61'}}>↻ Refresh</button>
           </div>
+          <section style={{margin:'14px 0 4px',padding:14,background:'#fff',border:'1px solid #dce5f2',borderRadius:14}}>
+            <div style={{fontWeight:900,color:'#17366f',marginBottom:9}}>🔎 Customer Search & Date Filters</div>
+            <input type='search' value={followupSearch} onChange={e=>setFollowupSearch(e.target.value)} placeholder='Customer Mobile Number / Name / Lead ID / Product' aria-label='Search follow-ups by customer mobile, name or lead ID' style={{...field,width:'100%',minHeight:44,marginBottom:11}}/>
+            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:10}}>
+              <div style={{padding:10,background:'#f5f8ff',border:'1px solid #dbe7fb',borderRadius:10}}>
+                <div style={{fontSize:12,fontWeight:850,color:'#174b91',marginBottom:7}}>Created Date · నమోదు చేసిన తేదీ</div>
+                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>From</label><input type='date' value={followupCreatedFrom} onChange={e=>setFollowupCreatedFrom(e.target.value)} style={{...field,marginBottom:7}}/>
+                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>To</label><input type='date' value={followupCreatedTo} onChange={e=>setFollowupCreatedTo(e.target.value)} style={field}/>
+              </div>
+              <div style={{padding:10,background:'#f0fdfa',border:'1px solid #c8eee6',borderRadius:10}}>
+                <div style={{fontSize:12,fontWeight:850,color:'#087e70',marginBottom:7}}>Follow-up Due Date · చేయాల్సిన తేదీ</div>
+                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>From</label><input type='date' value={followupDueFrom} onChange={e=>setFollowupDueFrom(e.target.value)} style={{...field,marginBottom:7}}/>
+                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>To</label><input type='date' value={followupDueTo} onChange={e=>setFollowupDueTo(e.target.value)} style={field}/>
+              </div>
+            </div>
+            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap',marginTop:10}}>
+              <div style={{fontSize:12,color:'#52627a'}}>Matching Follow-ups: <b>{filteredFollowups.length}</b> / {followups.length}</div>
+              <button type='button' onClick={clearFollowupFilters} style={{...btn,background:'#64748b'}}>Clear Filters</button>
+            </div>
+          </section>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10}}>
             {[['TODAY','today',buckets.today.length,'ఈరోజు చేయాల్సినవి','#173d75'],['OVERDUE','overdue',buckets.overdue.length,'సమయం దాటినవి','#8f2630'],['UPCOMING','upcoming',buckets.upcoming.length,'రాబోయే Follow-ups','#24539a'],['COMPLETED','completed',buckets.completed.length,'పూర్తి చేసినవి','#176b43']].map(([title,key,count,sub,bg])=><button type="button" key={title} onClick={()=>document.getElementById(`dk-followup-${key}`)?.scrollIntoView({behavior:'smooth',block:'start'})} aria-label={`${title} Follow-ups కు వెళ్లండి`} style={{background:bg,color:'#fff',padding:15,border:0,borderRadius:15,boxShadow:'0 5px 16px #102d6115',cursor:'pointer',textAlign:'left',width:'100%'}}><div style={{fontSize:11,fontWeight:900,letterSpacing:1}}>{title}</div><div style={{fontSize:30,fontWeight:900,lineHeight:1.25,marginTop:5}}>{count}</div><div style={{fontSize:11,opacity:.88}}>{sub}</div></button>)}
           </div>
