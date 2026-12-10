@@ -3011,8 +3011,48 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD'];
       if (!supported.includes(request.type)) return;
+
+
+      // Admin-only Data Management bridge. The database RPCs perform the final
+      // permission checks as well; this iframe bridge is an additional boundary.
+      const dataManagementTypes = ['DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD'];
+      if (dataManagementTypes.includes(request.type)) {
+        const resultType = request.type + '_RESULT';
+        const reply = (success, data, error) => dashboardFrame.current?.contentWindow?.postMessage({type:resultType,requestId:request.requestId,success,data:data ?? null,error:error||null},window.location.origin);
+        if (!session || !profileState.admin) { reply(false,null,'Admin అనుమతి అవసరం.'); return; }
+        const allowedTables = new Set(['customers','leads','lead_followups','lead_contact_attempts','sales','sale_items','exchange_records','installation_tasks','installation_service_cases','installation_service_followups','service_tasks']);
+        try {
+          const p = request.payload || {};
+          if (request.type === 'DK_LIST_DELETE_CANDIDATES') {
+            const tableName = String(p.table_name || '');
+            if (!allowedTables.has(tableName)) throw new Error('ఈ Record Type‌ను Delete చేయడానికి అనుమతి లేదు.');
+            const {data,error} = await supabase.from(tableName).select('*').limit(300);
+            if (error) throw error;
+            const rows = (data || []).map(row => ({...row, _table_name:tableName}));
+            reply(true,rows,null);
+          } else if (request.type === 'DK_ADMIN_SOFT_DELETE_RECORD') {
+            const tableName = String(p.table_name || '');
+            if (!allowedTables.has(tableName)) throw new Error('ఈ Record Type‌ను Delete చేయడానికి అనుమతి లేదు.');
+            if (!p.record_id) throw new Error('Record ఎంచుకోండి.');
+            if (!String(p.reason || '').trim()) throw new Error('Delete కారణం తప్పనిసరి.');
+            const {data,error} = await supabase.rpc('dk_admin_soft_delete_record',{p_table_name:tableName,p_record_id:p.record_id,p_reason:String(p.reason).trim()});
+            if (error) throw error;
+            reply(true,data,null);
+          } else if (request.type === 'DK_LIST_DELETED_RECORDS') {
+            const {data,error} = await supabase.rpc('dk_admin_list_deleted_records',{p_include_restored:p.include_restored===true});
+            if (error) throw error;
+            reply(true,data || [],null);
+          } else if (request.type === 'DK_ADMIN_RESTORE_RECORD') {
+            if (!p.deletion_id) throw new Error('Deleted Record ఎంచుకోండి.');
+            const {data,error} = await supabase.rpc('dk_admin_restore_record',{p_deletion_id:p.deletion_id,p_reason:String(p.reason || 'Restored by Admin').trim()});
+            if (error) throw error;
+            reply(true,data,null);
+          }
+        } catch(error) { reply(false,null,error.message || 'Data Management operation failed'); }
+        return;
+      }
 
 
       if (request.type === 'DK_GET_ADMIN_MENU_SETTINGS' || request.type === 'DK_SAVE_ADMIN_MENU_SETTINGS') {
