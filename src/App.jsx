@@ -257,12 +257,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       (canInstall || canSales) ? supabase.from('service_centers').select('id,company_name,phone_number,is_active').eq('is_active',true).order('company_name',{ascending:true}) : Promise.resolve({data:[],error:null})
     ]);
     // WiFi installation requests and their repeated provider follow-ups. These tables are added by the separate WiFi migration.
+    let wifiData = [];
     {
       const wifiResult = await supabase.from('wifi_requests')
         .select('id,sale_id,sale_item_id,customer_id,lead_id,provider,provider_name,provider_phone,quoted_price,location_url,remarks,status,assigned_to,claimed_at,created_at,updated_at,customer:customers(full_name,mobile_number,address),followups:wifi_followups(id,provider,provider_name,provider_phone,quoted_price,location_url,comments,installation_status,next_followup_at,created_at,created_by)')
         .order('created_at',{ascending:false}).limit(300);
       if (wifiResult.error) setNotice('WiFi Follow-up వివరాలు చదవలేకపోయాం. WiFi SQL Migration అమలైందో చూడండి: ' + wifiResult.error.message);
-      setWifiRequests(wifiResult.data || []);
+      wifiData = wifiResult.data || [];
     }
     // Employee's own correction requests. RLS limits this list to the signed-in employee.
     // Resolve original Lead Owner names for Sale Entry display. This is a
@@ -318,7 +319,62 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     if (errors.length) setNotice('డేటాబేస్ చదవడంలో సమస్య: '+errors.map(x=>x.message).join(' | '));
     if (canLeads && contactResult.error) setNotice('Contact Attempts పట్టిక చదవలేకపోయాం. Demoలో V4 SQL అమలైందో చూడాలి: ' + contactResult.error.message);
     if (canLeads && interactionResult.error) setNotice('Interaction Details చదవలేకపోయాం. DEMOలో Contact Interaction SQL అమలు చేయాలి: ' + interactionResult.error.message);
-    setLeads(l.data || []); setReopenRequests(reopenResult.data || []); setCustomersById(customerMap); setFollowups(f.data || []); setContactAttempts(contactResult.data || []); setInteractionDetails(interactionResult.data || []); setInstallations(i.data || []); setServiceCenters(serviceCenterResult.data || []); setExchanges(exchangeResult.data || []); setAdminQueries(queryResult.data || []); setSalesRecords(salesResult.data || []); setMyIncentiveAllocations(allocationResult.data || []); setMyIncentiveRecords(incentiveRecords); setBusy(false);
+    // Employee workspace privacy: retain only Leads owned by this employee or
+    // explicitly assigned to them for follow-up. RLS remains the real security
+    // boundary; these client-side scopes prevent broad permitted queries from
+    // mixing another employee's personal records into this workspace.
+    const rawLeads = l.data || [];
+    const rawFollowups = f.data || [];
+    const scopedLeadRows = rawLeads.filter(row =>
+      row.original_lead_owner_id === employeeId ||
+      rawFollowups.some(task => task.lead_id === row.id && task.task_assignee_id === employeeId)
+    );
+    const scopedLeadIds = new Set(scopedLeadRows.map(row => row.id));
+    const scopedFollowups = rawFollowups.filter(task =>
+      scopedLeadIds.has(task.lead_id) &&
+      (scopedLeadRows.some(row => row.id === task.lead_id && row.original_lead_owner_id === employeeId) ||
+       task.task_assignee_id === employeeId)
+    );
+    const scopedContactAttempts = (contactResult.data || []).filter(row => scopedLeadIds.has(row.lead_id));
+    const scopedAttemptIds = new Set(scopedContactAttempts.map(row => row.id));
+    const scopedInteractionDetails = (interactionResult.data || []).filter(row => scopedAttemptIds.has(row.contact_attempt_id));
+
+    // A Sale is visible to its closer/creator and to the original owner of its
+    // Lead. This preserves the agreed owner/closer incentive split.
+    const rawSales = salesResult.data || [];
+    const scopedSales = rawSales.filter(sale => {
+      const lead = rawLeads.find(row => row.id === sale.lead_id);
+      return sale.sale_closer_id === employeeId ||
+        sale.entered_by === employeeId ||
+        lead?.original_lead_owner_id === employeeId;
+    });
+    const scopedSaleIds = new Set(scopedSales.map(row => row.id));
+    const scopedExchanges = (exchangeResult.data || []).filter(row =>
+      row.current_assignee_id === employeeId ||
+      row.received_by === employeeId ||
+      scopedSaleIds.has(row.sale_id)
+    );
+    const scopedWifiRequests = wifiData.filter(row =>
+      row.assigned_to === employeeId ||
+      scopedSaleIds.has(row.sale_id) ||
+      scopedLeadIds.has(row.lead_id)
+    );
+
+    setLeads(scopedLeadRows);
+    setReopenRequests(reopenResult.data || []);
+    setCustomersById(customerMap);
+    setFollowups(scopedFollowups);
+    setContactAttempts(scopedContactAttempts);
+    setInteractionDetails(scopedInteractionDetails);
+    setInstallations(i.data || []); // Authorized pending installation tasks remain shared/claimable.
+    setServiceCenters(serviceCenterResult.data || []);
+    setExchanges(scopedExchanges);
+    setAdminQueries(queryResult.data || []);
+    setSalesRecords(scopedSales);
+    setWifiRequests(scopedWifiRequests);
+    setMyIncentiveAllocations(allocationResult.data || []);
+    setMyIncentiveRecords(incentiveRecords);
+    setBusy(false);
   }
   useEffect(() => { loadData(); loadEmployeeComms(); }, [employeeId]);
   useEffect(() => {
@@ -336,8 +392,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     return customersById[lead?.customer_id] || joined;
   }
 
-  // Sale Entry search includes the employee's loaded Leads plus every Lead
-  // returned by the secure mobile-history RPC (including other employees' Leads).
+  // Sale Entry may receive a minimal mobile-history match from the restricted
+  // RPC so an authorized closer can complete a sale for another Lead Owner.
+  // These lookup-only rows are not added to the employee's Leads/Records lists.
   const saleEntryLeads = [...new Map([...leads, ...saleHistoryLeads].map(lead => [lead.id, lead])).values()];
   const filteredSaleLeads = saleEntryLeads.filter(lead => {
     const customer = customerFor(lead);
@@ -433,6 +490,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
   const myLeadCategories = [...new Set(leads.map(x => x.product_category).filter(Boolean))].sort();
   const filteredMyLeads = leads.filter(lead => {
+    const saleStatusIsVoid = (status) => ['cancelled','canceled','reversed','void','rejected'].includes(String(status || '').trim().toLowerCase());
+    const hasCompletedSale = salesRecords.some(sale =>
+      sale.lead_id === lead.id && !saleStatusIsVoid(sale.status)
+    );
+    const leadStatus = String(lead.status || '').trim().toLowerCase();
+    const leadAlreadyClosed = ['converted','sold'].includes(leadStatus);
+    if (hasCompletedSale || leadAlreadyClosed) return false;
     const customer = customerFor(lead);
     const q = myLeadSearch.trim().toLowerCase();
     const haystack = [customer.full_name, customer.mobile_number, lead.lead_code, lead.product_category, lead.product_brand_model, lead.requirement_details, lead.employee_remarks].join(' ').toLowerCase();
