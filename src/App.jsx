@@ -564,6 +564,31 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     finally { setBusy(false); }
   }
 
+  // Same-day self-undo is enforced by the SECURITY DEFINER RPC in Supabase.
+  // The client never writes the Lead status directly and cannot bypass the
+  // original-owner or India-local midnight checks.
+  async function undoLeadStatus(lead) {
+    const reason = window.prompt('ఈ Lead Status పొరపాటున మార్చారా? Undo చేయడానికి కారణం నమోదు చేయండి:', 'Accidental status update');
+    if (reason === null) return;
+    if (!reason.trim()) { setNotice('Undo కారణం తప్పనిసరి.'); return; }
+    setBusy(true); setNotice('');
+    try {
+      const { data, error } = await supabase.rpc('dk_employee_undo_lead_status', {
+        p_lead_id: lead.id,
+        p_reason: reason.trim()
+      });
+      if (error) throw error;
+      if (!data?.success) throw new Error(data?.message || 'Undo పూర్తికాలేదు.');
+      setNotice(`Lead Status తిరిగి ${String(data.restored_status || 'పాత స్థితి').replaceAll('_',' ')} గా మార్చబడింది.`);
+      await loadData();
+    } catch (err) {
+      const message = err?.message || 'Unknown error';
+      setNotice(message.includes('Same-day Undo expired')
+        ? 'ఈరోజు Undo సమయం ముగిసింది. Admin Approval కోసం Request పంపండి.'
+        : 'Lead Undo కాలేదు: ' + message);
+    } finally { setBusy(false); }
+  }
+
   function leadReopenRequest(leadId) { return reopenRequests.find(r => r.lead_id === leadId && r.status === 'pending'); }
 
   function closeCustomer360() {
@@ -676,6 +701,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       {(lead.requirement_details || lead.employee_remarks) && <div style={{marginTop:12,padding:'10px 12px',borderLeft:'3px solid #d1a64e',background:'#fffaf0',borderRadius:8,fontSize:13,color:'#475467'}}>{lead.requirement_details && <div><b>Requirement:</b> {lead.requirement_details}</div>}{lead.employee_remarks && <div><b>Remarks:</b> {lead.employee_remarks}</div>}</div>}
       <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginTop:14}}>
         {phone && <><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c',borderRadius:9}}>☎ Call Customer</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e',borderRadius:9}}>WhatsApp</a></>}
+        {['closed','not_interested','lost'].includes(String(lead.status||'').toLowerCase()) && lead.original_lead_owner_id === employeeId && <button type="button" disabled={busy} onClick={()=>undoLeadStatus(lead)} title="Same-day only; Supabase verifies the original owner and India-local date" style={{...btn,background:'#0f766e',borderRadius:9}}>↶ Undo Status (Today)</button>}
         {['converted','closed','sold'].includes(String(lead.status||'').toLowerCase()) && (leadReopenRequest(lead.id) ? <span style={{...btn,background:'#fff4d6',color:'#8a5a00'}}>Reopen Approval Pending</span> : <button type="button" disabled={busy} onClick={()=>requestLeadReopen(lead)} style={{...btn,background:'#6b46c1',borderRadius:9}}>Request Reopen</button>)}
         <span style={{marginLeft:'auto',fontSize:11,color:ageHours<168?'#9a6700':'#667085',fontWeight:700}}>{ageHours<168?`${Math.ceil(168-ageHours)}h protection left`:'168h protection completed'}</span>
       </div>
