@@ -123,6 +123,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [exchangeToDate, setExchangeToDate] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [adminDeletedNotice, setAdminDeletedNotice] = useState(false);
   const [leadSuccess, setLeadSuccess] = useState(null);
   const [saleSuccess, setSaleSuccess] = useState(null);
   const saleSubmitLockRef = useRef(false); // Prevent repeated sale RPC calls from rapid/double clicks.
@@ -256,6 +257,22 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       canIncentives ? supabase.from('incentive_allocations').select('id,incentive_record_id,employee_id,allocation_type,percentage,amount,created_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       (canInstall || canSales) ? supabase.from('service_centers').select('id,company_name,phone_number,is_active').eq('is_active',true).order('company_name',{ascending:true}) : Promise.resolve({data:[],error:null})
     ]);
+    // Read only opaque IDs of Admin-soft-deleted operational records. Details and reasons stay Admin-only.
+    let deletedRefs = [];
+    let deletedRefsAvailable = true;
+    try {
+      const deletedRefResult = await supabase.rpc('dk_employee_list_admin_deleted_refs');
+      if (deletedRefResult.error) throw deletedRefResult.error;
+      deletedRefs = deletedRefResult.data || [];
+      setAdminDeletedNotice(deletedRefs.length > 0);
+    } catch (deletedRefError) {
+      deletedRefsAvailable = false;
+      setAdminDeletedNotice(false);
+      setNotice('Admin Deleted Records status చదవలేకపోయాం. Employee Records చూపించే ముందు Admin SQL Repair అమలు చేసి మళ్లీ Refresh చేయండి: ' + (deletedRefError.message || 'Unknown error'));
+    }
+    const deletedIdSet = (table) => new Set(deletedRefs.filter(x => x.table_name === table).map(x => String(x.record_id)));
+    const isDeleted = (table, id) => deletedIdSet(table).has(String(id));
+
     // WiFi installation requests and their repeated provider follow-ups. These tables are added by the separate WiFi migration.
     let wifiData = [];
     {
@@ -360,17 +377,32 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       scopedLeadIds.has(row.lead_id)
     );
 
-    setLeads(scopedLeadRows);
+    // Reversible soft-delete is enforced in employee views: records remain in the
+    // database for safe restoration, but active tombstones hide them from employees.
+    // If the tombstone RPC is unavailable, do not silently pretend filtering succeeded.
+    const visibleLeads = deletedRefsAvailable ? scopedLeadRows.filter(row => !isDeleted('leads', row.id) && !isDeleted('customers', row.customer_id)) : [];
+    const visibleLeadIds = new Set(visibleLeads.map(row => row.id));
+    const visibleFollowups = deletedRefsAvailable ? scopedFollowups.filter(row => !isDeleted('lead_followups', row.id) && visibleLeadIds.has(row.lead_id)) : [];
+    const visibleContactAttempts = deletedRefsAvailable ? scopedContactAttempts.filter(row => !isDeleted('lead_contact_attempts', row.id) && visibleLeadIds.has(row.lead_id)) : [];
+    const visibleAttemptIds = new Set(visibleContactAttempts.map(row => row.id));
+    const visibleInteractionDetails = scopedInteractionDetails.filter(row => visibleAttemptIds.has(row.contact_attempt_id));
+    const visibleSales = deletedRefsAvailable ? scopedSales.filter(row => !isDeleted('sales', row.id) && !isDeleted('customers', row.customer_id)).map(sale => ({...sale, items:(sale.items||[]).filter(item => !isDeleted('sale_items', item.id))})) : [];
+    const visibleSaleIds = new Set(visibleSales.map(row => row.id));
+    const visibleExchanges = deletedRefsAvailable ? scopedExchanges.filter(row => !isDeleted('exchange_records', row.id) && !isDeleted('customers', row.customer_id) && (!row.sale_id || visibleSaleIds.has(row.sale_id))) : [];
+    const visibleInstallations = deletedRefsAvailable ? (i.data || []).filter(row => !isDeleted('installation_tasks', row.id) && !isDeleted('customers', row.customer_id)).map(task => ({...task, service_case: isDeleted('installation_service_cases', task.service_case?.id) ? null : task.service_case})) : [];
+    const visibleCustomerMap = deletedRefsAvailable ? Object.fromEntries(Object.entries(customerMap).filter(([id]) => !isDeleted('customers', id))) : {};
+
+    setLeads(visibleLeads);
     setReopenRequests(reopenResult.data || []);
-    setCustomersById(customerMap);
-    setFollowups(scopedFollowups);
-    setContactAttempts(scopedContactAttempts);
-    setInteractionDetails(scopedInteractionDetails);
-    setInstallations(i.data || []); // Authorized pending installation tasks remain shared/claimable.
+    setCustomersById(visibleCustomerMap);
+    setFollowups(visibleFollowups);
+    setContactAttempts(visibleContactAttempts);
+    setInteractionDetails(visibleInteractionDetails);
+    setInstallations(visibleInstallations); // Authorized pending installation tasks remain shared/claimable.
     setServiceCenters(serviceCenterResult.data || []);
-    setExchanges(scopedExchanges);
+    setExchanges(visibleExchanges);
     setAdminQueries(queryResult.data || []);
-    setSalesRecords(scopedSales);
+    setSalesRecords(visibleSales);
     setWifiRequests(scopedWifiRequests);
     setMyIncentiveAllocations(allocationResult.data || []);
     setMyIncentiveRecords(incentiveRecords);
@@ -2087,6 +2119,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           </div>
         </section>
       </div>}
+      {adminDeletedNotice && <div role="status" style={{...panel,background:'#f4f6f8',borderColor:'#d9dee5',color:'#475467',lineHeight:1.5}}>Admin Deleted This Record</div>}
       {notice && <div role="status" style={{...panel,background:'#fff8e8',borderColor:'#f0d49b',lineHeight:1.5}}>{notice}</div>}
       {active==='leads' && canLeads && <>
         <form onSubmit={createLead} style={panel}><h3>కొత్త Lead నమోదు</h3>
