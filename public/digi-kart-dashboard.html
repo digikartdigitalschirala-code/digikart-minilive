@@ -939,10 +939,13 @@
   let initialAdminPage = 'dashboard';
   try {
     const savedAdminPage = sessionStorage.getItem('dk_admin_dashboard_last_page');
-    const allowedAdminPages = ['dashboard','employees','reopens','service-centers','products','notifications','team-chat','menu-settings'];
+    const allowedAdminPages = ['dashboard','employees','reopens','service-centers','products','notifications','team-chat','data-management','menu-settings'];
     if (allowedAdminPages.includes(savedAdminPage)) initialAdminPage = savedAdminPage;
   } catch (e) {}
   showPage(initialAdminPage);
+  // Always load saved Admin menu visibility on startup/refresh, not only when Menu Management is opened.
+  // This reapplies hidden items immediately after the saved preferences return from Supabase.
+  loadMenuSettings();
 
   let employeePreviewReady = false;
   let employeeCreateInProgress = false;
