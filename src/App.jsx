@@ -1284,7 +1284,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       task_assignee_id: employeeId
     }).eq('id', item.id);
     if (error) setNotice('Reschedule చేయలేకపోయాం: ' + error.message);
-    else { setNotice('Follow-up కొత్త తేదీ మరియు సమయానికి Reschedule అయింది.'); setRescheduleDrafts(v=>({...v,[item.id]:''})); }
+    else { setNotice(item.status === 'completed' ? 'Completed History నుంచి అదే Follow-up Record Pendingలోకి మార్చబడింది. Duplicate Record సృష్టించలేదు.' : 'Follow-up కొత్త తేదీ మరియు సమయానికి Reschedule అయింది.'); setRescheduleDrafts(v=>({...v,[item.id]:''})); }
     await loadData(); setBusy(false);
   }
 
@@ -2216,17 +2216,18 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             {(f.customer_response||(f.followup_notes&&!isSystemOperationNote(f.followup_notes)))&&<div style={{fontSize:13,color:'#667085',marginTop:8,whiteSpace:'pre-wrap'}}>{f.customer_response||''}{f.followup_notes&&!isSystemOperationNote(f.followup_notes)?` · ${f.followup_notes}`:''}</div>}
             <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12,alignItems:'center'}}>
               {phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}
-              {lead&&<button type="button" onClick={()=>setExpandedFollowupLead(v=>({...v,[lead.id]:!v[lead.id]}))} style={{...btn,background:expandedFollowupLead[lead.id]?'#64748b':'#1557c0'}}>{expandedFollowupLead[lead.id]?'Close Quick Follow-up':'＋ Quick Follow-up Entry'}</button>}
+              {lead&&f.status!=='completed'&&<button type="button" onClick={()=>setExpandedFollowupLead(v=>({...v,[lead.id]:!v[lead.id]}))} style={{...btn,background:expandedFollowupLead[lead.id]?'#64748b':'#1557c0'}}>{expandedFollowupLead[lead.id]?'Close Quick Follow-up':'＋ Quick Follow-up Entry'}</button>}
               {f.status!=='completed'&&<button type="button" disabled={busy} onClick={()=>updateFollowupStatus(f.id,'completed')} style={{...btn,background:'#176b43'}}>Mark Completed</button>}
             </div>
             {lead&&expandedFollowupLead[lead.id]&&<div style={{marginTop:12,padding:10,border:'1px solid #bfd2f5',borderRadius:14,background:'#f8fbff'}}>
               <div style={{fontSize:13,fontWeight:850,color:'#12356f',marginBottom:6}}>Customer Interaction · Quick Select</div>
               {leadCard(lead, true)}
             </div>}
-            {f.status!=='completed'&&<div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:11,alignItems:'center',paddingTop:10,borderTop:'1px solid #edf0f4'}}>
-              <input type="datetime-local" value={draft} onChange={e=>setRescheduleDrafts(v=>({...v,[f.id]:e.target.value}))} style={{...field,maxWidth:260}} aria-label="Reschedule date and time"/>
-              <button type="button" disabled={busy||!draft} onClick={()=>rescheduleFollowup(f)} style={{...btn,background:'#244f91'}}>Reschedule</button>
-            </div>}
+            <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:11,alignItems:'center',paddingTop:10,borderTop:'1px solid #edf0f4'}}>
+              <input type="datetime-local" value={draft} onChange={e=>setRescheduleDrafts(v=>({...v,[f.id]:e.target.value}))} style={{...field,maxWidth:260}} aria-label={f.status==='completed'?'Completed follow-up ను Pendingగా మార్చడానికి కొత్త తేదీ మరియు సమయం':'Reschedule date and time'}/>
+              <button type="button" disabled={busy||!draft} onClick={()=>rescheduleFollowup(f)} style={{...btn,background:f.status==='completed'?'#087e70':'#244f91'}}>{f.status==='completed'?'↻ Move to Pending':'Reschedule'}</button>
+              {f.status==='completed'&&<span style={{fontSize:11,color:'#64748b'}}>పాత Record IDనే Update చేస్తుంది; కొత్త Duplicate Record సృష్టించదు.</span>}
+            </div>
           </article>;
         };
         return <section style={{...panel,padding:18,background:'linear-gradient(145deg,#f7faff,#eef3fb)',border:'1px solid #dbe5f3',borderRadius:20}}>
