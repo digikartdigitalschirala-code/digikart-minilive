@@ -2299,10 +2299,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               {overdue&&<b style={{color:'#b42318'}}>Time Missed · Action Required</b>}
             </div>
             {(f.customer_response||(f.followup_notes&&!isSystemOperationNote(f.followup_notes)))&&<div style={{fontSize:13,color:'#667085',marginTop:8,whiteSpace:'pre-wrap'}}>{f.customer_response||''}{f.followup_notes&&!isSystemOperationNote(f.followup_notes)?` · ${f.followup_notes}`:''}</div>}
-            <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12,alignItems:'center'}}>
+            <div className="dk-followup-actions" style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12,alignItems:'center'}}>
               {phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}
-              {lead&&f.status!=='completed'&&<button type="button" onClick={()=>setExpandedFollowupLead(v=>({...v,[lead.id]:!v[lead.id]}))} style={{...btn,background:expandedFollowupLead[lead.id]?'#64748b':'#1557c0'}}>{expandedFollowupLead[lead.id]?'Close Quick Follow-up':'＋ Quick Follow-up Entry'}</button>}
-              {lead&&phone&&<button type="button" onClick={()=>openOfferShareForLead(lead)} style={{...btn,background:offerShareLeadId===lead.id?'#64748b':'#0b8065'}}>🎁 {offerShareLeadId===lead.id?'Close Offer Share':'Share Category Offer'}</button>}
+              {lead&&f.status!=='completed'&&<button className="dk-followup-wide" type="button" onClick={()=>setExpandedFollowupLead(v=>({...v,[lead.id]:!v[lead.id]}))} style={{...btn,background:expandedFollowupLead[lead.id]?'#64748b':'#1557c0'}}>{expandedFollowupLead[lead.id]?'Close Quick Follow-up':'＋ Quick Follow-up Entry'}</button>}
+              {lead&&phone&&<button className="dk-followup-wide" type="button" onClick={()=>openOfferShareForLead(lead)} style={{...btn,background:offerShareLeadId===lead.id?'#64748b':'#0b8065'}}>🎁 {offerShareLeadId===lead.id?'Close Offer Share':'Share Category Offer'}</button>}
               {f.status!=='completed'&&<button type="button" disabled={busy} onClick={()=>updateFollowupStatus(f.id,'completed')} style={{...btn,background:'#176b43'}}>Mark Completed</button>}
             </div>
             {lead&&expandedFollowupLead[lead.id]&&<div style={{marginTop:12,padding:10,border:'1px solid #bfd2f5',borderRadius:14,background:'#f8fbff'}}>
@@ -2349,23 +2349,43 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <div><div style={{fontSize:11,fontWeight:900,letterSpacing:1.6,color:'#5473a6'}}>DIGI KART DIGITALS · SALES TEAM</div><h2 style={{margin:'4px 0',color:'#102d61'}}>Follow-up Control Center</h2><div style={{fontSize:13,color:'#667085'}}>ప్రతి Customer Follow-upను సమయానికి పూర్తి చేయండి</div></div>
             <button type="button" onClick={loadData} disabled={busy} style={{...btn,background:'#102d61'}}>↻ Refresh</button>
           </div>
-          <section style={{margin:'14px 0 4px',padding:14,background:'#fff',border:'1px solid #dce5f2',borderRadius:14}}>
+          <style>{`
+            .dk-followup-filter-panel{min-width:0;width:100%;box-sizing:border-box}
+            .dk-followup-filter-panel *{box-sizing:border-box}
+            .dk-followup-filter-panel input,.dk-followup-filter-panel select{max-width:100%;min-width:0}
+            .dk-followup-filter-panel input[type="date"]{display:block;width:100%;height:48px;min-height:48px;padding:10px 12px;font-size:16px;line-height:1.3;color:#243247;background:#fff;border:1px solid #cbd5e1;border-radius:9px;-webkit-appearance:auto;appearance:auto;color-scheme:light}
+            .dk-followup-filter-panel input[type="search"]{font-size:16px}
+            .dk-followup-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
+            .dk-followup-date-card{min-width:0;padding:10px;border-radius:10px}
+            .dk-followup-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+            .dk-followup-actions>*{max-width:100%;min-width:0}
+            @media(max-width:600px){
+              .dk-followup-filter-panel{padding:12px!important;margin-left:0!important;margin-right:0!important}
+              .dk-followup-filter-grid{grid-template-columns:minmax(0,1fr);gap:9px}
+              .dk-followup-date-card{padding:12px!important}
+              .dk-followup-filter-panel input[type="date"]{width:100%;height:50px;min-height:50px;font-size:16px;padding:10px 11px}
+              .dk-followup-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+              .dk-followup-actions button,.dk-followup-actions a{width:100%;min-width:0;text-align:center;justify-content:center;padding:11px 8px!important;font-size:13px;white-space:normal}
+              .dk-followup-actions .dk-followup-wide{grid-column:1/-1}
+            }
+          `}</style>
+          <section className="dk-followup-filter-panel" style={{margin:'14px 0 4px',padding:14,background:'#fff',border:'1px solid #dce5f2',borderRadius:14}}>
             <div style={{fontWeight:900,color:'#17366f',marginBottom:9}}>🔎 Customer Search & Date Filters</div>
             <input type='search' value={followupSearch} onChange={e=>setFollowupSearch(e.target.value)} placeholder='Customer Mobile Number / Name / Lead ID' aria-label='Search follow-ups by customer mobile, name or lead ID' style={{...field,width:'100%',minHeight:44,marginBottom:11}}/>
             <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:10,marginBottom:10}}>
               <div><label style={{display:'block',fontSize:11,color:'#52627a',marginBottom:4}}>Product Category Filter</label><select value={followupCategoryFilter} onChange={e=>setFollowupCategoryFilter(e.target.value)} style={field}><option value='all'>All Categories</option>{[...new Set(leads.map(x=>String(x.product_category||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b)).map(category=><option key={category} value={category}>{category}</option>)}</select></div>
               <div><label style={{display:'block',fontSize:11,color:'#52627a',marginBottom:4}}>Brand / Model Filter</label><input value={followupBrandModelFilter} onChange={e=>setFollowupBrandModelFilter(e.target.value)} placeholder='Enter Brand or Model' style={field}/></div>
             </div>
-            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:10}}>
-              <div style={{padding:10,background:'#f5f8ff',border:'1px solid #dbe7fb',borderRadius:10}}>
+            <div className="dk-followup-filter-grid">
+              <div className="dk-followup-date-card" style={{background:'#f5f8ff',border:'1px solid #dbe7fb'}}>
                 <div style={{fontSize:12,fontWeight:850,color:'#174b91',marginBottom:7}}>Created Date · నమోదు చేసిన తేదీ</div>
-                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>From</label><input type='date' value={followupCreatedFrom} onChange={e=>setFollowupCreatedFrom(e.target.value)} style={{...field,marginBottom:7}}/>
-                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>To</label><input type='date' value={followupCreatedTo} onChange={e=>setFollowupCreatedTo(e.target.value)} style={field}/>
+                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>From</label><input type='date' value={followupCreatedFrom} onChange={e=>setFollowupCreatedFrom(e.target.value)} style={{...field,marginBottom:7,background:'#fff',color:'#243247',height:48,minHeight:48,appearance:'auto',WebkitAppearance:'auto'}}/>
+                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>To</label><input type='date' value={followupCreatedTo} onChange={e=>setFollowupCreatedTo(e.target.value)} style={{...field,background:'#fff',color:'#243247',height:48,minHeight:48,appearance:'auto',WebkitAppearance:'auto'}}/>
               </div>
-              <div style={{padding:10,background:'#f0fdfa',border:'1px solid #c8eee6',borderRadius:10}}>
+              <div className="dk-followup-date-card" style={{background:'#f0fdfa',border:'1px solid #c8eee6'}}>
                 <div style={{fontSize:12,fontWeight:850,color:'#087e70',marginBottom:7}}>Follow-up Due Date · చేయాల్సిన తేదీ</div>
-                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>From</label><input type='date' value={followupDueFrom} onChange={e=>setFollowupDueFrom(e.target.value)} style={{...field,marginBottom:7}}/>
-                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>To</label><input type='date' value={followupDueTo} onChange={e=>setFollowupDueTo(e.target.value)} style={field}/>
+                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>From</label><input type='date' value={followupDueFrom} onChange={e=>setFollowupDueFrom(e.target.value)} style={{...field,marginBottom:7,background:'#fff',color:'#243247',height:48,minHeight:48,appearance:'auto',WebkitAppearance:'auto'}}/>
+                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>To</label><input type='date' value={followupDueTo} onChange={e=>setFollowupDueTo(e.target.value)} style={{...field,background:'#fff',color:'#243247',height:48,minHeight:48,appearance:'auto',WebkitAppearance:'auto'}}/>
               </div>
             </div>
             <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap',marginTop:10}}>
