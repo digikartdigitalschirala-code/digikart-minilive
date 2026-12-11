@@ -168,6 +168,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
   const [rescheduleDrafts, setRescheduleDrafts] = useState({});
   const [expandedFollowupLead, setExpandedFollowupLead] = useState({});
+  const [offerShareLeadId, setOfferShareLeadId] = useState('');
+  const [offerShareCategoryByLead, setOfferShareCategoryByLead] = useState({});
   const emptySaleItem = () => ({category:'', product:'', product_master_id:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, service_center_id:'', service_center_name:'', service_center_phone:'', serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:'', wifi_required:false, wifi_provider:'', wifi_provider_name:'', wifi_provider_phone:'', wifi_price:'', wifi_location_url:'', wifi_remarks:''});
   const [saleLeadId, setSaleLeadId] = useState('');
   const [saleCustomerSearch, setSaleCustomerSearch] = useState('');
@@ -247,6 +249,37 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     setNotice('');
     setActive(tab);
     if (tab === 'leads') loadActiveProductMaster();
+  }
+
+  function openOfferShareForLead(lead) {
+    if (!lead) return;
+    const nextOpen = offerShareLeadId === lead.id ? '' : lead.id;
+    setOfferShareLeadId(nextOpen);
+    if (nextOpen) {
+      setOfferShareCategoryByLead(current => ({ ...current, [lead.id]: current[lead.id] || lead.product_category || '' }));
+      if (!employeeOffers.length && !employeeOffersBusy) loadEmployeeOffers();
+    }
+  }
+
+  function shareOfferWithFollowupCustomer(lead, customer, offer) {
+    const rawPhone = phoneDigits(customer?.mobile_number || '');
+    if (!rawPhone) {
+      setNotice('ఈ Customer‌కు Mobile Number నమోదు కాలేదు. Offer WhatsApp‌లో Share చేయలేము.');
+      return;
+    }
+    const whatsappNumber = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
+    const message = [
+      `నమస్కారం ${customer?.full_name || 'Customer'} గారు,`,
+      'Digi Kart Digitals నుండి మీకు కావలసిన Product‌కు సంబంధించిన Offer వివరాలు:',
+      offer.offer_name || 'Special Offer',
+      offer.offer_details || '',
+      `Product Category: ${offer.product_category || lead?.product_category || 'Other'}`,
+      `Validity: ${offer.valid_from || ''} to ${offer.valid_to || ''}`,
+      offer.poster_url ? `Offer Poster: ${offer.poster_url}` : '',
+      'మరిన్ని వివరాలకు Digi Kart Digitals‌ను సంప్రదించండి.'
+    ].filter(Boolean).join('\n');
+    const url = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   async function loadEmployeeOffers() {
@@ -2263,11 +2296,37 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12,alignItems:'center'}}>
               {phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}
               {lead&&f.status!=='completed'&&<button type="button" onClick={()=>setExpandedFollowupLead(v=>({...v,[lead.id]:!v[lead.id]}))} style={{...btn,background:expandedFollowupLead[lead.id]?'#64748b':'#1557c0'}}>{expandedFollowupLead[lead.id]?'Close Quick Follow-up':'＋ Quick Follow-up Entry'}</button>}
+              {lead&&phone&&<button type="button" onClick={()=>openOfferShareForLead(lead)} style={{...btn,background:offerShareLeadId===lead.id?'#64748b':'#0b8065'}}>🎁 {offerShareLeadId===lead.id?'Close Offer Share':'Share Category Offer'}</button>}
               {f.status!=='completed'&&<button type="button" disabled={busy} onClick={()=>updateFollowupStatus(f.id,'completed')} style={{...btn,background:'#176b43'}}>Mark Completed</button>}
             </div>
             {lead&&expandedFollowupLead[lead.id]&&<div style={{marginTop:12,padding:10,border:'1px solid #bfd2f5',borderRadius:14,background:'#f8fbff'}}>
               <div style={{fontSize:13,fontWeight:850,color:'#12356f',marginBottom:6}}>Customer Interaction · Quick Select</div>
               {leadCard(lead, true)}
+            </div>}
+            {lead&&offerShareLeadId===lead.id&&<div style={{marginTop:12,padding:12,border:'1px solid #a7dfcf',borderRadius:14,background:'#f0fdf8'}}>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+                <div><b style={{color:'#075e49'}}>🎁 Share Offer to This Customer</b><div style={{fontSize:12,color:'#47675f',marginTop:3}}>Customer: {customer.full_name||'Customer'} · WhatsApp: {phone}</div></div>
+                <button type='button' onClick={loadEmployeeOffers} disabled={employeeOffersBusy} style={{...btn,background:'#176b58',padding:'7px 10px'}}>{employeeOffersBusy?'Loading…':'↻ Refresh Offers'}</button>
+              </div>
+              <div style={{marginTop:10}}><label style={{display:'block',fontSize:12,fontWeight:800,color:'#24594d',marginBottom:5}}>Product Category · కస్టమర్ అడిగిన Category</label>
+                <select value={offerShareCategoryByLead[lead.id]||lead.product_category||''} onChange={e=>setOfferShareCategoryByLead(v=>({...v,[lead.id]:e.target.value}))} style={{...field,maxWidth:360}}>
+                  <option value={lead.product_category||''}>Lead Category: {lead.product_category||'Select Category'}</option>
+                  {[...new Set(employeeOffers.map(o=>String(o.product_category||'').trim()).filter(Boolean))].filter(c=>c.toLowerCase()!==String(lead.product_category||'').trim().toLowerCase()).sort().map(c=><option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+              {employeeOffersError&&<div role='alert' style={{marginTop:8,color:'#9b2525',fontSize:12}}>{employeeOffersError}</div>}
+              {employeeOffersBusy&&<div style={{marginTop:9,fontSize:12,color:'#47675f'}}>Offers లోడ్ అవుతున్నాయి…</div>}
+              {!employeeOffersBusy&&(()=>{
+                const chosenCategory=String(offerShareCategoryByLead[lead.id]||lead.product_category||'').trim().toLowerCase();
+                const matchingOffers=employeeOffers.filter(o=>{const cat=String(o.product_category||'').trim().toLowerCase();return cat===chosenCategory||cat==='other'||cat==='all';});
+                return matchingOffers.length ? <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:9,marginTop:10}}>{matchingOffers.map(offer=><article key={offer.id} style={{background:'#fff',border:'1px solid #cce9df',borderRadius:10,padding:9}}>
+                  {offer.poster_url&&<a href={offer.poster_url} target='_blank' rel='noreferrer'><img src={offer.poster_url} alt={`${offer.offer_name} poster`} loading='lazy' style={{width:'100%',height:125,objectFit:'contain',background:'#f8fafc',borderRadius:7}}/></a>}
+                  <b style={{display:'block',fontSize:13,color:'#174b3e',marginTop:5}}>{offer.offer_name}</b>
+                  <p style={{fontSize:12,color:'#52675f',whiteSpace:'pre-wrap',margin:'5px 0'}}>{offer.offer_details}</p>
+                  <div style={{fontSize:10,color:'#64756f',marginBottom:8}}>{offer.product_category||'Other'} · {offer.valid_from} to {offer.valid_to}</div>
+                  <button type='button' onClick={()=>shareOfferWithFollowupCustomer(lead,customer,offer)} style={{...btn,display:'block',width:'100%',background:'#16834a'}}>Share to {phoneDigits(phone).slice(-4)} on WhatsApp</button>
+                </article>)}</div> : <div style={{marginTop:9,padding:10,background:'#fff',borderRadius:9,color:'#667085',fontSize:12}}>ఈ Categoryకి ప్రస్తుతం Active Offer లేదు. Admin Offers & Posters‌లో ఈ Categoryకి Offer జోడించాలి.</div>;
+              })()}
             </div>}
             <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:11,alignItems:'center',paddingTop:10,borderTop:'1px solid #edf0f4'}}>
               <input type="datetime-local" value={draft} onChange={e=>setRescheduleDrafts(v=>({...v,[f.id]:e.target.value}))} style={{...field,maxWidth:260}} aria-label={f.status==='completed'?'Completed follow-up ను Pendingగా మార్చడానికి కొత్త తేదీ మరియు సమయం':'Reschedule date and time'}/>
