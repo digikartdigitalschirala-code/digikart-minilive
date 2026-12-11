@@ -258,7 +258,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     const nextOpen = offerShareLeadId === lead.id ? '' : lead.id;
     setOfferShareLeadId(nextOpen);
     if (nextOpen) {
-      setOfferShareCategoryByLead(current => ({ ...current, [lead.id]: current[lead.id] || lead.product_category || '' }));
+      // The employee must choose what this customer is asking for now.
+      // Do not silently force the lead's original category or another category.
+      setOfferShareCategoryByLead(current => ({ ...current, [lead.id]: '' }));
       if (!employeeOffers.length && !employeeOffersBusy) loadEmployeeOffers();
     }
   }
@@ -282,6 +284,20 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     ].filter(Boolean).join('\n');
     const url = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  // Offer-share category choices come only from currently active, in-date Admin offers.
+  // Normalize keys to avoid duplicate entries such as AC / ac or TV / TV with spaces.
+  const employeeOfferCategories = Array.from(new Map(
+    employeeOffers
+      .map(offer => String(offer.product_category || '').trim())
+      .filter(Boolean)
+      .map(category => [category.toLocaleLowerCase(), category])
+  ).values()).sort((a, b) => a.localeCompare(b));
+
+  function selectedOfferCategoryForLead(lead) {
+    const requested = String(offerShareCategoryByLead[lead.id] || '').trim().toLocaleLowerCase();
+    return employeeOfferCategories.find(category => category.toLocaleLowerCase() === requested) || '';
   }
 
   async function loadEmployeeOffers() {
@@ -2315,19 +2331,20 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                 <button type='button' onClick={loadEmployeeOffers} disabled={employeeOffersBusy} style={{...btn,background:'#176b58',padding:'7px 10px'}}>{employeeOffersBusy?'Loading…':'↻ Refresh Offers'}</button>
               </div>
               <div style={{marginTop:10}}><label style={{display:'block',fontSize:12,fontWeight:800,color:'#24594d',marginBottom:5}}>Product Category · కస్టమర్ అడిగిన Category</label>
-                <select value={offerShareCategoryByLead[lead.id]||lead.product_category||''} onChange={e=>setOfferShareCategoryByLead(v=>({...v,[lead.id]:e.target.value}))} style={{...field,maxWidth:360}}>
-                  <option value=''>Select Product Category</option>
-                  {[...new Set([...officialProductCategories,...leads.map(x=>x.product_category),...employeeOffers.map(o=>o.product_category)].map(x=>String(x||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b)).map(category=><option key={category} value={category}>{category}{category.toLowerCase()===String(lead.product_category||'').trim().toLowerCase()?' · Lead Category':''}</option>)}
+                <select value={selectedOfferCategoryForLead(lead)} disabled={employeeOffersBusy || !employeeOfferCategories.length} onChange={e=>setOfferShareCategoryByLead(v=>({...v,[lead.id]:e.target.value}))} style={{...field,maxWidth:360}}>
+                  <option value=''>{employeeOffersBusy ? 'Loading Offer Categories…' : employeeOfferCategories.length ? 'Customer అడిగిన Product Category ఎంచుకోండి' : 'No Active Offer Categories'}</option>
+                  {employeeOfferCategories.map(category=><option key={category.toLocaleLowerCase()} value={category}>{category}</option>)}
                 </select>
               </div>
               {employeeOffersError&&<div role='alert' style={{marginTop:8,color:'#9b2525',fontSize:12}}>{employeeOffersError}</div>}
               {employeeOffersBusy&&<div style={{marginTop:9,fontSize:12,color:'#47675f'}}>Offers లోడ్ అవుతున్నాయి…</div>}
               {!employeeOffersBusy&&(()=>{
-                const chosenCategory=String(offerShareCategoryByLead[lead.id]||lead.product_category||'').trim().toLowerCase();
-                // Only show offers explicitly assigned to the selected category.
-                // 'Other' and 'All' must not leak into unrelated product categories.
-                const matchingOffers=chosenCategory ? employeeOffers.filter(o=>String(o.product_category||'').trim().toLowerCase()===chosenCategory) : [];
-                return matchingOffers.length ? <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:9,marginTop:10}}>{matchingOffers.map(offer=><article key={offer.id} style={{background:'#fff',border:'1px solid #cce9df',borderRadius:10,padding:9}}>
+                const chosenCategory=selectedOfferCategoryForLead(lead).trim().toLocaleLowerCase();
+                // Show only Admin-saved active/in-date offers in the exact category the customer asked for.
+                const matchingOffers=chosenCategory ? employeeOffers.filter(o=>String(o.product_category||'').trim().toLocaleLowerCase()===chosenCategory) : [];
+                return !chosenCategory
+                  ? <div style={{marginTop:9,padding:10,background:'#fff',borderRadius:9,color:'#52675f',fontSize:12}}>Customer ఏ Product అడిగారో ఆ Category పై Dropdown‌లో ఎంచుకోండి. ఆ Categoryకి Admin Save చేసిన Offers మాత్రమే ఇక్కడ కనిపిస్తాయి.</div>
+                  : matchingOffers.length ? <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:9,marginTop:10}}>{matchingOffers.map(offer=><article key={offer.id} style={{background:'#fff',border:'1px solid #cce9df',borderRadius:10,padding:9}}>
                   {offer.poster_url&&<a href={offer.poster_url} target='_blank' rel='noreferrer'><img src={offer.poster_url} alt={`${offer.offer_name} poster`} loading='lazy' style={{width:'100%',height:125,objectFit:'contain',background:'#f8fafc',borderRadius:7}}/></a>}
                   <b style={{display:'block',fontSize:13,color:'#174b3e',marginTop:5}}>{offer.offer_name}</b>
                   <p style={{fontSize:12,color:'#52675f',whiteSpace:'pre-wrap',margin:'5px 0'}}>{offer.offer_details}</p>
