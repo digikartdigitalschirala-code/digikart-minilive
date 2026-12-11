@@ -117,6 +117,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [expandedInstallationId, setExpandedInstallationId] = useState('');
   const [installationServiceDrafts, setInstallationServiceDrafts] = useState({});
   const [serviceCenters, setServiceCenters] = useState([]);
+  const [employeeOffers, setEmployeeOffers] = useState([]);
+  const [employeeOffersBusy, setEmployeeOffersBusy] = useState(false);
+  const [employeeOffersError, setEmployeeOffersError] = useState('');
   const [installationServiceBusyId, setInstallationServiceBusyId] = useState('');
 
   const [exchanges, setExchanges] = useState([]);
@@ -229,7 +232,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     : Math.max(0, workProgressTotal - workProgressDone);
 
   useEffect(() => {
-    const allowedTabs = ['dashboard', canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'wifi', canIncentives ? 'incentives' : null, 'records', 'queries', 'chat', 'notifications'].filter(Boolean);
+    const allowedTabs = ['dashboard', 'offers', canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'wifi', canIncentives ? 'incentives' : null, 'records', 'queries', 'chat', 'notifications'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
   }, [canLeads, canSales, canInstall, canExchange, canIncentives, active]);
 
@@ -239,12 +242,34 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }, [active]);
 
   function navigateToTab(tab) {
-    const allowed = { dashboard: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, records: true, queries: true, chat: true, notifications: true };
+    const allowed = { dashboard: true, offers: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, records: true, queries: true, chat: true, notifications: true };
     if (!allowed[tab]) return;
     setNotice('');
     setActive(tab);
     if (tab === 'leads') loadActiveProductMaster();
   }
+
+  async function loadEmployeeOffers() {
+    setEmployeeOffersBusy(true);
+    setEmployeeOffersError('');
+    try {
+      const today = new Date();
+      const todayKey = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+      const { data, error } = await supabase.from('dk_promotional_offers')
+        .select('id,offer_name,offer_details,product_category,valid_from,valid_to,status,poster_url,created_at')
+        .eq('status','active').lte('valid_from',todayKey).gte('valid_to',todayKey)
+        .order('created_at',{ascending:false}).limit(100);
+      if (error) throw error;
+      setEmployeeOffers(data || []);
+    } catch (error) {
+      setEmployeeOffersError(error?.message || 'Offers చదవలేకపోయాం.');
+      setEmployeeOffers([]);
+    } finally { setEmployeeOffersBusy(false); }
+  }
+
+  useEffect(() => {
+    if (active === 'offers') loadEmployeeOffers();
+  }, [active]);
 
   async function loadData() {
     if (!employeeId) return;
@@ -1995,12 +2020,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       <aside className="dk-side">
         <div className="dk-brand">🔷 Digi Kart Digitals <span style={{display:'block',fontSize:11,fontWeight:500,opacity:.8}}>Lead & Sales Management</span></div>
         <div className="dk-person"><div className="dk-avatar">{String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</div><div className="dk-person-meta"><b>{profile?.full_name||'Employee'}</b><div style={{fontSize:12,opacity:.8}}>{profile?.role||'Employee'}</div><div style={{fontSize:11,opacity:.7}}>ID: {profile?.employee_code||'—'}</div></div></div>
-        {[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true],['chat','☏','Team Chat',true],['notifications','♧','Notifications',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
+        {[['dashboard','▦','Dashboard',true],['offers','🎁','Offer Zone',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true],['chat','☏','Team Chat',true],['notifications','♧','Notifications',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
         <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
       </aside>
       <div className="dk-main">
         <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button type="button" onClick={()=>setCorrectionOpen(true)} style={{...btn,padding:'8px 11px',background:'#6d3cc3'}}>✎ Correction Center</button><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
-        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','▦','Dashboard',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true],['chat','☏','Team Chat',true],['notifications','♧','Notifications',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={`${key}-${title}`} className={active===key?'active':''} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
+        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','▦','Dashboard',true],['offers','🎁','Offer Zone',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true],['chat','☏','Team Chat',true],['notifications','♧','Notifications',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={`${key}-${title}`} className={active===key?'active':''} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
         <div className="dk-progress-strip" role="status" aria-label="Current work progress">
           <div className="dk-progress-strip-inner">
             <div className="dk-progress-strip-label"><span className="dk-progress-pulse"></span><b>{activeProgressLabel}</b><span>{activeProgressPercent}% complete</span></div>
@@ -2126,6 +2151,27 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       </div>}
       {adminDeletedNotice && <div role="status" style={{...panel,background:'#f4f6f8',borderColor:'#d9dee5',color:'#475467',lineHeight:1.5}}>Admin Deleted This Record</div>}
       {notice && <div role="status" style={{...panel,background:'#fff8e8',borderColor:'#f0d49b',lineHeight:1.5}}>{notice}</div>}
+      {active==='offers' && <section style={{...panel,padding:20,background:'linear-gradient(145deg,#fffaf0,#ffffff)',border:'1px solid #f4dfb2',borderRadius:18}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+          <div><div style={{fontSize:11,fontWeight:800,color:'#b7791f',letterSpacing:.8}}>DIGI KART DIGITALS · CUSTOMER OFFERS</div><h3 style={{margin:'5px 0'}}>🎁 Offer Zone & Customer Sales Support</h3><p style={{margin:0,fontSize:12,color:'#667085'}}>ప్రస్తుతం అమలులో ఉన్న Offers మరియు Promotional Posters.</p></div>
+          <button type='button' onClick={loadEmployeeOffers} disabled={employeeOffersBusy} style={{...btn,background:'#173f80'}}>{employeeOffersBusy?'Loading…':'↻ Refresh Offers'}</button>
+        </div>
+        {employeeOffersError && <div role='alert' style={{marginTop:14,padding:12,borderRadius:9,background:'#fff0f0',color:'#9b2525',fontSize:13}}>Offers లోడ్ కాలేదు: {employeeOffersError}</div>}
+        {employeeOffersBusy && <p style={{color:'#667085',marginTop:16}}>Offers లోడ్ అవుతున్నాయి…</p>}
+        {!employeeOffersBusy && !employeeOffersError && employeeOffers.length===0 && <div style={{marginTop:16,padding:20,textAlign:'center',border:'1px dashed #e5c77e',borderRadius:12,color:'#667085'}}>ప్రస్తుతం Active Offers ఏవీ లేవు.</div>}
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(245px,1fr))',gap:14,marginTop:16}}>
+          {employeeOffers.map(offer=>{
+            const shareText = `Digi Kart Digitals Offer\n${offer.offer_name}\n${offer.offer_details||''}\nCategory: ${offer.product_category||'Other'}\nValid: ${offer.valid_from||''} to ${offer.valid_to||''}${offer.poster_url?'\nPoster: '+offer.poster_url:''}`;
+            return <article key={offer.id} style={{background:'#fff',border:'1px solid #e7eaf0',borderRadius:14,padding:12,boxShadow:'0 5px 16px #14213d0b'}}>
+              {offer.poster_url ? <a href={offer.poster_url} target='_blank' rel='noopener noreferrer' aria-label={`Open ${offer.offer_name} poster`}><img src={offer.poster_url} alt={`${offer.offer_name} poster`} loading='lazy' style={{display:'block',width:'100%',height:250,objectFit:'contain',background:'#f7f9fc',borderRadius:10}}/></a> : <div style={{height:170,display:'grid',placeItems:'center',background:'#f7f9fc',borderRadius:10,color:'#98a2b3'}}>Poster లేదు</div>}
+              <h4 style={{margin:'12px 0 6px',color:'#17366f',fontSize:16}}>{offer.offer_name}</h4>
+              <p style={{whiteSpace:'pre-wrap',fontSize:13,lineHeight:1.6,color:'#475467',margin:'5px 0 10px'}}>{offer.offer_details}</p>
+              <div style={{display:'flex',gap:6,flexWrap:'wrap',fontSize:11,color:'#52627c'}}><span style={{background:'#eef4ff',padding:'5px 8px',borderRadius:20}}>{offer.product_category||'Other'}</span><span style={{background:'#eef4ff',padding:'5px 8px',borderRadius:20}}>Valid: {offer.valid_from} – {offer.valid_to}</span></div>
+              <a href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target='_blank' rel='noopener noreferrer' style={{display:'block',textAlign:'center',marginTop:12,padding:'10px 12px',borderRadius:9,background:'#16834a',color:'#fff',fontWeight:800,textDecoration:'none'}}>Share Offer on WhatsApp</a>
+            </article>;
+          })}
+        </div>
+      </section>}
       {active==='leads' && canLeads && <>
         <form onSubmit={createLead} style={panel}><h3>కొత్త Lead నమోదు</h3>
         <div style={{display:'grid',gridTemplateColumns:'minmax(180px,1fr) auto',gap:10,alignItems:'end',marginBottom:14}}>
