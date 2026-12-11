@@ -91,6 +91,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [customersById, setCustomersById] = useState({});
   const [followups, setFollowups] = useState([]);
   const [followupSearch, setFollowupSearch] = useState('');
+  const [followupCategoryFilter, setFollowupCategoryFilter] = useState('all');
+  const [followupBrandModelFilter, setFollowupBrandModelFilter] = useState('');
   const [followupCreatedFrom, setFollowupCreatedFrom] = useState('');
   const [followupCreatedTo, setFollowupCreatedTo] = useState('');
   const [followupDueFrom, setFollowupDueFrom] = useState('');
@@ -2253,18 +2255,22 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         };
         const searchText = followupSearch.trim().toLowerCase();
         const searchDigits = followupSearch.replace(/\D/g,'');
+        const brandModelText = followupBrandModelFilter.trim().toLowerCase();
         const filteredFollowups = followups.filter(f => {
           const lead = leads.find(x=>x.id===f.lead_id);
           const customer = lead ? customerFor(lead) : {};
           const textMatch = !searchText || [customer.full_name, customer.mobile_number, lead?.lead_code, lead?.product_category, lead?.product_brand_model]
             .some(value => String(value||'').toLowerCase().includes(searchText));
           const phoneMatch = !/^\d+$/.test(searchText) || phoneDigits(customer.mobile_number||'').includes(searchDigits);
-          return textMatch && phoneMatch &&
+          const categoryMatch = followupCategoryFilter === 'all' || String(lead?.product_category||'').trim().toLowerCase() === followupCategoryFilter.trim().toLowerCase();
+          const brandModelMatch = !brandModelText || String(lead?.product_brand_model||'').toLowerCase().includes(brandModelText);
+          return textMatch && phoneMatch && categoryMatch && brandModelMatch &&
             inDateRange(f.created_at, followupCreatedFrom, followupCreatedTo) &&
             inDateRange(f.scheduled_at, followupDueFrom, followupDueTo);
         });
         const clearFollowupFilters = () => {
-          setFollowupSearch(''); setFollowupCreatedFrom(''); setFollowupCreatedTo('');
+          setFollowupSearch(''); setFollowupCategoryFilter('all'); setFollowupBrandModelFilter('');
+          setFollowupCreatedFrom(''); setFollowupCreatedTo('');
           setFollowupDueFrom(''); setFollowupDueTo('');
         };
         const buckets = {
@@ -2310,15 +2316,17 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               </div>
               <div style={{marginTop:10}}><label style={{display:'block',fontSize:12,fontWeight:800,color:'#24594d',marginBottom:5}}>Product Category · కస్టమర్ అడిగిన Category</label>
                 <select value={offerShareCategoryByLead[lead.id]||lead.product_category||''} onChange={e=>setOfferShareCategoryByLead(v=>({...v,[lead.id]:e.target.value}))} style={{...field,maxWidth:360}}>
-                  <option value={lead.product_category||''}>Lead Category: {lead.product_category||'Select Category'}</option>
-                  {[...new Set(employeeOffers.map(o=>String(o.product_category||'').trim()).filter(Boolean))].filter(c=>c.toLowerCase()!==String(lead.product_category||'').trim().toLowerCase()).sort().map(c=><option key={c} value={c}>{c}</option>)}
+                  <option value=''>Select Product Category</option>
+                  {[...new Set([...officialProductCategories,...leads.map(x=>x.product_category),...employeeOffers.map(o=>o.product_category)].map(x=>String(x||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b)).map(category=><option key={category} value={category}>{category}{category.toLowerCase()===String(lead.product_category||'').trim().toLowerCase()?' · Lead Category':''}</option>)}
                 </select>
               </div>
               {employeeOffersError&&<div role='alert' style={{marginTop:8,color:'#9b2525',fontSize:12}}>{employeeOffersError}</div>}
               {employeeOffersBusy&&<div style={{marginTop:9,fontSize:12,color:'#47675f'}}>Offers లోడ్ అవుతున్నాయి…</div>}
               {!employeeOffersBusy&&(()=>{
                 const chosenCategory=String(offerShareCategoryByLead[lead.id]||lead.product_category||'').trim().toLowerCase();
-                const matchingOffers=employeeOffers.filter(o=>{const cat=String(o.product_category||'').trim().toLowerCase();return cat===chosenCategory||cat==='other'||cat==='all';});
+                // Only show offers explicitly assigned to the selected category.
+                // 'Other' and 'All' must not leak into unrelated product categories.
+                const matchingOffers=chosenCategory ? employeeOffers.filter(o=>String(o.product_category||'').trim().toLowerCase()===chosenCategory) : [];
                 return matchingOffers.length ? <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:9,marginTop:10}}>{matchingOffers.map(offer=><article key={offer.id} style={{background:'#fff',border:'1px solid #cce9df',borderRadius:10,padding:9}}>
                   {offer.poster_url&&<a href={offer.poster_url} target='_blank' rel='noreferrer'><img src={offer.poster_url} alt={`${offer.offer_name} poster`} loading='lazy' style={{width:'100%',height:125,objectFit:'contain',background:'#f8fafc',borderRadius:7}}/></a>}
                   <b style={{display:'block',fontSize:13,color:'#174b3e',marginTop:5}}>{offer.offer_name}</b>
@@ -2343,7 +2351,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           </div>
           <section style={{margin:'14px 0 4px',padding:14,background:'#fff',border:'1px solid #dce5f2',borderRadius:14}}>
             <div style={{fontWeight:900,color:'#17366f',marginBottom:9}}>🔎 Customer Search & Date Filters</div>
-            <input type='search' value={followupSearch} onChange={e=>setFollowupSearch(e.target.value)} placeholder='Customer Mobile Number / Name / Lead ID / Product' aria-label='Search follow-ups by customer mobile, name or lead ID' style={{...field,width:'100%',minHeight:44,marginBottom:11}}/>
+            <input type='search' value={followupSearch} onChange={e=>setFollowupSearch(e.target.value)} placeholder='Customer Mobile Number / Name / Lead ID' aria-label='Search follow-ups by customer mobile, name or lead ID' style={{...field,width:'100%',minHeight:44,marginBottom:11}}/>
+            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:10,marginBottom:10}}>
+              <div><label style={{display:'block',fontSize:11,color:'#52627a',marginBottom:4}}>Product Category Filter</label><select value={followupCategoryFilter} onChange={e=>setFollowupCategoryFilter(e.target.value)} style={field}><option value='all'>All Categories</option>{[...new Set(leads.map(x=>String(x.product_category||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b)).map(category=><option key={category} value={category}>{category}</option>)}</select></div>
+              <div><label style={{display:'block',fontSize:11,color:'#52627a',marginBottom:4}}>Brand / Model Filter</label><input value={followupBrandModelFilter} onChange={e=>setFollowupBrandModelFilter(e.target.value)} placeholder='Enter Brand or Model' style={field}/></div>
+            </div>
             <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:10}}>
               <div style={{padding:10,background:'#f5f8ff',border:'1px solid #dbe7fb',borderRadius:10}}>
                 <div style={{fontSize:12,fontWeight:850,color:'#174b91',marginBottom:7}}>Created Date · నమోదు చేసిన తేదీ</div>
