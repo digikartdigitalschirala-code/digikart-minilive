@@ -216,11 +216,12 @@
 
 <section class="offers-admin-view" id="offersAdminView" aria-label="Offers and Posters Management">
  <div class="employee-head"><div><h2>🖼 Offers & Posters Management</h2><p>ప్రస్తుత Promotional Posters, Offer Details మరియు Validity నిర్వహణ</p></div><button class="employee-btn secondary" id="clearOfferDraft" type="button">↻ Clear Form</button></div>
- <div class="offer-ui-note"><b>దశ 1 – Design Preview:</b> ఈ ఫైల్‌లో Admin Offers UI మాత్రమే సిద్ధం చేశాం. Save / Edit / Delete ను Supabase‌కు అనుసంధానం చేసే పని తదుపరి App.jsx ఫైల్‌లో చేస్తాం. ఇప్పటి Preview Database‌లో సేవ్ కాదు.</div>
+ <div class="offer-ui-note"><b>గమనిక:</b> Save / Edit / Delete కోసం App.jsx‌లో Supabase కనెక్షన్ కూడా అవసరం. ఈ HTML‌లో ఆ కనెక్షన్‌కు అవసరమైన బటన్లు మరియు Request Bridge సిద్ధం చేశాం. App.jsx అప్‌డేట్ చేసిన తర్వాతే Database Save పనిచేస్తుంది.</div>
  <div class="offer-layout">
   <div class="employee-panel">
    <h3 style="margin:0 0 8px">＋ Add / Edit Offer</h3>
    <form id="offerDraftForm">
+    <input id="offerId" type="hidden" value="">
     <div class="offer-field"><label for="offerName">Offer Name *</label><input id="offerName" required maxlength="120" placeholder="ఉదా: Smart TV Festival Offer"></div>
     <div class="offer-field"><label for="offerDetails">Offer Details *</label><textarea id="offerDetails" required maxlength="1200" placeholder="Offer వివరాలు, ధర, ఉచిత బహుమతులు, షరతులు..."></textarea></div>
     <div class="offer-field"><label for="offerCategory">Product / Category *</label><select id="offerCategory" required><option value="">Select Category</option><option>TV</option><option>AC</option><option>Refrigerator</option><option>Washing Machine</option><option>Cooler</option><option>Kitchen Appliances</option><option>Other</option></select></div>
@@ -228,7 +229,8 @@
     <div class="offer-field"><label for="offerEndDate">Validity End Date *</label><input id="offerEndDate" type="date" required></div>
     <div class="offer-field"><label for="offerStatus">Status</label><select id="offerStatus"><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
     <div class="offer-field"><label for="offerPosterFile">Promotional Poster (Image) *</label><input id="offerPosterFile" type="file" accept="image/png,image/jpeg,image/webp" required></div>
-    <div class="admin-actions"><button class="employee-btn" type="submit">Preview Offer</button><button class="employee-btn secondary" id="resetOfferDraft" type="button">Reset</button></div>
+    <div class="admin-actions"><button class="employee-btn secondary" type="submit">Preview Offer</button><button class="employee-btn" id="saveOfferButton" type="button" disabled>Save Offer</button><button class="employee-btn secondary" id="resetOfferDraft" type="button">Reset</button></div>
+    <div class="admin-status" id="offerAdminMessage" role="status">ముందుగా వివరాలు నింపి Preview Offer క్లిక్ చేయండి.</div>
    </form>
   </div>
   <div class="employee-panel">
@@ -237,6 +239,7 @@
    <div class="offer-preview-card" id="offerDetailsPreview"><h4>Offer Details ఇక్కడ కనిపిస్తాయి</h4><p>Offer Name, Category, Validity మరియు Details Preview చేయడానికి Form నింపండి.</p></div>
   </div>
  </div>
+ <div class="employee-panel" style="margin-top:14px"><div class="cardtitle"><h3>Saved Offers</h3><button class="employee-btn secondary" id="refreshOffers" type="button">↻ Refresh</button></div><div id="offerSavedList" class="admin-list"><div class="employee-empty">Offers లోడ్ చేయడానికి Refresh క్లిక్ చేయండి.</div></div></div>
  <div style="margin-top:14px"><button class="employee-btn secondary" id="backFromOffers" type="button">← Dashboard</button></div>
 </section>
 
@@ -363,6 +366,8 @@
   let requestCounter = 0;
   const pendingCallbacks = new Map();
   let productMasterRecords = [];
+  let offerPosterDataUrl = null;
+  let offerSavedRecords = [];
   function sendToApp(type, payload){
     const requestId = 'reopen-' + (++requestCounter) + '-' + Date.now();
     pendingCallbacks.set(requestId, {type:type, payload:payload});
@@ -460,6 +465,7 @@
     if(page === 'team-chat') loadAdminChat();
     if(page === 'menu-settings') loadMenuSettings();
     if(page === 'data-management') loadDeletedRecords();
+    if(page === 'offers') loadOffers();
   }
 
   const adminMenuItems = [
@@ -708,6 +714,9 @@
   window.addEventListener('message', function(event){
     if(event.origin !== window.location.origin) return;
     const msg=event.data||{};
+    if(msg.type==='DK_LIST_OFFERS_RESULT'){document.getElementById('offerAdminMessage').textContent=msg.success?'Saved Offers: '+((msg.data||[]).length):'Offers Load కాలేదు: '+(msg.error||'Unknown error');if(msg.success)renderSavedOffers(msg.data||[]);}
+    if(msg.type==='DK_SAVE_OFFER_RESULT'){const b=document.getElementById('saveOfferButton');b.disabled=false;b.textContent='Save Offer';if(msg.success){document.getElementById('offerAdminMessage').textContent='✓ Offer Database‌లో Save అయింది.';clearOfferPreview();loadOffers();}else document.getElementById('offerAdminMessage').textContent='Save కాలేదు: '+(msg.error||'Unknown error');}
+    if(msg.type==='DK_DELETE_OFFER_RESULT'){if(msg.success){document.getElementById('offerAdminMessage').textContent='✓ Offer Delete అయింది.';loadOffers();}else document.getElementById('offerAdminMessage').textContent='Delete కాలేదు: '+(msg.error||'Unknown error');}
     if(msg.type==='DK_LIST_DELETE_CANDIDATES_RESULT'){document.getElementById('dmMessage').textContent=msg.success?'Records: '+((msg.data||[]).length):'Records Load కాలేదు: '+(msg.error||'Unknown error');if(msg.success){dmCandidateRows=msg.data||[];renderDmCandidates();}}
     if(msg.type==='DK_ADMIN_SOFT_DELETE_RECORD_RESULT'){document.getElementById('dmMessage').textContent=msg.success?'✓ Record Soft Delete అయింది.':'Delete కాలేదు: '+(msg.error||'Unknown error');if(msg.success){loadDmCandidates();loadDeletedRecords();}}
     if(msg.type==='DK_LIST_DELETED_RECORDS_RESULT'){document.getElementById('dmMessage').textContent=msg.success?'Deleted Records: '+((msg.data||[]).length):'Deleted Records Load కాలేదు: '+(msg.error||'Unknown error');if(msg.success){dmDeletedRows=msg.data||[];renderDmDeleted();}}
@@ -947,8 +956,47 @@
 
   document.querySelectorAll('[data-page="offers"]').forEach(function(link){link.addEventListener('click',function(event){event.preventDefault();showPage('offers');});});
   document.getElementById('backFromOffers').addEventListener('click',function(){showPage('dashboard');});
+  function loadOffers(){
+    document.getElementById('offerAdminMessage').textContent='Saved Offers లోడ్ అవుతున్నాయి…';
+    sendToApp('DK_LIST_OFFERS',{});
+  }
+  function renderSavedOffers(rows){
+    offerSavedRecords=Array.isArray(rows)?rows:[];
+    const root=document.getElementById('offerSavedList');root.innerHTML='';
+    if(!offerSavedRecords.length){root.appendChild(node('div','employee-empty','ఇంకా Offers Save చేయలేదు.'));return;}
+    offerSavedRecords.forEach(function(item){
+      const card=node('article','admin-record');
+      const title=node('h4','',item.offer_name||'Offer');
+      card.append(title,node('p','',(item.product_category||'—')+' · '+(item.status||'active').toUpperCase()+' · '+(item.valid_from||'')+' to '+(item.valid_to||'')));
+      if(item.offer_details)card.append(node('p','',item.offer_details));
+      if(item.poster_url){const img=document.createElement('img');img.src=item.poster_url;img.alt=(item.offer_name||'Offer')+' poster';img.style.cssText='max-width:150px;max-height:130px;object-fit:contain;border-radius:8px';card.append(img);}
+      const actions=node('div','admin-actions');
+      const edit=node('button','approve','✎ Edit');edit.type='button';edit.addEventListener('click',function(){
+        document.getElementById('offerId').value=item.id||'';
+        document.getElementById('offerName').value=item.offer_name||'';
+        document.getElementById('offerDetails').value=item.offer_details||'';
+        document.getElementById('offerCategory').value=item.product_category||'';
+        document.getElementById('offerStartDate').value=item.valid_from||'';
+        document.getElementById('offerEndDate').value=item.valid_to||'';
+        document.getElementById('offerStatus').value=item.status||'active';
+        offerPosterDataUrl=null;
+        document.getElementById('offerPosterFile').required=false;
+        document.getElementById('saveOfferButton').disabled=false;
+        document.getElementById('offerAdminMessage').textContent='Edit Mode: Poster మార్చకపోతే కొత్త Image ఎంచుకోవాల్సిన అవసరం లేదు.';
+        document.getElementById('offerName').focus();
+        if(item.poster_url){const img=document.createElement('img');img.src=item.poster_url;img.alt='Offer poster';const box=document.getElementById('offerPosterPreview');box.innerHTML='';box.append(img);}
+        showPage('offers');
+      });
+      const del=node('button','reject','Delete');del.type='button';del.addEventListener('click',function(){if(confirm('ఈ Offer‌ను Delete చేయాలా?')){document.getElementById('offerAdminMessage').textContent='Delete request పంపబడింది…';sendToApp('DK_DELETE_OFFER',{id:item.id});}});
+      actions.append(edit,del);card.append(actions);root.append(card);
+    });
+  }
   function clearOfferPreview(){
     document.getElementById('offerDraftForm').reset();
+    document.getElementById('offerId').value='';offerPosterDataUrl=null;
+    document.getElementById('offerPosterFile').required=true;
+    document.getElementById('saveOfferButton').disabled=true;
+    document.getElementById('offerAdminMessage').textContent='ముందుగా వివరాలు నింపి Preview Offer క్లిక్ చేయండి.';
     document.getElementById('offerPosterPreview').innerHTML='<div><div style="font-size:36px">🖼</div><b>Poster Preview</b><p class="sub">ఎడమవైపు Image ఎంచుకోండి</p></div>';
     document.getElementById('offerDetailsPreview').innerHTML='<h4>Offer Details ఇక్కడ కనిపిస్తాయి</h4><p>Offer Name, Category, Validity మరియు Details Preview చేయడానికి Form నింపండి.</p>';
   }
@@ -961,24 +1009,31 @@
     const end=document.getElementById('offerEndDate').value;
     const status=document.getElementById('offerStatus').value;
     const file=document.getElementById('offerPosterFile').files[0];
-    if(!name||!details||!category||!start||!end||!file){alert('అన్ని తప్పనిసరి వివరాలు నమోదు చేసి Poster ఎంచుకోండి.');return;}
+    if(!name||!details||!category||!start||!end||(!file&&!document.getElementById('offerId').value)){alert('అన్ని తప్పనిసరి వివరాలు నమోదు చేసి Poster ఎంచుకోండి.');return;}
     if(end<start){alert('Validity End Date, Start Date కంటే ముందుగా ఉండకూడదు.');return;}
-    if(!file.type.startsWith('image/')){alert('PNG, JPG లేదా WEBP Poster మాత్రమే ఎంచుకోండి.');return;}
-    const reader=new FileReader();
-    reader.onload=function(){
-      const img=document.createElement('img');img.src=reader.result;img.alt=name+' poster';
-      const poster=document.getElementById('offerPosterPreview');poster.innerHTML='';poster.appendChild(img);
+    const showPreview=function(){
+      const img=document.createElement('img');img.alt=name+' poster';
+      if(offerPosterDataUrl)img.src=offerPosterDataUrl;
+      else {const existing=offerSavedRecords.find(x=>String(x.id)===String(document.getElementById('offerId').value));if(existing?.poster_url)img.src=existing.poster_url;}
+      const poster=document.getElementById('offerPosterPreview');poster.innerHTML='';if(img.src)poster.appendChild(img);
       const card=document.getElementById('offerDetailsPreview');card.innerHTML='';
       const title=document.createElement('h4');title.textContent=name;card.appendChild(title);
       const desc=document.createElement('p');desc.textContent=details;card.appendChild(desc);
       const meta=document.createElement('div');meta.className='offer-preview-meta';
-      [category,'From: '+start,'To: '+end,status.toUpperCase()].forEach(function(value){const tag=document.createElement('span');tag.textContent=value;meta.appendChild(tag);});
-      card.appendChild(meta);
+      [category,'From: '+start,'To: '+end,status.toUpperCase()].forEach(function(value){const tag=document.createElement('span');tag.textContent=value;meta.appendChild(tag);});card.appendChild(meta);
+      document.getElementById('saveOfferButton').disabled=false;
+      document.getElementById('offerAdminMessage').textContent='Preview సిద్ధంగా ఉంది. Save Offer క్లిక్ చేయండి.';
     };
-    reader.readAsDataURL(file);
+    if(file){if(!file.type.startsWith('image/')){alert('PNG, JPG లేదా WEBP Poster మాత్రమే ఎంచుకోండి.');return;}if(file.size>5*1024*1024){alert('Poster Image 5 MB కంటే తక్కువగా ఉండాలి.');return;}const reader=new FileReader();reader.onload=function(){offerPosterDataUrl=String(reader.result||'');showPreview();};reader.onerror=function(){document.getElementById('offerAdminMessage').textContent='Image చదవలేకపోయాం. మళ్లీ ఎంచుకోండి.';};reader.readAsDataURL(file);}else showPreview();
+  });
+  document.getElementById('saveOfferButton').addEventListener('click',function(){
+    const payload={id:document.getElementById('offerId').value||null,offer_name:document.getElementById('offerName').value.trim(),offer_details:document.getElementById('offerDetails').value.trim(),product_category:document.getElementById('offerCategory').value,valid_from:document.getElementById('offerStartDate').value,valid_to:document.getElementById('offerEndDate').value,status:document.getElementById('offerStatus').value,poster_data_url:offerPosterDataUrl,poster_file_name:document.getElementById('offerPosterFile').files[0]?.name||null};
+    if(!payload.offer_name||!payload.offer_details||!payload.product_category||!payload.valid_from||!payload.valid_to){document.getElementById('offerAdminMessage').textContent='అన్ని వివరాలు తప్పనిసరి.';return;}
+    const button=this;button.disabled=true;button.textContent='Saving…';document.getElementById('offerAdminMessage').textContent='Offer Save request పంపబడుతోంది…';sendToApp('DK_SAVE_OFFER',payload);
   });
   document.getElementById('resetOfferDraft').addEventListener('click',clearOfferPreview);
   document.getElementById('clearOfferDraft').addEventListener('click',clearOfferPreview);
+  document.getElementById('refreshOffers').addEventListener('click',loadOffers);
 
   document.querySelectorAll('[data-page="menu-settings"]').forEach(function(link){link.addEventListener('click',function(event){event.preventDefault();showPage('menu-settings');});});
   document.getElementById('refreshMenuSettings').addEventListener('click',loadMenuSettings);
