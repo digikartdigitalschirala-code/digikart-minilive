@@ -3102,7 +3102,7 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD'];
       if (!supported.includes(request.type)) return;
 
 
@@ -3164,6 +3164,96 @@ export default function App() {
           }
         } catch(error) { reply(false,null,error.message||'Menu Settings operation failed'); }
         return;
+      }
+
+      // Offers & Posters: Admin-only bridge to the dedicated offers table and poster bucket.
+      if (['DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER'].includes(request.type)) {
+        const resultType = request.type + '_RESULT';
+        const reply = (success, data, error) => dashboardFrame.current?.contentWindow?.postMessage({type:resultType,requestId:request.requestId,success,data:data ?? null,error:error||null},window.location.origin);
+        if (!session || !profileState.admin) { reply(false, null, 'Admin అనుమతి అవసరం.'); return; }
+        const bucket = 'dk-offer-posters';
+        let uploadedPosterPath = null;
+        try {
+          const p = request.payload || {};
+          if (request.type === 'DK_LIST_OFFERS') {
+            const {data,error} = await supabase.from('dk_promotional_offers')
+              .select('id,offer_name,offer_details,product_category,valid_from,valid_to,status,poster_url,poster_path,created_at,updated_at')
+              .order('created_at',{ascending:false}).limit(300);
+            if (error) throw error;
+            reply(true,data||[],null);
+            return;
+          }
+          if (request.type === 'DK_SAVE_OFFER') {
+            const offerName = String(p.offer_name||'').trim();
+            const offerDetails = String(p.offer_details||'').trim();
+            const productCategory = String(p.product_category||'').trim();
+            const validFrom = String(p.valid_from||'');
+            const validTo = String(p.valid_to||'');
+            const status = p.status === 'inactive' ? 'inactive' : 'active';
+            if (!offerName || !offerDetails || !productCategory || !validFrom || !validTo) throw new Error('అన్ని Offer వివరాలు తప్పనిసరి.');
+            if (validTo < validFrom) throw new Error('Validity End Date, Start Date కంటే ముందు ఉండకూడదు.');
+            let existing = null;
+            if (p.id) {
+              const {data,error} = await supabase.from('dk_promotional_offers').select('id,poster_path').eq('id',p.id).maybeSingle();
+              if (error) throw error;
+              if (!data) throw new Error('Edit చేయాల్సిన Offer కనిపించలేదు. Refresh చేసి మళ్లీ ప్రయత్నించండి.');
+              existing = data;
+            }
+            let posterPath = existing?.poster_path || null;
+            let posterUrl = null;
+            if (p.poster_data_url) {
+              const match = String(p.poster_data_url).match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+              if (!match) throw new Error('PNG, JPG లేదా WEBP Poster మాత్రమే అనుమతి.');
+              const mimeType = match[1];
+              const base64 = match[2];
+              const binary = atob(base64);
+              if (binary.length > 5 * 1024 * 1024) throw new Error('Poster Image 5 MB కంటే తక్కువగా ఉండాలి.');
+              const bytes = new Uint8Array(binary.length);
+              for (let i=0;i<binary.length;i++) bytes[i] = binary.charCodeAt(i);
+              const extension = mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1];
+              const randomPart = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+              uploadedPosterPath = `${session.user.id}/${Date.now()}-${randomPart}.${extension}`;
+              const {error:uploadError} = await supabase.storage.from(bucket).upload(uploadedPosterPath,new Blob([bytes],{type:mimeType}),{contentType:mimeType,upsert:false});
+              if (uploadError) throw uploadError;
+              posterPath = uploadedPosterPath;
+            }
+            if (!posterPath) throw new Error('Promotional Poster ఎంచుకోండి.');
+            const {data:publicData} = supabase.storage.from(bucket).getPublicUrl(posterPath);
+            posterUrl = publicData?.publicUrl || null;
+            if (!posterUrl) throw new Error('Poster URL తయారు కాలేదు.');
+            const values = {offer_name:offerName,offer_details:offerDetails,product_category:productCategory,valid_from:validFrom,valid_to:validTo,status,poster_url:posterUrl,poster_path:posterPath,updated_at:new Date().toISOString()};
+            let query = p.id
+              ? supabase.from('dk_promotional_offers').update(values).eq('id',p.id)
+              : supabase.from('dk_promotional_offers').insert({...values,created_by:session.user.id});
+            const {data,error} = await query.select('id,offer_name,offer_details,product_category,valid_from,valid_to,status,poster_url,poster_path,created_at,updated_at').single();
+            if (error) throw error;
+            if (p.id && uploadedPosterPath && existing?.poster_path && existing.poster_path !== uploadedPosterPath) {
+              await supabase.storage.from(bucket).remove([existing.poster_path]);
+            }
+            reply(true,data,null);
+            return;
+          }
+          if (request.type === 'DK_DELETE_OFFER') {
+            if (!p.id) throw new Error('Delete చేయాల్సిన Offer ఎంచుకోండి.');
+            const {data:existing,error:readError} = await supabase.from('dk_promotional_offers').select('id,poster_path').eq('id',p.id).maybeSingle();
+            if (readError) throw readError;
+            if (!existing) throw new Error('Offer ఇప్పటికే Delete అయింది లేదా కనిపించడం లేదు.');
+            const {error} = await supabase.from('dk_promotional_offers').delete().eq('id',p.id);
+            if (error) throw error;
+            if (existing.poster_path) {
+              const {error:storageError} = await supabase.storage.from(bucket).remove([existing.poster_path]);
+              if (storageError) console.warn('Offer deleted; poster cleanup needs attention:',storageError.message);
+            }
+            reply(true,{id:p.id},null);
+            return;
+          }
+        } catch (error) {
+          if (uploadedPosterPath) {
+            try { await supabase.storage.from(bucket).remove([uploadedPosterPath]); } catch (_) {}
+          }
+          reply(false,null,error.message||'Offers operation failed');
+          return;
+        }
       }
 
       if (request.type === 'DK_LIST_SERVICE_CENTERS') {
