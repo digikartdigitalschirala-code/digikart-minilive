@@ -83,10 +83,17 @@
 /* Admin Data Management */
 .data-management-view{display:none;padding:26px 28px 36px}.data-management-view.show{display:block}.dm-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.dm-toolbar{display:flex;gap:9px;flex-wrap:wrap;align-items:end;margin:12px 0}.dm-toolbar label{font-size:12px;font-weight:700;color:#34425d;display:grid;gap:5px}.dm-toolbar select,.dm-toolbar input{min-width:150px;padding:10px;border:1px solid var(--line);border-radius:9px;font:inherit;background:#fff}.dm-filterbar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 12px;padding:10px;background:#f6f8fc;border:1px solid #e5eaf2;border-radius:10px}.dm-filterbar input{min-width:150px;flex:1;padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}.dm-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;margin-top:8px}.dm-detail{padding:7px 8px;border-radius:7px;background:#f7f9fc;font-size:11px;overflow-wrap:anywhere}.dm-detail b{display:block;color:#68758a;font-size:10px;margin-bottom:2px}.dm-section-title{font-weight:800;font-size:12px;color:#33415c;margin:12px 0 6px}.dm-count{font-size:12px;color:#56647a;margin:8px 0}.dm-json{max-height:110px}@media(max-width:520px){.dm-detail-grid{grid-template-columns:1fr}}.dm-record{border:1px solid var(--line);border-radius:11px;padding:12px;margin:9px 0;background:#fff}.dm-record h4{margin:0 0 6px;font-size:13px}.dm-record p{margin:4px 0;color:var(--muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere}.dm-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}.dm-actions button{border:0;border-radius:8px;padding:8px 11px;font-weight:750;cursor:pointer}.dm-delete{background:#fff0f0;color:#a12626}.dm-restore{background:#e8f7ee;color:#176b43}.dm-json{font:11px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8fc;padding:8px;border-radius:7px;max-height:130px;overflow:auto}@media(max-width:800px){.dm-grid{grid-template-columns:1fr}.data-management-view{padding:20px 14px 90px}}
 
+
+/* Offers & Posters admin page (UI stage; Supabase bridge is added in the next App.jsx update) */
+.offers-admin-view{display:none;padding:26px 28px 90px}.offers-admin-view.show{display:block}
+.offer-layout{display:grid;grid-template-columns:minmax(280px,.9fr) minmax(320px,1.1fr);gap:14px}
+.offer-field{display:grid;gap:6px;margin:11px 0}.offer-field label{font-size:12px;font-weight:750;color:#34425d}.offer-field input,.offer-field textarea,.offer-field select{width:100%;padding:10px 11px;border:1px solid var(--line);border-radius:9px;font:inherit;background:#fff}.offer-field textarea{min-height:88px;resize:vertical}
+.offer-poster-preview{min-height:210px;border:1px dashed #b9c8df;border-radius:12px;background:#f7f9fd;display:grid;place-items:center;overflow:hidden;color:#71809b;text-align:center;padding:12px}.offer-poster-preview img{max-width:100%;max-height:340px;object-fit:contain;border-radius:8px}.offer-preview-card{border:1px solid var(--line);border-radius:13px;padding:13px;background:#fff;margin-top:10px}.offer-preview-card h4{margin:0 0 6px;color:#17366f}.offer-preview-card p{font-size:12px;color:#5d6b82;line-height:1.55;margin:5px 0}.offer-preview-meta{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}.offer-preview-meta span{font-size:10px;padding:4px 8px;border-radius:20px;background:#eef4ff;color:#24508a;font-weight:700}.offer-ui-note{padding:11px 13px;background:#fff8e8;color:#80520a;border:1px solid #f1dfb8;border-radius:10px;font-size:12px;line-height:1.6;margin:12px 0}
+@media(max-width:800px){.offers-admin-view{padding:20px 14px 90px}.offer-layout{grid-template-columns:1fr}}
 </style>
 </head>
 <body><div class="app">
-<aside class="sidebar"><div class="brand"><div class="brandmark">DK</div><div><b>Digi Kart Digitals</b><small>Lead & Sales Management System</small></div></div><nav class="nav"><a data-menu-key="dashboard" class="active" href="#" data-page="dashboard"><span class="ico">▦</span> Dashboard</a><a data-menu-key="customers" href="#"><span class="ico">♙</span> Customers</a><a data-menu-key="leads" href="#"><span class="ico">⚑</span> Leads & Enquiries</a><a data-menu-key="followups" href="#"><span class="ico">☎</span> Follow-ups</a><a data-menu-key="sales" href="#"><span class="ico">🛒</span> Sales & Payments</a><a data-menu-key="incentives" href="#"><span class="ico">🎁</span> Incentives</a><a data-menu-key="service-records" href="#"><span class="ico">🛠</span> Service Records</a><a data-menu-key="installation" href="#"><span class="ico">▣</span> Installation</a><a data-menu-key="service-centers" href="#" data-page="service-centers"><span class="ico">☎</span> Service Centers</a><a data-menu-key="campaigns" href="#"><span class="ico">♧</span> Campaigns</a><a data-menu-key="employees" href="#" data-page="employees"><span class="ico">♟</span> Employees (HR)</a><a data-menu-key="reopens" href="#" data-page="reopens"><span class="ico">↻</span> Lead Reopen Approvals</a><a data-menu-key="data-management" href="#" data-page="data-management"><span class="ico">▤</span> Data Management</a><a data-menu-key="products" href="#" data-page="products"><span class="ico">▣</span> Product & Incentive Setup</a><a data-menu-key="notifications-history" href="#" data-page="notifications"><span class="ico">♧</span> Notifications & History</a><a data-menu-key="team-chat-moderation" href="#" data-page="team-chat"><span class="ico">☏</span> Team Chat Moderation</a><a data-menu-key="attendance" href="#"><span class="ico">▦</span> Attendance & Salary</a><a data-menu-key="reports" href="#"><span class="ico">▤</span> Reports & Analytics</a><a data-menu-key="training" href="#"><span class="ico">◉</span> Training & Motivation</a><a data-menu-key="team-chat" href="#"><span class="ico">☏</span> Team Chat</a><a data-menu-key="notifications" href="#"><span class="ico">♧</span> Notifications</a><a data-menu-key="menu-settings" href="#" data-page="menu-settings"><span class="ico">⚙</span> Menu Management</a></nav><div class="sidefoot">Digi Kart Digitals · Corporate Workspace<br>Responsive UI Concept</div></aside>
+<aside class="sidebar"><div class="brand"><div class="brandmark">DK</div><div><b>Digi Kart Digitals</b><small>Lead & Sales Management System</small></div></div><nav class="nav"><a data-menu-key="dashboard" class="active" href="#" data-page="dashboard"><span class="ico">▦</span> Dashboard</a><a data-menu-key="customers" href="#"><span class="ico">♙</span> Customers</a><a data-menu-key="leads" href="#"><span class="ico">⚑</span> Leads & Enquiries</a><a data-menu-key="followups" href="#"><span class="ico">☎</span> Follow-ups</a><a data-menu-key="sales" href="#"><span class="ico">🛒</span> Sales & Payments</a><a data-menu-key="incentives" href="#"><span class="ico">🎁</span> Incentives</a><a data-menu-key="service-records" href="#"><span class="ico">🛠</span> Service Records</a><a data-menu-key="installation" href="#"><span class="ico">▣</span> Installation</a><a data-menu-key="service-centers" href="#" data-page="service-centers"><span class="ico">☎</span> Service Centers</a><a data-menu-key="campaigns" href="#"><span class="ico">♧</span> Campaigns</a><a data-menu-key="offers" href="#" data-page="offers"><span class="ico">🖼</span> Offers & Posters</a><a data-menu-key="employees" href="#" data-page="employees"><span class="ico">♟</span> Employees (HR)</a><a data-menu-key="reopens" href="#" data-page="reopens"><span class="ico">↻</span> Lead Reopen Approvals</a><a data-menu-key="data-management" href="#" data-page="data-management"><span class="ico">▤</span> Data Management</a><a data-menu-key="products" href="#" data-page="products"><span class="ico">▣</span> Product & Incentive Setup</a><a data-menu-key="notifications-history" href="#" data-page="notifications"><span class="ico">♧</span> Notifications & History</a><a data-menu-key="team-chat-moderation" href="#" data-page="team-chat"><span class="ico">☏</span> Team Chat Moderation</a><a data-menu-key="attendance" href="#"><span class="ico">▦</span> Attendance & Salary</a><a data-menu-key="reports" href="#"><span class="ico">▤</span> Reports & Analytics</a><a data-menu-key="training" href="#"><span class="ico">◉</span> Training & Motivation</a><a data-menu-key="team-chat" href="#"><span class="ico">☏</span> Team Chat</a><a data-menu-key="notifications" href="#"><span class="ico">♧</span> Notifications</a><a data-menu-key="menu-settings" href="#" data-page="menu-settings"><span class="ico">⚙</span> Menu Management</a></nav><div class="sidefoot">Digi Kart Digitals · Corporate Workspace<br>Responsive UI Concept</div></aside>
 <main class="main"><header class="topbar"><div class="brandmobile"><div class="brandmark">DK</div>Digi Kart Digitals</div><div class="search">⌕ &nbsp; Search customer, lead, sale, service, IMEI…</div><div class="topright"><button class="circlebtn">＋</button><button class="circlebtn">♧<span class="dot">12</span></button><button class="circlebtn">▤<span class="dot" style="background:#0b9d58">3</span></button><div class="profile"><img src="admin-avatar.png" alt="Admin profile"><span>Admin<br><small style="color:#8290a6;font-weight:500">Super Admin</small></span>⌄</div></div></header>
 <section class="content" id="dashboardView"><div class="welcome"><div><div class="eyebrow">Business Overview / Admin Workspace</div><h1>శుభోదయం, Admin 👋</h1><p>మీ వ్యాపార పనితీరు – ఈరోజు ముఖ్యమైన వివరాలు</p></div><div class="filters"><button class="filter">⌂ &nbsp; Main Store ▾</button><button class="filter">▦ &nbsp; ఈ నెల ▾</button></div></div>
 <div class="hero"><div><h2>ఈరోజు మీ ప్రయత్నమే<br>రేపటి విజయానికి మెట్టుదారి!</h2><p>లక్ష్యంపై దృష్టి పెట్టండి · ప్రతి కస్టమర్‌తో మంచి అనుభవం సృష్టించండి</p></div><div class="hero-tag">మోటివేషన్ · రోజువారీ సందేశం</div></div>
@@ -207,6 +214,32 @@
  <div style="margin-top:14px"><button class="employee-btn secondary" id="backFromProducts" type="button">← Dashboard</button></div>
 </section>
 
+<section class="offers-admin-view" id="offersAdminView" aria-label="Offers and Posters Management">
+ <div class="employee-head"><div><h2>🖼 Offers & Posters Management</h2><p>ప్రస్తుత Promotional Posters, Offer Details మరియు Validity నిర్వహణ</p></div><button class="employee-btn secondary" id="clearOfferDraft" type="button">↻ Clear Form</button></div>
+ <div class="offer-ui-note"><b>దశ 1 – Design Preview:</b> ఈ ఫైల్‌లో Admin Offers UI మాత్రమే సిద్ధం చేశాం. Save / Edit / Delete ను Supabase‌కు అనుసంధానం చేసే పని తదుపరి App.jsx ఫైల్‌లో చేస్తాం. ఇప్పటి Preview Database‌లో సేవ్ కాదు.</div>
+ <div class="offer-layout">
+  <div class="employee-panel">
+   <h3 style="margin:0 0 8px">＋ Add / Edit Offer</h3>
+   <form id="offerDraftForm">
+    <div class="offer-field"><label for="offerName">Offer Name *</label><input id="offerName" required maxlength="120" placeholder="ఉదా: Smart TV Festival Offer"></div>
+    <div class="offer-field"><label for="offerDetails">Offer Details *</label><textarea id="offerDetails" required maxlength="1200" placeholder="Offer వివరాలు, ధర, ఉచిత బహుమతులు, షరతులు..."></textarea></div>
+    <div class="offer-field"><label for="offerCategory">Product / Category *</label><select id="offerCategory" required><option value="">Select Category</option><option>TV</option><option>AC</option><option>Refrigerator</option><option>Washing Machine</option><option>Cooler</option><option>Kitchen Appliances</option><option>Other</option></select></div>
+    <div class="offer-field"><label for="offerStartDate">Validity Start Date *</label><input id="offerStartDate" type="date" required></div>
+    <div class="offer-field"><label for="offerEndDate">Validity End Date *</label><input id="offerEndDate" type="date" required></div>
+    <div class="offer-field"><label for="offerStatus">Status</label><select id="offerStatus"><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
+    <div class="offer-field"><label for="offerPosterFile">Promotional Poster (Image) *</label><input id="offerPosterFile" type="file" accept="image/png,image/jpeg,image/webp" required></div>
+    <div class="admin-actions"><button class="employee-btn" type="submit">Preview Offer</button><button class="employee-btn secondary" id="resetOfferDraft" type="button">Reset</button></div>
+   </form>
+  </div>
+  <div class="employee-panel">
+   <div class="cardtitle"><h3>Poster & Offer Preview</h3><span class="sub">Mobile / Desktop preview</span></div>
+   <div class="offer-poster-preview" id="offerPosterPreview"><div><div style="font-size:36px">🖼</div><b>Poster Preview</b><p class="sub">ఎడమవైపు Image ఎంచుకోండి</p></div></div>
+   <div class="offer-preview-card" id="offerDetailsPreview"><h4>Offer Details ఇక్కడ కనిపిస్తాయి</h4><p>Offer Name, Category, Validity మరియు Details Preview చేయడానికి Form నింపండి.</p></div>
+  </div>
+ </div>
+ <div style="margin-top:14px"><button class="employee-btn secondary" id="backFromOffers" type="button">← Dashboard</button></div>
+</section>
+
 <section class="menu-settings-view" id="menuSettingsView" aria-label="Sidebar Menu Management">
  <div class="employee-head"><div><h2>⚙ Admin Sidebar Menu Management</h2><p>Admin Sidebar‌లో అవసరమైన Menuలను మాత్రమే చూపించండి. Hide చేసినవి తిరిగి Unhide చేయవచ్చు.</p></div><button class="employee-btn secondary" id="refreshMenuSettings" type="button">↻ Refresh</button></div>
  <div class="employee-panel">
@@ -321,6 +354,7 @@
   const teamChatAdminView = document.getElementById('teamChatAdminView');
   const menuSettingsView = document.getElementById('menuSettingsView');
   const dataManagementView = document.getElementById('dataManagementView');
+  const offersAdminView = document.getElementById('offersAdminView');
   const serviceCenterList = document.getElementById('serviceCenterList');
   const serviceCenterMessage = document.getElementById('serviceCenterMessage');
   let serviceCenterRecords = [];
@@ -400,7 +434,7 @@
   function loadNotificationEmployees(){sendToApp('DK_LIST_EMPLOYEES',{});}
   function renderAdminNotifications(rows){const root=document.getElementById('adminNotificationList');root.innerHTML='';if(!rows||!rows.length){root.appendChild(node('div','employee-empty','గత 30 రోజుల్లో Notifications లేవు.'));return;}rows.forEach(r=>{const card=node('article','admin-record');card.append(node('h4','',r.title));card.append(node('p','',r.message));card.append(node('p','','To: '+(r.target_employee_id||'All Employees')+' · '+new Date(r.created_at).toLocaleString('en-IN')));root.appendChild(card);});}
   function showPage(page){
-    if(!dashboard || !employees || !reopens || !serviceCenterView || !productAdminView || !notificationAdminView || !teamChatAdminView || !menuSettingsView || !dataManagementView) return;
+    if(!dashboard || !employees || !reopens || !serviceCenterView || !productAdminView || !notificationAdminView || !teamChatAdminView || !menuSettingsView || !dataManagementView || !offersAdminView) return;
     dashboard.style.display = page === 'dashboard' ? '' : 'none';
     employees.classList.toggle('show', page === 'employees');
     reopens.classList.toggle('show', page === 'reopens');
@@ -410,6 +444,7 @@
     teamChatAdminView.classList.toggle('show', page === 'team-chat');
     menuSettingsView.classList.toggle('show', page === 'menu-settings');
     dataManagementView.classList.toggle('show', page === 'data-management');
+    offersAdminView.classList.toggle('show', page === 'offers');
     document.querySelectorAll('.nav a[data-page]').forEach(function(link){
       link.classList.toggle('active', link.dataset.page === page);
     });
@@ -430,7 +465,7 @@
   const adminMenuItems = [
     ['customers','Customers'],['leads','Leads & Enquiries'],['followups','Follow-ups'],
     ['sales','Sales & Payments'],['incentives','Incentives'],['service-records','Service Records'],
-    ['installation','Installation'],['service-centers','Service Centers'],['campaigns','Campaigns'],
+    ['installation','Installation'],['service-centers','Service Centers'],['campaigns','Campaigns'],['offers','Offers & Posters'],
     ['employees','Employees (HR)'],['reopens','Lead Reopen Approvals'],['data-management','Data Management'],['products','Product & Incentive Setup'],
     ['notifications-history','Notifications & History'],['team-chat-moderation','Team Chat Moderation'],
     ['attendance','Attendance & Salary'],['reports','Reports & Analytics'],['training','Training & Motivation'],
@@ -910,6 +945,41 @@
   document.querySelectorAll('[data-page="team-chat"]').forEach(function(link){link.addEventListener('click',function(event){event.preventDefault();showPage('team-chat');});});
   document.getElementById('refreshAdminChat').addEventListener('click',loadAdminChat);document.getElementById('backFromAdminChat').addEventListener('click',function(){showPage('dashboard');});
 
+  document.querySelectorAll('[data-page="offers"]').forEach(function(link){link.addEventListener('click',function(event){event.preventDefault();showPage('offers');});});
+  document.getElementById('backFromOffers').addEventListener('click',function(){showPage('dashboard');});
+  function clearOfferPreview(){
+    document.getElementById('offerDraftForm').reset();
+    document.getElementById('offerPosterPreview').innerHTML='<div><div style="font-size:36px">🖼</div><b>Poster Preview</b><p class="sub">ఎడమవైపు Image ఎంచుకోండి</p></div>';
+    document.getElementById('offerDetailsPreview').innerHTML='<h4>Offer Details ఇక్కడ కనిపిస్తాయి</h4><p>Offer Name, Category, Validity మరియు Details Preview చేయడానికి Form నింపండి.</p>';
+  }
+  document.getElementById('offerDraftForm').addEventListener('submit',function(event){
+    event.preventDefault();
+    const name=document.getElementById('offerName').value.trim();
+    const details=document.getElementById('offerDetails').value.trim();
+    const category=document.getElementById('offerCategory').value;
+    const start=document.getElementById('offerStartDate').value;
+    const end=document.getElementById('offerEndDate').value;
+    const status=document.getElementById('offerStatus').value;
+    const file=document.getElementById('offerPosterFile').files[0];
+    if(!name||!details||!category||!start||!end||!file){alert('అన్ని తప్పనిసరి వివరాలు నమోదు చేసి Poster ఎంచుకోండి.');return;}
+    if(end<start){alert('Validity End Date, Start Date కంటే ముందుగా ఉండకూడదు.');return;}
+    if(!file.type.startsWith('image/')){alert('PNG, JPG లేదా WEBP Poster మాత్రమే ఎంచుకోండి.');return;}
+    const reader=new FileReader();
+    reader.onload=function(){
+      const img=document.createElement('img');img.src=reader.result;img.alt=name+' poster';
+      const poster=document.getElementById('offerPosterPreview');poster.innerHTML='';poster.appendChild(img);
+      const card=document.getElementById('offerDetailsPreview');card.innerHTML='';
+      const title=document.createElement('h4');title.textContent=name;card.appendChild(title);
+      const desc=document.createElement('p');desc.textContent=details;card.appendChild(desc);
+      const meta=document.createElement('div');meta.className='offer-preview-meta';
+      [category,'From: '+start,'To: '+end,status.toUpperCase()].forEach(function(value){const tag=document.createElement('span');tag.textContent=value;meta.appendChild(tag);});
+      card.appendChild(meta);
+    };
+    reader.readAsDataURL(file);
+  });
+  document.getElementById('resetOfferDraft').addEventListener('click',clearOfferPreview);
+  document.getElementById('clearOfferDraft').addEventListener('click',clearOfferPreview);
+
   document.querySelectorAll('[data-page="menu-settings"]').forEach(function(link){link.addEventListener('click',function(event){event.preventDefault();showPage('menu-settings');});});
   document.getElementById('refreshMenuSettings').addEventListener('click',loadMenuSettings);
   document.getElementById('saveMenuSettings').addEventListener('click',saveMenuSettings);
@@ -939,7 +1009,7 @@
   let initialAdminPage = 'dashboard';
   try {
     const savedAdminPage = sessionStorage.getItem('dk_admin_dashboard_last_page');
-    const allowedAdminPages = ['dashboard','employees','reopens','service-centers','products','notifications','team-chat','data-management','menu-settings'];
+    const allowedAdminPages = ['dashboard','employees','reopens','service-centers','products','notifications','team-chat','data-management','menu-settings','offers'];
     if (allowedAdminPages.includes(savedAdminPage)) initialAdminPage = savedAdminPage;
   } catch (e) {}
   showPage(initialAdminPage);
