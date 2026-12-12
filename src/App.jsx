@@ -3432,7 +3432,7 @@ export default function App() {
             const values = {category_name:categoryName,is_visible_to_employees:p.is_visible_to_employees !== false,is_active:p.is_active !== false,updated_at:new Date().toISOString()};
             const query = p.id
               ? supabase.from('dk_offer_categories').update(values).eq('id',p.id)
-              : supabase.from('dk_offer_categories').insert({...values,created_by:employeeId});
+              : supabase.from('dk_offer_categories').insert(values);
             const {data,error} = await query.select('id,category_name,sort_order,is_active,is_visible_to_employees,created_at,updated_at').single();
             if (error) throw error;
             reply(true,data,null); return;
@@ -3470,7 +3470,7 @@ export default function App() {
               if (error) throw error;
               productId = data.id;
             } else {
-              const {data,error} = await supabase.from('dk_offer_products').insert({...values,created_by:employeeId}).select('id').single();
+              const {data,error} = await supabase.from('dk_offer_products').insert(values).select('id').single();
               if (error) throw error;
               productId = data.id;
             }
