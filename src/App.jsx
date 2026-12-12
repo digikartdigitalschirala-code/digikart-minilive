@@ -272,8 +272,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     const offerName = clean(offer.offer_name) || 'Special Offer';
     const offerDetails = clean(offer.offer_details) || 'మరిన్ని వివరాలకు మమ్మల్ని సంప్రదించండి.';
     const category = clean(offer.product_category) || 'Other';
-    const from = clean(offer.valid_from);
-    const to = clean(offer.valid_to);
+    const formatOfferDate = value => {
+      const raw = clean(value);
+      const match = raw.match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
+      return match ? `${match[3]}-${match[2]}-${match[1]}` : raw;
+    };
+    const from = formatOfferDate(offer.valid_from);
+    const to = formatOfferDate(offer.valid_to);
     return [
       '*🙏 నమస్కారం అండి,*',
       '',
@@ -291,8 +296,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       '━━━━━━━━━━━━━━',
       '*📍 CONTACT DETAILS*',
       '*Digi Kart Digitals*',
-      'నల్లగాంబమ్మ ఎదురుగా, సంత బజార్, చీరాల',
-      '*PIN:* 523155',
+      'నల్ల గాంధీ బొమ్మ ఎదురుగా, సంత బజార్, చీరాల-523155',
+      
       '*📞 Phone:* 9347483456',
       '━━━━━━━━━━━━━━',
       '',
