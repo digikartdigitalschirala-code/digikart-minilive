@@ -122,6 +122,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [employeeOffers, setEmployeeOffers] = useState([]);
   const [employeeOffersBusy, setEmployeeOffersBusy] = useState(false);
   const [employeeOffersError, setEmployeeOffersError] = useState('');
+  const [offerSharePhones, setOfferSharePhones] = useState({});
+  const [offerShareFeedback, setOfferShareFeedback] = useState({});
   const [installationServiceBusyId, setInstallationServiceBusyId] = useState('');
 
   const [exchanges, setExchanges] = useState([]);
@@ -265,25 +267,65 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     }
   }
 
+  function offerShareMessage(offer, customerName='Customer') {
+    return [
+      `నమస్కారం ${customerName} గారు,`,
+      'Digi Kart Digitals నుండి మీకు సంబంధించిన Offer:',
+      offer.offer_name || 'Special Offer',
+      offer.offer_details || '',
+      `Product Category: ${offer.product_category || 'Other'}`,
+      `Validity: ${offer.valid_from || ''} to ${offer.valid_to || ''}`,
+      'మరిన్ని వివరాలకు Digi Kart Digitals‌ను సంప్రదించండి.'
+    ].filter(Boolean).join('\\n');
+  }
+
+  async function shareOfferPosterImage(offer, customerName='Customer') {
+    if (!offer?.poster_url) {
+      setNotice('ఈ Offerకు Poster Image లేదు.');
+      return;
+    }
+    const text = offerShareMessage(offer, customerName);
+    try {
+      const response = await fetch(offer.poster_url);
+      if (!response.ok) throw new Error('Poster download failed');
+      const blob = await response.blob();
+      const mime = blob.type || 'image/jpeg';
+      const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+      const file = new File([blob], `DigiKart-Offer-${offer.id}.${ext}`, {type:mime});
+      if (navigator.share && navigator.canShare && navigator.canShare({files:[file]})) {
+        await navigator.share({files:[file],title:offer.offer_name || 'Digi Kart Digitals Offer',text});
+      } else {
+        const objectUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl; anchor.download = file.name; anchor.click();
+        setTimeout(()=>URL.revokeObjectURL(objectUrl),1500);
+        setNotice('Poster Download అయింది. WhatsAppలో Attach చేసి Description పంపండి.');
+      }
+    } catch (error) {
+      if (error?.name !== 'AbortError') setNotice('Poster Image Share కాలేదు. మళ్లీ ప్రయత్నించండి లేదా Posterను Download చేసి WhatsAppలో Attach చేయండి.');
+    }
+  }
+
+  function shareOfferToPhone(offer, rawPhone, customerName='Customer') {
+    const digits = phoneDigits(rawPhone || '');
+    if (!/^\\d{10}$/.test(digits)) {
+      setNotice('దయచేసి సరైన 10 అంకెల Customer WhatsApp Number నమోదు చేయండి.');
+      return;
+    }
+    const whatsappNumber = `91${digits}`;
+    const message = offerShareMessage(offer, customerName);
+    const url = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setNotice('Customer WhatsApp Chat తెరిచింది. అదే Offer Posterను క్రింది Share Poster Image బటన్ ద్వారా Attach చేసి పంపండి.');
+  }
+
   function shareOfferWithFollowupCustomer(lead, customer, offer) {
     const rawPhone = phoneDigits(customer?.mobile_number || '');
     if (!rawPhone) {
-      setNotice('ఈ Customer‌కు Mobile Number నమోదు కాలేదు. Offer WhatsApp‌లో Share చేయలేము.');
+      setNotice('ఈ Customer‌కు Mobile Number నమోదు కాలేదు. Number నమోదు చేసి Offer Share చేయండి.');
       return;
     }
-    const whatsappNumber = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
-    const message = [
-      `నమస్కారం ${customer?.full_name || 'Customer'} గారు,`,
-      'Digi Kart Digitals నుండి మీకు కావలసిన Product‌కు సంబంధించిన Offer వివరాలు:',
-      offer.offer_name || 'Special Offer',
-      offer.offer_details || '',
-      `Product Category: ${offer.product_category || lead?.product_category || 'Other'}`,
-      `Validity: ${offer.valid_from || ''} to ${offer.valid_to || ''}`,
-      offer.poster_url ? `Offer Poster: ${offer.poster_url}` : '',
-      'మరిన్ని వివరాలకు Digi Kart Digitals‌ను సంప్రదించండి.'
-    ].filter(Boolean).join('\n');
-    const url = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    shareOfferToPhone(offer, rawPhone, customer?.full_name || 'Customer');
   }
 
   // Offer-share category choices come only from currently active, in-date Admin offers.
@@ -2218,7 +2260,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <h4 style={{margin:'12px 0 6px',color:'#17366f',fontSize:16}}>{offer.offer_name}</h4>
               <p style={{whiteSpace:'pre-wrap',fontSize:13,lineHeight:1.6,color:'#475467',margin:'5px 0 10px'}}>{offer.offer_details}</p>
               <div style={{display:'flex',gap:6,flexWrap:'wrap',fontSize:11,color:'#52627c'}}><span style={{background:'#eef4ff',padding:'5px 8px',borderRadius:20}}>{offer.product_category||'Other'}</span><span style={{background:'#eef4ff',padding:'5px 8px',borderRadius:20}}>Valid: {offer.valid_from} – {offer.valid_to}</span></div>
-              <a href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target='_blank' rel='noopener noreferrer' style={{display:'block',textAlign:'center',marginTop:12,padding:'10px 12px',borderRadius:9,background:'#16834a',color:'#fff',fontWeight:800,textDecoration:'none'}}>Share Offer on WhatsApp</a>
+              <button type='button' onClick={()=>shareOfferPosterImage(offer)} style={{display:'block',width:'100%',textAlign:'center',marginTop:12,padding:'10px 12px',border:0,borderRadius:9,background:'#16834a',color:'#fff',fontWeight:800}}>📤 Direct Share Poster + Description</button>
+              <div style={{marginTop:10}}>
+                <label style={{display:'block',fontSize:12,fontWeight:800,color:'#344054',marginBottom:5}}>Customer WhatsApp Number</label>
+                <input inputMode='numeric' maxLength={10} placeholder='Enter 10 digit mobile number' value={offerSharePhones[offer.id]||''} onChange={e=>setOfferSharePhones(v=>({...v,[offer.id]:e.target.value.replace(/\D/g,'').slice(0,10)}))} style={{...field,width:'100%',boxSizing:'border-box'}}/>
+                <button type='button' onClick={()=>shareOfferToPhone(offer,offerSharePhones[offer.id])} style={{display:'block',width:'100%',textAlign:'center',marginTop:7,padding:'10px 12px',border:0,borderRadius:9,background:'#0b8065',color:'#fff',fontWeight:800}}>📱 Share to Entered Number</button>
+                <button type='button' onClick={()=>shareOfferPosterImage(offer)} style={{display:'block',width:'100%',textAlign:'center',marginTop:7,padding:'9px 12px',border:0,borderRadius:9,background:'#475569',color:'#fff',fontWeight:800}}>🖼️ Share Poster Image</button>
+              </div>
             </article>;
           })}
         </div>
@@ -2349,7 +2397,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                   <b style={{display:'block',fontSize:13,color:'#174b3e',marginTop:5}}>{offer.offer_name}</b>
                   <p style={{fontSize:12,color:'#52675f',whiteSpace:'pre-wrap',margin:'5px 0'}}>{offer.offer_details}</p>
                   <div style={{fontSize:10,color:'#64756f',marginBottom:8}}>{offer.product_category||'Other'} · {offer.valid_from} to {offer.valid_to}</div>
-                  <button type='button' onClick={()=>shareOfferWithFollowupCustomer(lead,customer,offer)} style={{...btn,display:'block',width:'100%',background:'#16834a'}}>Share to {phoneDigits(phone).slice(-4)} on WhatsApp</button>
+                  <button type='button' onClick={()=>shareOfferPosterImage(offer,customer.full_name||'Customer')} style={{...btn,display:'block',width:'100%',background:'#16834a'}}>📤 Direct Share Poster + Description</button>
+                  <div style={{marginTop:8}}>
+                    <label style={{display:'block',fontSize:11,fontWeight:800,color:'#24594d',marginBottom:4}}>Customer WhatsApp Number</label>
+                    <input inputMode='numeric' maxLength={10} placeholder='10 digit mobile number' value={offerSharePhones[offer.id] ?? phoneDigits(phone)} onChange={e=>setOfferSharePhones(v=>({...v,[offer.id]:e.target.value.replace(/\\D/g,'').slice(0,10)}))} style={{...field,width:'100%',boxSizing:'border-box'}}/>
+                    <button type='button' onClick={()=>shareOfferToPhone(offer,offerSharePhones[offer.id] ?? phoneDigits(phone),customer.full_name||'Customer')} style={{...btn,display:'block',width:'100%',marginTop:6,background:'#0b8065'}}>📱 Share to Entered Number</button>
+                    <button type='button' onClick={()=>shareOfferPosterImage(offer,customer.full_name||'Customer')} style={{...btn,display:'block',width:'100%',marginTop:6,background:'#475569'}}>🖼️ Share Poster Image</button>
+                  </div>
                 </article>)}</div> : <div style={{marginTop:9,padding:10,background:'#fff',borderRadius:9,color:'#667085',fontSize:12}}>ఈ Categoryకి ప్రస్తుతం Active Offer లేదు. Admin Offers & Posters‌లో ఈ Categoryకి Offer జోడించాలి.</div>;
               })()}
             </div>}
