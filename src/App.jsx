@@ -176,6 +176,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [leadMobileSearching, setLeadMobileSearching] = useState(false);
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
   const [rescheduleDrafts, setRescheduleDrafts] = useState({});
+  const [rescheduleHistoryPreview, setRescheduleHistoryPreview] = useState(null);
   const [expandedFollowupLead, setExpandedFollowupLead] = useState({});
   const [offerShareLeadId, setOfferShareLeadId] = useState('');
   const [offerShareCategoryByLead, setOfferShareCategoryByLead] = useState({});
@@ -2572,10 +2573,24 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               })()}
             </div>}
             <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:11,alignItems:'center',paddingTop:10,borderTop:'1px solid #edf0f4'}}>
-              <input type="datetime-local" value={draft} onChange={e=>setRescheduleDrafts(v=>({...v,[f.id]:e.target.value}))} style={{...field,maxWidth:260}} aria-label={f.status==='completed'?'Completed follow-up ను Pendingగా మార్చడానికి కొత్త తేదీ మరియు సమయం':'Reschedule date and time'}/>
+              <input type="datetime-local" value={draft} onChange={e=>{const value=e.target.value;setRescheduleDrafts(v=>({...v,[f.id]:value}));setRescheduleHistoryPreview(value?{followupId:f.id,leadId:f.lead_id,scheduledAt:value}:null);}} style={{...field,maxWidth:260}} aria-label={f.status==='completed'?'Completed follow-up ను Pendingగా మార్చడానికి కొత్త తేదీ మరియు సమయం':'Reschedule date and time'}/>
               <button type="button" disabled={busy||!draft} onClick={()=>rescheduleFollowup(f)} style={{...btn,background:f.status==='completed'?'#087e70':'#244f91'}}>{f.status==='completed'?'↻ Move to Pending':'Reschedule'}</button>
               {f.status==='completed'&&<span style={{fontSize:11,color:'#64748b'}}>పాత Record IDనే Update చేస్తుంది; కొత్త Duplicate Record సృష్టించదు.</span>}
             </div>
+            {rescheduleHistoryPreview?.followupId===f.id&&(()=>{
+              const lastAttempt=leadContactAttempts(f.lead_id).slice().sort((a,b)=>new Date(b.attempted_at||0)-new Date(a.attempted_at||0))[0];
+              const detail=lastAttempt?interactionForAttempt(lastAttempt.id):{};
+              const showValue=value=>String(value??'').trim().replaceAll('_',' ')||'—';
+              const detailRows=[['Customer Response',detail.customer_response],['Interest Level',detail.interest_level],['Required Product',detail.required_product],['Brand / Model',detail.required_brand_model],['Approx. Budget',detail.budget],['Purchase Plan',detail.purchase_timeline],['Finance Required',detail.finance_required],['Finance Provider',detail.finance_provider],['Exchange Required',detail.exchange_required],['Old Product',detail.exchange_product_details],['Quotation',detail.quotation_status],['Offer Shared',detail.offer_shared?'Yes':detail.offer_shared===false?'No':''],['Home Visit',detail.home_visit_required?'Yes':detail.home_visit_required===false?'No':''],['Product Demo',detail.demo_required?'Yes':detail.demo_required===false?'No':''],['Next Action',detail.next_action],['Objection / Delay',detail.objection_reason||detail.lost_reason],['Remarks',detail.remarks||lastAttempt?.notes]].filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!=='');
+              return <div role="dialog" aria-modal="true" aria-label="Last customer conversation details" style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(15,23,42,.58)',display:'grid',placeItems:'center',padding:14}} onClick={()=>setRescheduleHistoryPreview(null)}>
+                <section style={{width:'min(620px,100%)',maxHeight:'85vh',overflowY:'auto',background:'#fff',borderRadius:16,boxShadow:'0 20px 60px rgba(0,0,0,.28)',padding:18}} onClick={e=>e.stopPropagation()}>
+                  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10}}><div><h3 style={{margin:0,color:'#12356f',fontSize:18}}>📋 Customer Last Conversation</h3><div style={{fontSize:12,color:'#64748b',marginTop:4}}>మళ్లీ కాల్ చేసే ముందు గతంలో నమోదు చేసిన వివరాలు చూడండి</div></div><button type="button" onClick={()=>setRescheduleHistoryPreview(null)} style={{...btn,background:'#e9eef5',color:'#334155'}}>✕ Close</button></div>
+                  <div style={{marginTop:12,padding:11,borderRadius:10,background:'#eff6ff',color:'#174b91',fontSize:13,fontWeight:800}}>కొత్త Follow-up సమయం: {new Date(rescheduleHistoryPreview.scheduledAt).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})}</div>
+                  {lastAttempt?<><div style={{marginTop:12,padding:11,border:'1px solid #dbe5f3',borderRadius:10}}><b style={{color:'#263b5e'}}>Last Contact: {new Date(lastAttempt.attempted_at).toLocaleString('en-IN')}</b><div style={{fontSize:12,color:'#475467',marginTop:5}}>Method: {lastAttempt.contact_method==='whatsapp'?'WhatsApp':'Phone Call'} · Result: {showValue(lastAttempt.contact_result)}</div></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:8,marginTop:10}}>{detailRows.map(([labelText,value])=><div key={labelText} style={{padding:9,borderRadius:9,background:'#f8fafc',border:'1px solid #e8edf4'}}><div style={{fontSize:10,fontWeight:850,color:'#64748b'}}>{labelText}</div><div style={{fontSize:12,fontWeight:700,color:'#263b5e',marginTop:3,whiteSpace:'pre-wrap'}}>{showValue(value)}</div></div>)}</div></>:<div style={{marginTop:12,padding:12,borderRadius:10,background:'#fff7ed',color:'#9a3412',fontSize:13}}>ఈ Customer కోసం పాత Call / WhatsApp Interaction వివరాలు నమోదు కాలేదు.</div>}
+                  <div style={{display:'flex',justifyContent:'flex-end',gap:8,flexWrap:'wrap',marginTop:16}}><button type="button" onClick={()=>setRescheduleHistoryPreview(null)} style={{...btn,background:'#64748b'}}>Close</button><button type="button" disabled={busy||!rescheduleDrafts[f.id]} onClick={()=>{setRescheduleHistoryPreview(null);rescheduleFollowup(f);}} style={{...btn,background:'#087e70'}}>✓ Details చూశాను · Confirm Reschedule</button></div>
+                </section>
+              </div>;
+            })()}
           </article>;
         };
         return <section style={{...panel,padding:18,background:'linear-gradient(145deg,#f7faff,#eef3fb)',border:'1px solid #dbe5f3',borderRadius:20}}>
