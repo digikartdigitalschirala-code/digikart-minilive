@@ -307,17 +307,19 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     ].join('\n');
   }
   async function shareOfferPosterImage(offer, customerName='Customer') {
-    if (!offer?.poster_url) {
-      setNotice('ఈ Offerకు Poster Image లేదు.');
+    const mediaItem = (offer?.media || []).slice().sort((a,b)=>(a.sort_order||0)-(b.sort_order||0))[0];
+    const mediaUrl = mediaItem?.media_url || offer?.poster_url;
+    if (!mediaUrl) {
+      setNotice('ఈ Offerకు Photo లేదా Video లేదు.');
       return;
     }
     const text = offerShareMessage(offer, customerName);
     try {
-      const response = await fetch(offer.poster_url);
+      const response = await fetch(mediaUrl);
       if (!response.ok) throw new Error('Poster download failed');
       const blob = await response.blob();
       const mime = blob.type || 'image/jpeg';
-      const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+      const ext = mime.includes('mp4') ? 'mp4' : mime.includes('webm') ? 'webm' : mime.includes('quicktime') ? 'mov' : mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
       const file = new File([blob], `DigiKart-Offer-${offer.id}.${ext}`, {type:mime});
       if (navigator.share && navigator.canShare && navigator.canShare({files:[file]})) {
         await navigator.share({files:[file],title:offer.offer_name || 'Digi Kart Digitals Offer',text});
@@ -326,10 +328,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         const anchor = document.createElement('a');
         anchor.href = objectUrl; anchor.download = file.name; anchor.click();
         setTimeout(()=>URL.revokeObjectURL(objectUrl),1500);
-        setNotice('Poster Download అయింది. WhatsAppలో Attach చేసి Description పంపండి.');
+        setNotice('Media Download అయింది. WhatsAppలో Attach చేసి Description పంపండి.');
       }
     } catch (error) {
-      if (error?.name !== 'AbortError') setNotice('Poster Image Share కాలేదు. మళ్లీ ప్రయత్నించండి లేదా Posterను Download చేసి WhatsAppలో Attach చేయండి.');
+      if (error?.name !== 'AbortError') setNotice('Photo / Video Share కాలేదు. మళ్లీ ప్రయత్నించండి లేదా Download చేసి WhatsAppలో Attach చేయండి.');
     }
   }
 
@@ -376,7 +378,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       const today = new Date();
       const todayKey = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
       const { data, error } = await supabase.from('dk_promotional_offers')
-        .select('id,offer_name,offer_details,product_category,valid_from,valid_to,status,poster_url,created_at')
+        .select('id,offer_name,offer_details,product_category,valid_from,valid_to,status,poster_url,created_at,media:dk_promotional_offer_media(id,media_type,media_url,mime_type,file_name,sort_order)')
         .eq('status','active').lte('valid_from',todayKey).gte('valid_to',todayKey)
         .order('created_at',{ascending:false}).limit(100);
       if (error) throw error;
@@ -2283,7 +2285,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           {employeeOffers.map(offer=>{
             const shareText = `Digi Kart Digitals Offer\n${offer.offer_name}\n${offer.offer_details||''}\nCategory: ${offer.product_category||'Other'}\nValid: ${offer.valid_from||''} to ${offer.valid_to||''}${offer.poster_url?'\nPoster: '+offer.poster_url:''}`;
             return <article key={offer.id} style={{background:'#fff',border:'1px solid #e7eaf0',borderRadius:14,padding:12,boxShadow:'0 5px 16px #14213d0b'}}>
-              {offer.poster_url ? <a href={offer.poster_url} target='_blank' rel='noopener noreferrer' aria-label={`Open ${offer.offer_name} poster`}><img src={offer.poster_url} alt={`${offer.offer_name} poster`} loading='lazy' style={{display:'block',width:'100%',height:250,objectFit:'contain',background:'#f7f9fc',borderRadius:10}}/></a> : <div style={{height:170,display:'grid',placeItems:'center',background:'#f7f9fc',borderRadius:10,color:'#98a2b3'}}>Poster లేదు</div>}
+              {offer.poster_url && <a href={offer.poster_url} target='_blank' rel='noopener noreferrer' aria-label={`Open ${offer.offer_name} poster`}><img src={offer.poster_url} alt={`${offer.offer_name} poster`} loading='lazy' style={{display:'block',width:'100%',height:250,objectFit:'contain',background:'#f7f9fc',borderRadius:10}}/></a>}
+              {(offer.media||[]).slice().sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)).map(media=>media.media_type==='video' ? <video key={media.id} src={media.media_url} controls preload='metadata' style={{display:'block',width:'100%',maxHeight:250,background:'#111',borderRadius:10,marginTop:8}}/> : <img key={media.id} src={media.media_url} alt={media.file_name||offer.offer_name} loading='lazy' style={{display:'block',width:'100%',maxHeight:250,objectFit:'contain',background:'#f7f9fc',borderRadius:10,marginTop:8}}/>)}
+              {!offer.poster_url && !(offer.media||[]).length && <div style={{height:170,display:'grid',placeItems:'center',background:'#f7f9fc',borderRadius:10,color:'#98a2b3'}}>Media లేదు</div>}
               <h4 style={{margin:'12px 0 6px',color:'#17366f',fontSize:16}}>{offer.offer_name}</h4>
               <p style={{whiteSpace:'pre-wrap',fontSize:13,lineHeight:1.6,color:'#475467',margin:'5px 0 10px'}}>{offer.offer_details}</p>
               <div style={{display:'flex',gap:6,flexWrap:'wrap',fontSize:11,color:'#52627c'}}><span style={{background:'#eef4ff',padding:'5px 8px',borderRadius:20}}>{offer.product_category||'Other'}</span><span style={{background:'#eef4ff',padding:'5px 8px',borderRadius:20}}>Valid: {offer.valid_from} – {offer.valid_to}</span></div>
@@ -3412,7 +3416,7 @@ export default function App() {
           const p = request.payload || {};
           if (request.type === 'DK_LIST_OFFERS') {
             const {data,error} = await supabase.from('dk_promotional_offers')
-              .select('id,offer_name,offer_details,product_category,valid_from,valid_to,status,poster_url,poster_path,created_at,updated_at')
+              .select('id,offer_name,offer_details,product_category,valid_from,valid_to,status,poster_url,poster_path,created_at,updated_at,media:dk_promotional_offer_media(id,media_type,media_url,storage_path,mime_type,file_name,sort_order)')
               .order('created_at',{ascending:false}).limit(300);
             if (error) throw error;
             reply(true,data||[],null);
@@ -3452,10 +3456,11 @@ export default function App() {
               if (uploadError) throw uploadError;
               posterPath = uploadedPosterPath;
             }
-            if (!posterPath) throw new Error('Promotional Poster ఎంచుకోండి.');
-            const {data:publicData} = supabase.storage.from(bucket).getPublicUrl(posterPath);
-            posterUrl = publicData?.publicUrl || null;
-            if (!posterUrl) throw new Error('Poster URL తయారు కాలేదు.');
+            if (posterPath) {
+              const {data:publicData} = supabase.storage.from(bucket).getPublicUrl(posterPath);
+              posterUrl = publicData?.publicUrl || null;
+              if (!posterUrl) throw new Error('Poster URL తయారు కాలేదు.');
+            }
             const values = {offer_name:offerName,offer_details:offerDetails,product_category:productCategory,valid_from:validFrom,valid_to:validTo,status,poster_url:posterUrl,poster_path:posterPath,updated_at:new Date().toISOString()};
             let query = p.id
               ? supabase.from('dk_promotional_offers').update(values).eq('id',p.id)
@@ -3464,6 +3469,24 @@ export default function App() {
             if (error) throw error;
             if (p.id && uploadedPosterPath && existing?.poster_path && existing.poster_path !== uploadedPosterPath) {
               await supabase.storage.from(bucket).remove([existing.poster_path]);
+            }
+            const offerMedia = Array.isArray(p.media) ? p.media : [];
+            for (let i=0;i<offerMedia.length;i++) {
+              const item=offerMedia[i];
+              const match=String(item.data_url||'').match(/^data:(image\/(?:png|jpeg|webp)|video\/(?:mp4|webm|quicktime));base64,([A-Za-z0-9+/=]+)$/);
+              if(!match) continue;
+              const mimeType=match[1], binary=atob(match[2]);
+              if(binary.length>50*1024*1024) throw new Error('ప్రతి Media File 50 MB కంటే తక్కువగా ఉండాలి.');
+              const bytes=new Uint8Array(binary.length); for(let j=0;j<binary.length;j++) bytes[j]=binary.charCodeAt(j);
+              const ext=mimeType==='image/jpeg'?'jpg':mimeType==='video/quicktime'?'mov':mimeType.split('/')[1];
+              const rand=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(Date.now());
+              const path=`${session.user.id}/offers/${data.id}/${Date.now()}-${i}-${rand}.${ext}`;
+              const {error:upErr}=await supabase.storage.from(bucket).upload(path,new Blob([bytes],{type:mimeType}),{contentType:mimeType,upsert:false});
+              if(upErr) throw upErr;
+              const {data:pub}=supabase.storage.from(bucket).getPublicUrl(path);
+              if(!pub?.publicUrl) throw new Error('Offer media URL తయారు కాలేదు.');
+              const {error:mediaErr}=await supabase.from('dk_promotional_offer_media').insert({offer_id:data.id,media_type:mimeType.startsWith('video/')?'video':'image',media_url:pub.publicUrl,storage_path:path,mime_type:mimeType,file_name:item.file_name||null,sort_order:i});
+              if(mediaErr) throw mediaErr;
             }
             reply(true,data,null);
             return;
@@ -3520,7 +3543,7 @@ export default function App() {
           }
           if (request.type === 'DK_LIST_OFFER_PRODUCTS') {
             const {data,error} = await supabase.from('dk_offer_products')
-              .select('id,product_master_id,category_id,product_name,brand,model,product_type,condition_details,description,selling_price,mrp,warranty_details,availability_status,is_active,is_visible_to_employees,created_at,updated_at,category:dk_offer_categories(id,category_name),photos:dk_offer_product_photos(id,image_url,storage_path,sort_order),offer_links:dk_offer_product_links(offer_id)')
+              .select('id,product_master_id,category_id,product_name,brand,model,product_type,condition_details,description,selling_price,mrp,warranty_details,availability_status,is_active,is_visible_to_employees,created_at,updated_at,category:dk_offer_categories(id,category_name),photos:dk_offer_product_photos(id,image_url,storage_path,sort_order),media:dk_offer_product_media(id,media_type,media_url,storage_path,mime_type,file_name,sort_order),offer_links:dk_offer_product_links(offer_id)')
               .order('created_at',{ascending:false}).limit(500);
             if (error) throw error;
             const rows = (data || []).map(row => ({...row,offer_ids:(row.offer_links || []).map(link => link.offer_id)}));
@@ -3582,6 +3605,23 @@ export default function App() {
               if (!imageUrl) throw new Error('Product Photo URL తయారు కాలేదు.');
               const {error:photoError} = await supabase.from('dk_offer_product_photos').insert({product_id:productId,image_url:imageUrl,storage_path:path,sort_order:i});
               if (photoError) throw photoError;
+            }
+            const productMedia = Array.isArray(p.media) ? p.media : [];
+            for(let i=0;i<productMedia.length;i++){
+              const item=productMedia[i];
+              const match=String(item.data_url||'').match(/^data:(image\/(?:png|jpeg|webp)|video\/(?:mp4|webm|quicktime));base64,([A-Za-z0-9+/=]+)$/);
+              if(!match) continue;
+              const mimeType=match[1],binary=atob(match[2]);
+              if(binary.length>50*1024*1024) throw new Error('ప్రతి Product Media 50 MB కంటే తక్కువగా ఉండాలి.');
+              const bytes=new Uint8Array(binary.length);for(let j=0;j<binary.length;j++)bytes[j]=binary.charCodeAt(j);
+              const ext=mimeType==='image/jpeg'?'jpg':mimeType==='video/quicktime'?'mov':mimeType.split('/')[1];
+              const rand=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(Date.now());
+              const path=`${session.user.id}/catalog/${productId}/media-${Date.now()}-${i}-${rand}.${ext}`;
+              const {error:upErr}=await supabase.storage.from(bucket).upload(path,new Blob([bytes],{type:mimeType}),{contentType:mimeType,upsert:false});
+              if(upErr)throw upErr;uploadedPaths.push(path);
+              const {data:pub}=supabase.storage.from(bucket).getPublicUrl(path);if(!pub?.publicUrl)throw new Error('Product Media URL తయారు కాలేదు.');
+              const {error:mediaErr}=await supabase.from('dk_offer_product_media').insert({product_id:productId,media_type:mimeType.startsWith('video/')?'video':'image',media_url:pub.publicUrl,storage_path:path,mime_type:mimeType,file_name:item.file_name||null,sort_order:i});
+              if(mediaErr)throw mediaErr;
             }
             reply(true,{id:productId},null); return;
           }
