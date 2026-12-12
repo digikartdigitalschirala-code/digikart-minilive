@@ -3503,7 +3503,7 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_LEAD_HISTORY','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD'];
       if (!supported.includes(request.type)) return;
 
 
@@ -3557,7 +3557,7 @@ export default function App() {
             if (error) throw error;
             reply(true,{hidden_menu_keys:data?.hidden_menu_keys||[]},null);
           } else {
-            const allowed = new Set(['customers','leads','followups','sales','incentives','service-records','installation','service-centers','campaigns','employees','reopens','data-management','products','notifications-history','team-chat-moderation','attendance','reports','training','team-chat','notifications']);
+            const allowed = new Set(['customers','leads','followups','sales','incentives','service-records','installation','service-centers','campaigns','employees','reopens','lead-history','data-management','products','notifications-history','team-chat-moderation','attendance','reports','training','team-chat','notifications']);
             const hidden = Array.isArray(request.payload?.hidden_menu_keys) ? [...new Set(request.payload.hidden_menu_keys.filter(k=>allowed.has(k)))] : [];
             const {data,error} = await supabase.from('dk_admin_ui_preferences').upsert({user_id:session.user.id,hidden_menu_keys:hidden,updated_at:new Date().toISOString()},{onConflict:'user_id'}).select('hidden_menu_keys').single();
             if (error) throw error;
@@ -3954,6 +3954,40 @@ export default function App() {
         return;
       }
 
+      if (request.type === 'DK_LIST_LEAD_HISTORY_LEADS') {
+        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_LIST_LEAD_HISTORY_LEADS_RESULT',requestId:request.requestId,success,data:data||[],error:error||null},window.location.origin);
+        try {
+          const {data,error}=await supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,status,created_at,original_lead_owner_id,customer:customers(full_name,mobile_number)').order('created_at',{ascending:false}).limit(5000);
+          if(error)throw error; reply(true,data||[],null);
+        } catch(error){reply(false,[],error.message||'Lead list load failed');}
+        return;
+      }
+      if (request.type === 'DK_GET_LEAD_HISTORY') {
+        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_GET_LEAD_HISTORY_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
+        try {
+          const leadId=request.payload?.leadId;if(!leadId)throw new Error('Lead ఎంచుకోండి.');
+          const [leadResult,employeesResult,followupsResult,attemptsResult,detailsResult,statusResult,reopenResult,salesResult]=await Promise.all([
+            supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source,customer:customers(id,full_name,mobile_number,address)').eq('id',leadId).maybeSingle(),
+            supabase.from('employees').select('id,employee_code,full_name,role,status').limit(1000),
+            supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_at,completed_at').eq('lead_id',leadId).order('created_at',{ascending:false}).limit(1000),
+            supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').eq('lead_id',leadId).order('attempted_at',{ascending:false}).limit(1000),
+            Promise.resolve({data:[],error:null}),
+            supabase.from('lead_status_history').select('id,lead_id,changed_by,old_status,new_status,reason,created_at').eq('lead_id',leadId).order('created_at',{ascending:false}).limit(1000),
+            supabase.from('lead_reopen_requests').select('id,lead_id,requester_employee_id,requester_relation,reason,status,created_at,new_cycle_lead_id').eq('lead_id',leadId).order('created_at',{ascending:false}).limit(500),
+            supabase.from('sales').select('id,sale_code,lead_id,customer_id,sale_date,sale_closer_id,entered_by,status,remarks,created_at,items:sale_items(*)').eq('lead_id',leadId).order('created_at',{ascending:false}).limit(100)
+          ]);
+          const failed=[leadResult,employeesResult,followupsResult,attemptsResult,statusResult,reopenResult,salesResult].find(x=>x.error);
+          if(failed)throw failed.error;if(!leadResult.data)throw new Error('ఈ Lead IDకి రికార్డు దొరకలేదు.');
+          const attemptIds=(attemptsResult.data||[]).map(x=>x.id).filter(Boolean);
+          let interactionDetails=[];
+          if(attemptIds.length){
+            const {data,error}=await supabase.from('lead_contact_interaction_details').select('*').in('contact_attempt_id',attemptIds).order('created_at',{ascending:false}).limit(1000);
+            if(error)throw error;interactionDetails=data||[];
+          }
+          reply(true,{lead:leadResult.data,employees:employeesResult.data||[],followups:followupsResult.data||[],contactAttempts:attemptsResult.data||[],interactionDetails,statusHistory:statusResult.data||[],reopenRequests:reopenResult.data||[],sales:salesResult.data||[]},null);
+        } catch(error){reply(false,null,error.message||'Lead History load failed');}
+        return;
+      }
       if (request.type === 'DK_LIST_REOPEN_REQUESTS') {
         try {
           const { data, error } = await supabase.from('lead_reopen_requests').select('id,lead_id,requester_employee_id,requester_relation,reason,status,created_at').eq('status','pending').order('created_at',{ascending:true});
