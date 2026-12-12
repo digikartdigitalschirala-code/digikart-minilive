@@ -110,6 +110,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [interactionDetails, setInteractionDetails] = useState([]);
   const [attemptDrafts, setAttemptDrafts] = useState({});
   const [attemptValidationErrors, setAttemptValidationErrors] = useState({});
+  const [attemptSaveSuccess, setAttemptSaveSuccess] = useState({});
   const [editingAttempt, setEditingAttempt] = useState(null);
   const [attemptEditDraft, setAttemptEditDraft] = useState({ method: 'call', result: '', notes: '' });
   const [expandedAttemptHistory, setExpandedAttemptHistory] = useState({});
@@ -992,7 +993,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             {draft.next_action && draft.next_action!=='no_followup' && <div data-validation-field="next_followup_at">{label('Next Follow-up Date & Time *')}<input type='datetime-local' required value={draft.next_followup_at} aria-invalid={!!attemptFieldError(lead.id,'next_followup_at')} onChange={e=>{updateAttemptDraft(lead.id,{next_followup_at:e.target.value});clearAttemptValidationError(lead.id,'next_followup_at');}} style={attemptFieldStyle(lead.id,'next_followup_at')}/>{attemptFieldErrorText(lead.id,'next_followup_at')}</div>}
             <div>{label('Additional Remarks (Optional)')}<select value={draft.remarks} onChange={e=>updateAttemptDraft(lead.id,{remarks:e.target.value})} style={field}><option value=''>No Additional Remarks</option>{['Customer asked for best price','Asked to compare models','Family approval pending','Finance details shared','Offer details shared','Stock availability to confirm','Customer will visit store','Other – add note separately'].map(x=><option key={x}>{x}</option>)}</select></div>
           </div>
-          <button type='button' disabled={busy} onClick={()=>createContactAttempt(lead.id)} style={{...btn,marginTop:12,background:'linear-gradient(90deg,#1557c0,#0875df)',borderRadius:10,padding:'10px 18px'}}>✓ Save Interaction & Schedule</button>
+          <button type='button' disabled={busy} onClick={()=>createContactAttempt(lead.id)} style={{...btn,marginTop:12,background:'linear-gradient(90deg,#1557c0,#0875df)',borderRadius:10,padding:'10px 18px'}}>{busy?'Saving…':'✓ Save Interaction & Schedule'}</button>
+          {attemptSaveSuccess[lead.id] && <div role='status' aria-live='polite' style={{marginTop:12,padding:'12px 14px',border:'1px solid #86d6a0',borderLeft:'5px solid #16a34a',borderRadius:10,background:'#effcf3',color:'#166534',fontSize:13,fontWeight:800,lineHeight:1.55}}>{attemptSaveSuccess[lead.id]}</div>}
         </div>
       </details>
       {actualAttempts.length>0 && (() => {
@@ -1410,6 +1412,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       return;
     }
     setBusy(true); setNotice('');
+    setAttemptSaveSuccess(current => ({ ...current, [leadId]: null }));
     try {
       const payload = {
         customer_response:draft.customer_response, interest_level:draft.interest_level || null,
@@ -1429,9 +1432,18 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       if (error) throw error;
       setAttemptDrafts(current => ({ ...current, [leadId]: emptyInteractionDraft() }));
       setAttemptValidationErrors(current => ({ ...current, [leadId]: {} }));
-      setNotice(`Interaction Save అయింది. ${data?.followup_created ? 'Next Follow-up Schedule అయింది.' : 'మరింత Follow-up అవసరం లేదు.'}`);
       await loadData();
+      const scheduledLabel = draft.next_action !== 'no_followup' && draft.next_followup_at
+        ? new Date(draft.next_followup_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+        : '';
+      setAttemptSaveSuccess(current => ({
+        ...current,
+        [leadId]: data?.followup_created
+          ? `✓ Follow-up Saved Successfully! ${scheduledLabel ? `Next Follow-up: ${scheduledLabel}. ` : ''}Records లిస్ట్ మరియు Pending కౌంట్ Refresh అయ్యాయి.`
+          : '✓ Interaction Saved Successfully! ఈ Customer‌కు Next Follow-up అవసరం లేదు. Records Refresh అయ్యాయి.'
+      }));
     } catch (err) {
+      setAttemptSaveSuccess(current => ({ ...current, [leadId]: null }));
       setNotice('Interaction Save కాలేదు: ' + (err.message || 'DEMO SQL Migration అమలు చేశారా చూడండి.'));
     } finally { setBusy(false); }
   }
