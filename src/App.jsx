@@ -265,7 +265,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       // The employee must choose what this customer is asking for now.
       // Do not silently force the lead's original category or another category.
       setOfferShareCategoryByLead(current => ({ ...current, [lead.id]: '' }));
-      if (!employeeOffers.length && !employeeOffersBusy) loadEmployeeOffers();
+      if (!employeeOffersBusy) loadEmployeeOffers();
     }
   }
 
@@ -367,7 +367,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     }
     const message = offerShareMessage({
       offer_name:product.product_name,
-      offer_details:[product.description,product.brand,product.model,product.condition_details ? `Condition: ${product.condition_details}` : '',product.warranty_details ? `Warranty: ${product.warranty_details}` : '',`Price: ₹${Number(product.selling_price||0).toLocaleString('en-IN')}`].filter(Boolean).join('\\n'),
+      offer_details:[product.description,product.brand,product.model,product.condition_details ? `Condition: ${product.condition_details}` : '',product.warranty_details ? `Warranty: ${product.warranty_details}` : '',`Price: ₹${Number(product.selling_price||0).toLocaleString('en-IN')}`].filter(Boolean).join('\n'),
       product_category:product.category?.category_name || 'Other'
     },customerName);
     window.open(`https://wa.me/91${phone}?text=${encodeURIComponent(message)}`,'_blank','noopener,noreferrer');
@@ -379,10 +379,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       ...(product.photos || []).map(photo=>({media_type:'image',media_url:photo.image_url,file_name:product.product_name}))
     ].sort((a,b)=>(a.sort_order||0)-(b.sort_order||0));
     const item = mediaItems[0];
-    if (!item?.media_url) { setNotice('ఈ Product‌కు Photo / Video లేదు.'); return; }
+    if (!item?.media_url) { setNotice('ఈ Product‌కు Photo / Video లేదు. Product Detailsను WhatsAppలో Share చేయవచ్చు.'); return; }
     await shareOfferPosterImage({
       id:product.id,offer_name:product.product_name,
-      offer_details:[product.description,product.warranty_details].filter(Boolean).join('\\n'),
+      offer_details:[product.description,product.warranty_details].filter(Boolean).join('\n'),
       product_category:product.category?.category_name || 'Other',
       valid_from:'',valid_to:'',
       media:[item]
@@ -421,7 +421,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           .eq('is_active',true).eq('is_visible_to_employees',true)
           .order('sort_order').order('category_name'),
         supabase.from('dk_offer_products')
-          .select('id,category_id,product_name,brand,model,product_type,condition_details,description,selling_price,mrp,warranty_details,availability_status,is_active,is_visible_to_employees,category:dk_offer_categories(id,category_name),photos:dk_offer_product_photos(id,image_url,storage_path,sort_order),media:dk_offer_product_media(id,media_type,media_url,mime_type,file_name,sort_order),offer_links:dk_offer_product_links(offer_id)')
+          .select('id,category_id,product_name,brand,model,product_type,condition_details,description,selling_price,mrp,warranty_details,availability_status,is_active,is_visible_to_employees,category:dk_offer_categories(id,category_name,is_active,is_visible_to_employees),photos:dk_offer_product_photos(id,image_url,storage_path,sort_order),media:dk_offer_product_media(id,media_type,media_url,mime_type,file_name,sort_order),offer_links:dk_offer_product_links(offer_id)')
           .eq('is_active',true).eq('is_visible_to_employees',true).eq('availability_status','available')
           .order('created_at',{ascending:false}).limit(300)
       ]);
@@ -3627,7 +3627,7 @@ export default function App() {
           }
           if (request.type === 'DK_LIST_OFFER_PRODUCTS') {
             const {data,error} = await supabase.from('dk_offer_products')
-              .select('id,product_master_id,category_id,product_name,brand,model,product_type,condition_details,description,selling_price,mrp,warranty_details,availability_status,is_active,is_visible_to_employees,created_at,updated_at,category:dk_offer_categories(id,category_name),photos:dk_offer_product_photos(id,image_url,storage_path,sort_order),media:dk_offer_product_media(id,media_type,media_url,storage_path,mime_type,file_name,sort_order),offer_links:dk_offer_product_links(offer_id)')
+              .select('id,product_master_id,category_id,product_name,brand,model,product_type,condition_details,description,selling_price,mrp,warranty_details,availability_status,is_active,is_visible_to_employees,created_at,updated_at,category:dk_offer_categories(id,category_name,is_active,is_visible_to_employees),photos:dk_offer_product_photos(id,image_url,storage_path,sort_order),media:dk_offer_product_media(id,media_type,media_url,storage_path,mime_type,file_name,sort_order),offer_links:dk_offer_product_links(offer_id)')
               .order('created_at',{ascending:false}).limit(500);
             if (error) throw error;
             const rows = (data || []).map(row => ({...row,offer_ids:(row.offer_links || []).map(link => link.offer_id)}));
