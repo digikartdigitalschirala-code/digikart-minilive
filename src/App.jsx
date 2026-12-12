@@ -3256,7 +3256,7 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD'];
       if (!supported.includes(request.type)) return;
 
 
@@ -3406,6 +3406,121 @@ export default function App() {
             try { await supabase.storage.from(bucket).remove([uploadedPosterPath]); } catch (_) {}
           }
           reply(false,null,error.message||'Offers operation failed');
+          return;
+        }
+      }
+
+
+      // Product Offer Catalog: additive Admin bridge for the six catalog tables.
+      const offerCatalogTypes = ['DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES'];
+      if (offerCatalogTypes.includes(request.type)) {
+        const resultType = request.type + '_RESULT';
+        const reply = (success, data, error) => dashboardFrame.current?.contentWindow?.postMessage({type:resultType,requestId:request.requestId,success,data:data ?? null,error:error||null},window.location.origin);
+        if (!session || !profileState.admin) { reply(false,null,'Admin అనుమతి అవసరం.'); return; }
+        const bucket = 'dk-offer-posters';
+        const uploadedPaths = [];
+        try {
+          const p = request.payload || {};
+          if (request.type === 'DK_LIST_OFFER_CATEGORIES') {
+            const {data,error} = await supabase.from('dk_offer_categories').select('id,category_name,sort_order,is_active,is_visible_to_employees,created_at,updated_at').order('sort_order').order('category_name');
+            if (error) throw error;
+            reply(true,data || [],null); return;
+          }
+          if (request.type === 'DK_SAVE_OFFER_CATEGORY') {
+            const categoryName = String(p.category_name || '').trim();
+            if (!categoryName) throw new Error('Category పేరు తప్పనిసరి.');
+            const values = {category_name:categoryName,is_visible_to_employees:p.is_visible_to_employees !== false,is_active:p.is_active !== false,updated_at:new Date().toISOString()};
+            const query = p.id
+              ? supabase.from('dk_offer_categories').update(values).eq('id',p.id)
+              : supabase.from('dk_offer_categories').insert({...values,created_by:employeeId});
+            const {data,error} = await query.select('id,category_name,sort_order,is_active,is_visible_to_employees,created_at,updated_at').single();
+            if (error) throw error;
+            reply(true,data,null); return;
+          }
+          if (request.type === 'DK_LIST_OFFER_PRODUCTS') {
+            const {data,error} = await supabase.from('dk_offer_products')
+              .select('id,product_master_id,category_id,product_name,brand,model,product_type,condition_details,description,selling_price,mrp,warranty_details,availability_status,is_active,is_visible_to_employees,created_at,updated_at,category:dk_offer_categories(id,category_name),photos:dk_offer_product_photos(id,image_url,storage_path,sort_order),offer_links:dk_offer_product_links(offer_id)')
+              .order('created_at',{ascending:false}).limit(500);
+            if (error) throw error;
+            const rows = (data || []).map(row => ({...row,offer_ids:(row.offer_links || []).map(link => link.offer_id)}));
+            reply(true,rows,null); return;
+          }
+          if (request.type === 'DK_SAVE_OFFER_PRODUCT') {
+            const productName = String(p.product_name || '').trim();
+            if (!productName || !p.category_id) throw new Error('Product పేరు మరియు Category తప్పనిసరి.');
+            const productType = p.product_type === 'used' ? 'used' : 'new';
+            const condition = String(p.condition_details || '').trim();
+            if (productType === 'used' && !condition) throw new Error('Used Product Condition తప్పనిసరి.');
+            const availability = ['available','reserved','sold'].includes(p.availability_status) ? p.availability_status : 'available';
+            const values = {
+              category_id:p.category_id, product_name:productName,
+              brand:String(p.brand || '').trim() || null, model:String(p.model || '').trim() || null,
+              product_type:productType, condition_details:condition || null,
+              description:String(p.description || '').trim() || null,
+              selling_price:p.selling_price === '' || p.selling_price == null ? null : Number(p.selling_price),
+              mrp:p.mrp === '' || p.mrp == null ? null : Number(p.mrp),
+              warranty_details:String(p.warranty_details || '').trim() || null,
+              availability_status:availability,
+              is_visible_to_employees:p.is_visible_to_employees !== false,
+              is_active:p.is_active !== false, updated_at:new Date().toISOString()
+            };
+            let productId = p.id || null;
+            if (productId) {
+              const {data,error} = await supabase.from('dk_offer_products').update(values).eq('id',productId).select('id').single();
+              if (error) throw error;
+              productId = data.id;
+            } else {
+              const {data,error} = await supabase.from('dk_offer_products').insert({...values,created_by:employeeId}).select('id').single();
+              if (error) throw error;
+              productId = data.id;
+            }
+            const offerIds = [...new Set(Array.isArray(p.offer_ids) ? p.offer_ids.filter(Boolean) : [])];
+            const {error:linkDeleteError} = await supabase.from('dk_offer_product_links').delete().eq('product_id',productId);
+            if (linkDeleteError) throw linkDeleteError;
+            if (offerIds.length) {
+              const {error:linkInsertError} = await supabase.from('dk_offer_product_links').insert(offerIds.map(offer_id=>({product_id:productId,offer_id})));
+              if (linkInsertError) throw linkInsertError;
+            }
+            const photos = Array.isArray(p.photos) ? p.photos : [];
+            for (let i=0;i<photos.length;i++) {
+              const photo = photos[i];
+              const match = String(photo.data_url || '').match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+              if (!match) continue;
+              const mimeType = match[1], binary = atob(match[2]);
+              if (binary.length > 5 * 1024 * 1024) throw new Error('ప్రతి Product Photo 5 MB కంటే తక్కువగా ఉండాలి.');
+              const bytes = new Uint8Array(binary.length);
+              for (let j=0;j<binary.length;j++) bytes[j] = binary.charCodeAt(j);
+              const ext = mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1];
+              const randomPart = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+              const path = `${session.user.id}/catalog/${productId}/${Date.now()}-${i}-${randomPart}.${ext}`;
+              const {error:uploadError} = await supabase.storage.from(bucket).upload(path,new Blob([bytes],{type:mimeType}),{contentType:mimeType,upsert:false});
+              if (uploadError) throw uploadError;
+              uploadedPaths.push(path);
+              const {data:publicData} = supabase.storage.from(bucket).getPublicUrl(path);
+              const imageUrl = publicData?.publicUrl;
+              if (!imageUrl) throw new Error('Product Photo URL తయారు కాలేదు.');
+              const {error:photoError} = await supabase.from('dk_offer_product_photos').insert({product_id:productId,image_url:imageUrl,storage_path:path,sort_order:i});
+              if (photoError) throw photoError;
+            }
+            reply(true,{id:productId},null); return;
+          }
+          if (request.type === 'DK_LIST_OFFER_SHARES') {
+            const {data,error} = await supabase.from('dk_offer_share_history')
+              .select('id,employee_id,product_id,offer_id,customer_name,customer_mobile,share_channel,shared_at,employee:employees(full_name,employee_code),product:dk_offer_products(product_name)')
+              .order('shared_at',{ascending:false}).limit(500);
+            if (error) throw error;
+            reply(true,data || [],null); return;
+          }
+          if (request.type === 'DK_LIST_OFFER_ENQUIRIES') {
+            const {data,error} = await supabase.from('dk_offer_enquiries')
+              .select('id,employee_id,product_id,offer_id,customer_name,customer_mobile,enquiry_note,enquiry_status,created_at,employee:employees(full_name,employee_code),product:dk_offer_products(product_name)')
+              .order('created_at',{ascending:false}).limit(500);
+            if (error) throw error;
+            reply(true,data || [],null); return;
+          }
+        } catch(error) {
+          if (uploadedPaths.length) { try { await supabase.storage.from(bucket).remove(uploadedPaths); } catch (_) {} }
+          reply(false,null,error?.message || 'Offer Catalog operation failed');
           return;
         }
       }
