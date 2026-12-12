@@ -120,6 +120,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [installationServiceDrafts, setInstallationServiceDrafts] = useState({});
   const [serviceCenters, setServiceCenters] = useState([]);
   const [employeeOffers, setEmployeeOffers] = useState([]);
+  const [employeeCatalogCategories, setEmployeeCatalogCategories] = useState([]);
+  const [employeeCatalogProducts, setEmployeeCatalogProducts] = useState([]);
   const [employeeOffersBusy, setEmployeeOffersBusy] = useState(false);
   const [employeeOffersError, setEmployeeOffersError] = useState('');
   const [offerSharePhones, setOfferSharePhones] = useState({});
@@ -357,11 +359,43 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     shareOfferToPhone(offer, rawPhone, customer?.full_name || 'Customer');
   }
 
+  function shareCatalogProduct(product, rawPhone, customerName='Customer') {
+    const phone = phoneDigits(rawPhone || '');
+    if (!/^\\d{10}$/.test(phone)) {
+      setNotice('దయచేసి సరైన 10 అంకెల Customer WhatsApp Number నమోదు చేయండి.');
+      return;
+    }
+    const message = offerShareMessage({
+      offer_name:product.product_name,
+      offer_details:[product.description,product.brand,product.model,product.condition_details ? `Condition: ${product.condition_details}` : '',product.warranty_details ? `Warranty: ${product.warranty_details}` : '',`Price: ₹${Number(product.selling_price||0).toLocaleString('en-IN')}`].filter(Boolean).join('\\n'),
+      product_category:product.category?.category_name || 'Other'
+    },customerName);
+    window.open(`https://wa.me/91${phone}?text=${encodeURIComponent(message)}`,'_blank','noopener,noreferrer');
+  }
+
+  async function shareCatalogProductMedia(product) {
+    const mediaItems = [
+      ...(product.media || []),
+      ...(product.photos || []).map(photo=>({media_type:'image',media_url:photo.image_url,file_name:product.product_name}))
+    ].sort((a,b)=>(a.sort_order||0)-(b.sort_order||0));
+    const item = mediaItems[0];
+    if (!item?.media_url) { setNotice('ఈ Product‌కు Photo / Video లేదు.'); return; }
+    await shareOfferPosterImage({
+      id:product.id,offer_name:product.product_name,
+      offer_details:[product.description,product.warranty_details].filter(Boolean).join('\\n'),
+      product_category:product.category?.category_name || 'Other',
+      valid_from:'',valid_to:'',
+      media:[item]
+    });
+  }
+
   // Offer-share category choices come only from currently active, in-date Admin offers.
   // Normalize keys to avoid duplicate entries such as AC / ac or TV / TV with spaces.
   const employeeOfferCategories = Array.from(new Map(
-    employeeOffers
-      .map(offer => String(offer.product_category || '').trim())
+    [
+      ...employeeOffers.map(offer => String(offer.product_category || '').trim()),
+      ...employeeCatalogCategories.map(category => String(category.category_name || '').trim())
+    ]
       .filter(Boolean)
       .map(category => [category.toLocaleLowerCase(), category])
   ).values()).sort((a, b) => a.localeCompare(b));
@@ -377,12 +411,28 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     try {
       const today = new Date();
       const todayKey = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
-      const { data, error } = await supabase.from('dk_promotional_offers')
-        .select('id,offer_name,offer_details,product_category,valid_from,valid_to,status,poster_url,created_at,media:dk_promotional_offer_media(id,media_type,media_url,mime_type,file_name,sort_order)')
-        .eq('status','active').lte('valid_from',todayKey).gte('valid_to',todayKey)
-        .order('created_at',{ascending:false}).limit(100);
-      if (error) throw error;
-      setEmployeeOffers(data || []);
+      const [offersResult,categoriesResult,productsResult] = await Promise.all([
+        supabase.from('dk_promotional_offers')
+          .select('id,offer_name,offer_details,product_category,valid_from,valid_to,status,poster_url,created_at,media:dk_promotional_offer_media(id,media_type,media_url,mime_type,file_name,sort_order)')
+          .eq('status','active').lte('valid_from',todayKey).gte('valid_to',todayKey)
+          .order('created_at',{ascending:false}).limit(100),
+        supabase.from('dk_offer_categories')
+          .select('id,category_name,is_active,is_visible_to_employees,sort_order')
+          .eq('is_active',true).eq('is_visible_to_employees',true)
+          .order('sort_order').order('category_name'),
+        supabase.from('dk_offer_products')
+          .select('id,category_id,product_name,brand,model,product_type,condition_details,description,selling_price,mrp,warranty_details,availability_status,is_active,is_visible_to_employees,category:dk_offer_categories(id,category_name),photos:dk_offer_product_photos(id,image_url,storage_path,sort_order),media:dk_offer_product_media(id,media_type,media_url,mime_type,file_name,sort_order),offer_links:dk_offer_product_links(offer_id)')
+          .eq('is_active',true).eq('is_visible_to_employees',true).eq('availability_status','available')
+          .order('created_at',{ascending:false}).limit(300)
+      ]);
+      if (offersResult.error) throw offersResult.error;
+      if (categoriesResult.error) throw categoriesResult.error;
+      if (productsResult.error) throw productsResult.error;
+      setEmployeeOffers(offersResult.data || []);
+      setEmployeeCatalogCategories(categoriesResult.data || []);
+      setEmployeeCatalogProducts((productsResult.data || []).filter(product =>
+        product.category?.is_active && product.category?.is_visible_to_employees
+      ));
     } catch (error) {
       setEmployeeOffersError(error?.message || 'Offers చదవలేకపోయాం.');
       setEmployeeOffers([]);
@@ -2301,6 +2351,27 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             </article>;
           })}
         </div>
+        <div style={{marginTop:22}}>
+          <h3 style={{color:'#17366f'}}>🛍 Admin Product Catalog</h3>
+          <p style={{fontSize:12,color:'#667085'}}>Admin Visibleగా ఉంచిన Available Products మాత్రమే ఇక్కడ కనిపిస్తాయి.</p>
+          {employeeCatalogProducts.length===0
+            ? <div style={{padding:14,border:'1px dashed #d8e0eb',borderRadius:10,color:'#667085'}}>ప్రస్తుతం Employeeలకు కనిపించే Catalog Products లేవు.</div>
+            : <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(230px,1fr))',gap:12}}>
+              {employeeCatalogProducts.map(product=><article key={product.id} style={{background:'#fff',border:'1px solid #e7eaf0',borderRadius:14,padding:12}}>
+                {product.photos?.[0]?.image_url&&<img src={product.photos[0].image_url} alt={product.product_name} loading='lazy' style={{width:'100%',height:180,objectFit:'contain',background:'#f7f9fc',borderRadius:9}}/>}
+                {(product.media||[]).map(media=>media.media_type==='video'?<video key={media.id} src={media.media_url} controls preload='metadata' style={{width:'100%',maxHeight:190,marginTop:7,background:'#111',borderRadius:9}}/>:<img key={media.id} src={media.media_url} alt={media.file_name||product.product_name} loading='lazy' style={{width:'100%',maxHeight:180,objectFit:'contain',marginTop:7,background:'#f7f9fc',borderRadius:9}}/>)}
+                <h4 style={{margin:'9px 0 4px',color:'#17366f'}}>{product.product_name}</h4>
+                <div style={{fontSize:12,color:'#667085'}}>{product.category?.category_name} · {(product.product_type||'new').toUpperCase()}</div>
+                <b style={{display:'block',fontSize:17,color:'#087e70',marginTop:6}}>₹{Number(product.selling_price||0).toLocaleString('en-IN')}</b>
+                {product.description&&<p style={{fontSize:13,color:'#475467',whiteSpace:'pre-wrap'}}>{product.description}</p>}
+                {product.warranty_details&&<div style={{fontSize:12,color:'#667085'}}>Warranty: {product.warranty_details}</div>}
+                <button type='button' onClick={()=>shareCatalogProductMedia(product)} style={{...btn,display:'block',width:'100%',marginTop:9,background:'#16834a'}}>📤 Share Product Photo / Video</button>
+                <label style={{display:'block',fontSize:11,fontWeight:800,color:'#344054',marginTop:8}}>Customer WhatsApp Number</label>
+                <input inputMode='numeric' maxLength={10} placeholder='Enter 10 digit mobile number' value={offerSharePhones[product.id]||''} onChange={e=>setOfferSharePhones(v=>({...v,[product.id]:e.target.value.replace(/\\D/g,'').slice(0,10)}))} style={{...field,width:'100%',boxSizing:'border-box'}}/>
+                <button type='button' onClick={()=>shareCatalogProduct(product,offerSharePhones[product.id]||'','Customer')} style={{...btn,display:'block',width:'100%',marginTop:6,background:'#0b8065'}}>📱 Share Product Details to Number</button>
+              </article>)}
+            </div>}
+        </div>
       </section>}
       {active==='leads' && canLeads && <>
         <form onSubmit={createLead} style={panel}><h3>కొత్త Lead నమోదు</h3>
@@ -2421,9 +2492,22 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                 const chosenCategory=selectedOfferCategoryForLead(lead).trim().toLocaleLowerCase();
                 // Show only Admin-saved active/in-date offers in the exact category the customer asked for.
                 const matchingOffers=chosenCategory ? employeeOffers.filter(o=>String(o.product_category||'').trim().toLocaleLowerCase()===chosenCategory) : [];
+                const matchingProducts=chosenCategory ? employeeCatalogProducts.filter(p=>String(p.category?.category_name||'').trim().toLocaleLowerCase()===chosenCategory) : [];
                 return !chosenCategory
-                  ? <div style={{marginTop:9,padding:10,background:'#fff',borderRadius:9,color:'#52675f',fontSize:12}}>Customer ఏ Product అడిగారో ఆ Category పై Dropdown‌లో ఎంచుకోండి. ఆ Categoryకి Admin Save చేసిన Offers మాత్రమే ఇక్కడ కనిపిస్తాయి.</div>
-                  : matchingOffers.length ? <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:9,marginTop:10}}>{matchingOffers.map(offer=><article key={offer.id} style={{background:'#fff',border:'1px solid #cce9df',borderRadius:10,padding:9}}>
+                  ? <div style={{marginTop:9,padding:10,background:'#fff',borderRadius:9,color:'#52675f',fontSize:12}}>Customer ఏ Product అడిగారో ఆ Category పై Dropdown‌లో ఎంచుకోండి. Admin Catalog Products మరియు Offers ఇక్కడ కనిపిస్తాయి.</div>
+                  : (matchingOffers.length || matchingProducts.length) ? <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:9,marginTop:10}}>
+                  {matchingProducts.map(product=><article key={`product-${product.id}`} style={{background:'#fff',border:'1px solid #cce9df',borderRadius:10,padding:9}}>
+                    {product.photos?.[0]?.image_url && <img src={product.photos[0].image_url} alt={product.product_name} loading='lazy' style={{width:'100%',height:125,objectFit:'contain',background:'#f8fafc',borderRadius:7}}/>}
+                    {(product.media||[]).map(media=>media.media_type==='video'?<video key={media.id} src={media.media_url} controls preload='metadata' style={{width:'100%',maxHeight:150,marginTop:6,background:'#111',borderRadius:7}}/>:<img key={media.id} src={media.media_url} alt={media.file_name||product.product_name} loading='lazy' style={{width:'100%',maxHeight:125,objectFit:'contain',marginTop:6,background:'#f8fafc',borderRadius:7}}/>)}
+                    <b style={{display:'block',fontSize:13,color:'#174b3e',marginTop:6}}>{product.product_name}</b>
+                    <div style={{fontSize:11,color:'#52675f'}}>{product.brand||''} {product.model||''} · {(product.product_type||'new').toUpperCase()}</div>
+                    <b style={{display:'block',marginTop:5,color:'#0b8065'}}>₹{Number(product.selling_price||0).toLocaleString('en-IN')}</b>
+                    {product.description&&<p style={{fontSize:12,color:'#52675f',whiteSpace:'pre-wrap',margin:'5px 0'}}>{product.description}</p>}
+                    {product.warranty_details&&<div style={{fontSize:11,color:'#52675f'}}>Warranty: {product.warranty_details}</div>}
+                    <button type='button' onClick={()=>shareCatalogProductMedia(product)} style={{...btn,display:'block',width:'100%',marginTop:8,background:'#16834a'}}>📤 Share Product Photo / Video</button>
+                    <button type='button' onClick={()=>shareCatalogProduct(product,phone,customer.full_name||'Customer')} style={{...btn,display:'block',width:'100%',marginTop:6,background:'#0b8065'}}>📱 Share Details to Customer</button>
+                  </article>)}
+                  {matchingOffers.map(offer=><article key={offer.id} style={{background:'#fff',border:'1px solid #cce9df',borderRadius:10,padding:9}}>
                   {offer.poster_url&&<a href={offer.poster_url} target='_blank' rel='noreferrer'><img src={offer.poster_url} alt={`${offer.offer_name} poster`} loading='lazy' style={{width:'100%',height:125,objectFit:'contain',background:'#f8fafc',borderRadius:7}}/></a>}
                   <b style={{display:'block',fontSize:13,color:'#174b3e',marginTop:5}}>{offer.offer_name}</b>
                   <p style={{fontSize:12,color:'#52675f',whiteSpace:'pre-wrap',margin:'5px 0'}}>{offer.offer_details}</p>
@@ -2435,7 +2519,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                     <button type='button' onClick={()=>shareOfferToPhone(offer,offerSharePhones[offer.id] ?? phoneDigits(phone),customer.full_name||'Customer')} style={{...btn,display:'block',width:'100%',marginTop:6,background:'#0b8065'}}>📱 Share to Entered Number</button>
                     <button type='button' onClick={()=>shareOfferPosterImage(offer,customer.full_name||'Customer')} style={{...btn,display:'block',width:'100%',marginTop:6,background:'#475569'}}>🖼️ Share Poster Image</button>
                   </div>
-                </article>)}</div> : <div style={{marginTop:9,padding:10,background:'#fff',borderRadius:9,color:'#667085',fontSize:12}}>ఈ Categoryకి ప్రస్తుతం Active Offer లేదు. Admin Offers & Posters‌లో ఈ Categoryకి Offer జోడించాలి.</div>;
+                </article>)}</div> : <div style={{marginTop:9,padding:10,background:'#fff',borderRadius:9,color:'#667085',fontSize:12}}>ఈ Categoryకి ప్రస్తుతం Visible Product లేదా Active Offer లేదు. Admin Catalog / Offersలో Visibility మరియు Status తనిఖీ చేయండి.</div>;
               })()}
             </div>}
             <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:11,alignItems:'center',paddingTop:10,borderTop:'1px solid #edf0f4'}}>
