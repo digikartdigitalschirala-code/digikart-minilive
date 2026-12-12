@@ -268,26 +268,38 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }
 
   function offerShareMessage(offer, customerName='Customer') {
+    const clean = value => String(value || '').replace(/\\n/g, '\n').trim();
+    const offerName = clean(offer.offer_name) || 'Special Offer';
+    const offerDetails = clean(offer.offer_details) || 'మరిన్ని వివరాలకు మమ్మల్ని సంప్రదించండి.';
+    const category = clean(offer.product_category) || 'Other';
+    const from = clean(offer.valid_from);
+    const to = clean(offer.valid_to);
     return [
-      'నమస్కారం అండి,',
+      '*🙏 నమస్కారం అండి,*',
       '',
-      'Digi Kart Digitals నుండి మీకు సంబంధించిన ప్రత్యేక Offer వివరాలు:',
+      '*DIGI KART DIGITALS*',
+      '*మీ కోసం ప్రత్యేక ఆఫర్!*',
       '',
-      `ఆఫర్ పేరు: ${offer.offer_name || 'Special Offer'}`,
-      `ఆఫర్ వివరాలు: ${offer.offer_details || 'వివరాలకు మమ్మల్ని సంప్రదించండి.'}`,
-      `Product Category: ${offer.product_category || 'Other'}`,
-      `Offer Validity: ${offer.valid_from || ''} నుండి ${offer.valid_to || ''} వరకు`,
+      `🎁 *${offerName}*`,
       '',
-      '📍 Contact Details:',
-      'Digi Kart Digitals,',
-      'నల్లగాంబమ్మ ఎదురుగా, సంత బజార్, చీరాల,',
-      'PIN: 523155',
-      '📞 Phone: 9347483456',
+      '*ఆఫర్ వివరాలు:*',
+      offerDetails,
       '',
-      'మరిన్ని వివరాల కోసం పై నంబర్‌కు సంప్రదించండి.',
-      'ధన్యవాదాలు,',
-      'Digi Kart Digitals'
-    ].join('\\n');
+      `🏷️ *Category:* ${category}`,
+      `📅 *Validity:* ${from}${from && to ? ' నుండి ' : ''}${to}`,
+      '',
+      '━━━━━━━━━━━━━━',
+      '*📍 CONTACT DETAILS*',
+      '*Digi Kart Digitals*',
+      'నల్లగాంబమ్మ ఎదురుగా, సంత బజార్, చీరాల',
+      '*PIN:* 523155',
+      '*📞 Phone:* 9347483456',
+      '━━━━━━━━━━━━━━',
+      '',
+      'మరిన్ని వివరాల కోసం మమ్మల్ని సంప్రదించండి.',
+      '*ధన్యవాదాలు!*',
+      '*Digi Kart Digitals*'
+    ].join('\n');
   }
   async function shareOfferPosterImage(offer, customerName='Customer') {
     if (!offer?.poster_url) {
