@@ -269,16 +269,26 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
   function offerShareMessage(offer, customerName='Customer') {
     return [
-      `నమస్కారం ${customerName} గారు,`,
-      'Digi Kart Digitals నుండి మీకు సంబంధించిన Offer:',
-      offer.offer_name || 'Special Offer',
-      offer.offer_details || '',
+      'నమస్కారం అండి,',
+      '',
+      'Digi Kart Digitals నుండి మీకు సంబంధించిన ప్రత్యేక Offer వివరాలు:',
+      '',
+      `ఆఫర్ పేరు: ${offer.offer_name || 'Special Offer'}`,
+      `ఆఫర్ వివరాలు: ${offer.offer_details || 'వివరాలకు మమ్మల్ని సంప్రదించండి.'}`,
       `Product Category: ${offer.product_category || 'Other'}`,
-      `Validity: ${offer.valid_from || ''} to ${offer.valid_to || ''}`,
-      'మరిన్ని వివరాలకు Digi Kart Digitals‌ను సంప్రదించండి.'
-    ].filter(Boolean).join('\\n');
+      `Offer Validity: ${offer.valid_from || ''} నుండి ${offer.valid_to || ''} వరకు`,
+      '',
+      '📍 Contact Details:',
+      'Digi Kart Digitals,',
+      'నల్లగాంబమ్మ ఎదురుగా, సంత బజార్, చీరాల,',
+      'PIN: 523155',
+      '📞 Phone: 9347483456',
+      '',
+      'మరిన్ని వివరాల కోసం పై నంబర్‌కు సంప్రదించండి.',
+      'ధన్యవాదాలు,',
+      'Digi Kart Digitals'
+    ].join('\\n');
   }
-
   async function shareOfferPosterImage(offer, customerName='Customer') {
     if (!offer?.poster_url) {
       setNotice('ఈ Offerకు Poster Image లేదు.');
