@@ -339,7 +339,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
   function shareOfferToPhone(offer, rawPhone, customerName='Customer') {
     const digits = phoneDigits(rawPhone || '');
-    if (!/^\\d{10}$/.test(digits)) {
+    if (!/^\d{10}$/.test(digits)) {
       setNotice('దయచేసి సరైన 10 అంకెల Customer WhatsApp Number నమోదు చేయండి.');
       return;
     }
@@ -361,7 +361,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
   function shareCatalogProduct(product, rawPhone, customerName='Customer') {
     const phone = phoneDigits(rawPhone || '');
-    if (!/^\\d{10}$/.test(phone)) {
+    if (!/^\d{10}$/.test(phone)) {
       setNotice('దయచేసి సరైన 10 అంకెల Customer WhatsApp Number నమోదు చేయండి.');
       return;
     }
@@ -2345,7 +2345,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <div style={{marginTop:10}}>
                 <label style={{display:'block',fontSize:12,fontWeight:800,color:'#344054',marginBottom:5}}>Customer WhatsApp Number</label>
                 <input inputMode='numeric' maxLength={10} placeholder='Enter 10 digit mobile number' value={offerSharePhones[offer.id]||''} onChange={e=>setOfferSharePhones(v=>({...v,[offer.id]:e.target.value.replace(/\D/g,'').slice(0,10)}))} style={{...field,width:'100%',boxSizing:'border-box'}}/>
-                <button type='button' onClick={()=>shareOfferToPhone(offer,offerSharePhones[offer.id])} style={{display:'block',width:'100%',textAlign:'center',marginTop:7,padding:'10px 12px',border:0,borderRadius:9,background:'#0b8065',color:'#fff',fontWeight:800}}>📱 Share to Entered Number</button>
+                <button type='button' onClick={()=>shareOfferToPhone(offer,offerSharePhones[offer.id])} style={{display:'block',width:'100%',textAlign:'center',marginTop:7,padding:'10px 12px',border:0,borderRadius:9,background:'#0b8065',color:'#fff',fontWeight:800}}>📱 Open Customer WhatsApp & Send Offer</button>
                 <button type='button' onClick={()=>shareOfferPosterImage(offer)} style={{display:'block',width:'100%',textAlign:'center',marginTop:7,padding:'9px 12px',border:0,borderRadius:9,background:'#475569',color:'#fff',fontWeight:800}}>🖼️ Share Poster Image</button>
               </div>
             </article>;
@@ -2367,8 +2367,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                 {product.warranty_details&&<div style={{fontSize:12,color:'#667085'}}>Warranty: {product.warranty_details}</div>}
                 <button type='button' onClick={()=>shareCatalogProductMedia(product)} style={{...btn,display:'block',width:'100%',marginTop:9,background:'#16834a'}}>📤 Share Product Photo / Video</button>
                 <label style={{display:'block',fontSize:11,fontWeight:800,color:'#344054',marginTop:8}}>Customer WhatsApp Number</label>
-                <input inputMode='numeric' maxLength={10} placeholder='Enter 10 digit mobile number' value={offerSharePhones[product.id]||''} onChange={e=>setOfferSharePhones(v=>({...v,[product.id]:e.target.value.replace(/\\D/g,'').slice(0,10)}))} style={{...field,width:'100%',boxSizing:'border-box'}}/>
-                <button type='button' onClick={()=>shareCatalogProduct(product,offerSharePhones[product.id]||'','Customer')} style={{...btn,display:'block',width:'100%',marginTop:6,background:'#0b8065'}}>📱 Share Product Details to Number</button>
+                <input inputMode='numeric' maxLength={10} placeholder='Enter 10 digit mobile number' value={offerSharePhones[product.id]||''} onChange={e=>setOfferSharePhones(v=>({...v,[product.id]:e.target.value.replace(/\D/g,'').slice(0,10)}))} style={{...field,width:'100%',boxSizing:'border-box'}}/>
+                <button type='button' onClick={()=>shareCatalogProduct(product,offerSharePhones[product.id]||'','Customer')} style={{...btn,display:'block',width:'100%',marginTop:6,background:'#0b8065'}}>📱 Open Customer WhatsApp & Send Details</button>
               </article>)}
             </div>}
         </div>
@@ -2505,7 +2505,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                     {product.description&&<p style={{fontSize:12,color:'#52675f',whiteSpace:'pre-wrap',margin:'5px 0'}}>{product.description}</p>}
                     {product.warranty_details&&<div style={{fontSize:11,color:'#52675f'}}>Warranty: {product.warranty_details}</div>}
                     <button type='button' onClick={()=>shareCatalogProductMedia(product)} style={{...btn,display:'block',width:'100%',marginTop:8,background:'#16834a'}}>📤 Share Product Photo / Video</button>
-                    <button type='button' onClick={()=>shareCatalogProduct(product,phone,customer.full_name||'Customer')} style={{...btn,display:'block',width:'100%',marginTop:6,background:'#0b8065'}}>📱 Share Details to Customer</button>
+                    <button type='button' onClick={()=>shareCatalogProduct(product,phone,customer.full_name||'Customer')} style={{...btn,display:'block',width:'100%',marginTop:6,background:'#0b8065'}}>📱 Open Customer WhatsApp & Send Details</button>
                   </article>)}
                   {matchingOffers.map(offer=><article key={offer.id} style={{background:'#fff',border:'1px solid #cce9df',borderRadius:10,padding:9}}>
                   {offer.poster_url&&<a href={offer.poster_url} target='_blank' rel='noreferrer'><img src={offer.poster_url} alt={`${offer.offer_name} poster`} loading='lazy' style={{width:'100%',height:125,objectFit:'contain',background:'#f8fafc',borderRadius:7}}/></a>}
@@ -2515,11 +2515,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                   <button type='button' onClick={()=>shareOfferPosterImage(offer,customer.full_name||'Customer')} style={{...btn,display:'block',width:'100%',background:'#16834a'}}>📤 Direct Share Poster + Description</button>
                   <div style={{marginTop:8}}>
                     <label style={{display:'block',fontSize:11,fontWeight:800,color:'#24594d',marginBottom:4}}>Customer WhatsApp Number</label>
-                    <input inputMode='numeric' maxLength={10} placeholder='10 digit mobile number' value={offerSharePhones[offer.id] ?? phoneDigits(phone)} onChange={e=>setOfferSharePhones(v=>({...v,[offer.id]:e.target.value.replace(/\\D/g,'').slice(0,10)}))} style={{...field,width:'100%',boxSizing:'border-box'}}/>
-                    <button type='button' onClick={()=>shareOfferToPhone(offer,offerSharePhones[offer.id] ?? phoneDigits(phone),customer.full_name||'Customer')} style={{...btn,display:'block',width:'100%',marginTop:6,background:'#0b8065'}}>📱 Share to Entered Number</button>
+                    <input inputMode='numeric' maxLength={10} placeholder='10 digit mobile number' value={offerSharePhones[offer.id] ?? phoneDigits(phone)} onChange={e=>setOfferSharePhones(v=>({...v,[offer.id]:e.target.value.replace(/\D/g,'').slice(0,10)}))} style={{...field,width:'100%',boxSizing:'border-box'}}/>
+                    <button type='button' onClick={()=>shareOfferToPhone(offer,offerSharePhones[offer.id] ?? phoneDigits(phone),customer.full_name||'Customer')} style={{...btn,display:'block',width:'100%',marginTop:6,background:'#0b8065'}}>📱 Open Customer WhatsApp & Send Offer</button>
                     <button type='button' onClick={()=>shareOfferPosterImage(offer,customer.full_name||'Customer')} style={{...btn,display:'block',width:'100%',marginTop:6,background:'#475569'}}>🖼️ Share Poster Image</button>
                   </div>
-                </article>)}</div> : <div style={{marginTop:9,padding:10,background:'#fff',borderRadius:9,color:'#667085',fontSize:12}}>ఈ Categoryకి ప్రస్తుతం Visible Product లేదా Active Offer లేదు. Admin Catalog / Offersలో Visibility మరియు Status తనిఖీ చేయండి.</div>;
+                </article>)}</div> : <div style={{marginTop:9,padding:10,background:'#fff',borderRadius:9,color:'#667085',fontSize:12}}>ఈ Categoryకి ప్రస్తుతం Employee Visible Product లేదా Active Offer లేదు. Admin Catalogలో ఈ Category Productను Active + Available + Employee Visibleగా ఉంచండి; Offers & Postersలో Offerను Activeగా, సరైన Validity తేదీలతో ఉంచండి. అవి కనిపించిన వెంటనే ప్రతి Card కింద WhatsApp Share బటన్ వస్తుంది.</div>;
               })()}
             </div>}
             <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:11,alignItems:'center',paddingTop:10,borderTop:'1px solid #edf0f4'}}>
@@ -2672,13 +2672,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <summary style={{cursor:'pointer',fontWeight:900,color:'#155e75'}}>＋ Direct WiFi Service Entry · Sale లేకుండానే Customer నమోదు</summary>
           <form onSubmit={createDirectWifiBooking} style={{marginTop:12}}>
             <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:9}}>
-              <div>{label('Customer Mobile Number *')}<input required type='tel' inputMode='numeric' maxLength={10} value={wifiDirectForm.mobile} onChange={e=>{setWifiDirectForm(v=>({...v,mobile:e.target.value.replace(/\\D/g,'').slice(0,10)}));setWifiDirectLookup(null);}} style={field} placeholder='10-digit mobile'/></div>
+              <div>{label('Customer Mobile Number *')}<input required type='tel' inputMode='numeric' maxLength={10} value={wifiDirectForm.mobile} onChange={e=>{setWifiDirectForm(v=>({...v,mobile:e.target.value.replace(/\D/g,'').slice(0,10)}));setWifiDirectLookup(null);}} style={field} placeholder='10-digit mobile'/></div>
               <div style={{display:'flex',alignItems:'end'}}><button type='button' disabled={wifiDirectBusy||!wifiDirectForm.mobile} onClick={lookupDirectWifiCustomer} style={{...btn,background:'#155e75',width:'100%'}}>Check Customer / Duplicate</button></div>
               <div>{label('Customer Name *')}<input required value={wifiDirectForm.name} onChange={e=>setWifiDirectForm(v=>({...v,name:e.target.value}))} style={field}/></div>
               <div>{label('Customer Address')}<input value={wifiDirectForm.address} onChange={e=>setWifiDirectForm(v=>({...v,address:e.target.value}))} style={field}/></div>
               <div>{label('WiFi Provider *')}<select required value={wifiDirectForm.provider} onChange={e=>setWifiDirectForm(v=>({...v,provider:e.target.value}))} style={field}><option value=''>Select Provider</option><option value='jio'>Jio</option><option value='airtel'>Airtel</option><option value='local'>Local Provider</option></select></div>
               <div>{label('Provider Name')}<input value={wifiDirectForm.provider_name} onChange={e=>setWifiDirectForm(v=>({...v,provider_name:e.target.value}))} style={field}/></div>
-              <div>{label('Provider Phone Number *')}<input required type='tel' inputMode='numeric' maxLength={10} value={wifiDirectForm.provider_phone} onChange={e=>setWifiDirectForm(v=>({...v,provider_phone:e.target.value.replace(/\\D/g,'').slice(0,10)}))} style={field}/></div>
+              <div>{label('Provider Phone Number *')}<input required type='tel' inputMode='numeric' maxLength={10} value={wifiDirectForm.provider_phone} onChange={e=>setWifiDirectForm(v=>({...v,provider_phone:e.target.value.replace(/\D/g,'').slice(0,10)}))} style={field}/></div>
               <div>{label('Quoted Price (₹)')}<input type='number' min='0' step='0.01' value={wifiDirectForm.quoted_price} onChange={e=>setWifiDirectForm(v=>({...v,quoted_price:e.target.value}))} style={field}/></div>
               <div style={{gridColumn:'1/-1'}}>{label('Customer WhatsApp Location Link')}<input type='url' value={wifiDirectForm.location_url} onChange={e=>setWifiDirectForm(v=>({...v,location_url:e.target.value}))} style={field}/></div>
               <div style={{gridColumn:'1/-1'}}>{label('Initial Service Notes')}<textarea value={wifiDirectForm.remarks} onChange={e=>setWifiDirectForm(v=>({...v,remarks:e.target.value}))} style={{...field,minHeight:55}}/></div>
