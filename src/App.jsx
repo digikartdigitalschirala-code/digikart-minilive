@@ -2574,7 +2574,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             </div>}
             <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:11,alignItems:'center',paddingTop:10,borderTop:'1px solid #edf0f4'}}>
               <input type="datetime-local" value={draft} onChange={e=>{const value=e.target.value;setRescheduleDrafts(v=>({...v,[f.id]:value}));setRescheduleHistoryPreview(value?{followupId:f.id,leadId:f.lead_id,scheduledAt:value}:null);}} style={{...field,maxWidth:260}} aria-label={f.status==='completed'?'Completed follow-up ను Pendingగా మార్చడానికి కొత్త తేదీ మరియు సమయం':'Reschedule date and time'}/>
-              <button type="button" disabled={busy||!draft} onClick={()=>rescheduleFollowup(f)} style={{...btn,background:f.status==='completed'?'#087e70':'#244f91'}}>{f.status==='completed'?'↻ Move to Pending':'Reschedule'}</button>
+              <button type="button" disabled={busy||!draft} onClick={()=>setRescheduleHistoryPreview({followupId:f.id,leadId:f.lead_id,scheduledAt:draft})} style={{...btn,background:f.status==='completed'?'#087e70':'#244f91'}}>View Last Conversation</button>
               {f.status==='completed'&&<span style={{fontSize:11,color:'#64748b'}}>పాత Record IDనే Update చేస్తుంది; కొత్త Duplicate Record సృష్టించదు.</span>}
             </div>
             {rescheduleHistoryPreview?.followupId===f.id&&(()=>{
