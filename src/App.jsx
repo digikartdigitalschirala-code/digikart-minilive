@@ -97,6 +97,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [followupCreatedTo, setFollowupCreatedTo] = useState('');
   const [followupDueFrom, setFollowupDueFrom] = useState('');
   const [followupDueTo, setFollowupDueTo] = useState('');
+  const [followupFiltersOpen, setFollowupFiltersOpen] = useState(false);
   const [salesRecords, setSalesRecords] = useState([]);
   const [selectedSaleForDetails, setSelectedSaleForDetails] = useState(null);
   const [myIncentiveAllocations, setMyIncentiveAllocations] = useState([]);
@@ -2538,47 +2539,61 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <style>{`
             .dk-followup-filter-panel{min-width:0;width:100%;box-sizing:border-box}
             .dk-followup-filter-panel *{box-sizing:border-box}
-            .dk-followup-filter-panel input,.dk-followup-filter-panel select{max-width:100%;min-width:0}
-            .dk-followup-filter-panel input[type="date"]{display:block;width:100%;height:48px;min-height:48px;padding:10px 12px;font-size:16px;line-height:1.3;color:#243247;background:#fff;border:1px solid #cbd5e1;border-radius:9px;-webkit-appearance:auto;appearance:auto;color-scheme:light}
-            .dk-followup-filter-panel input[type="search"]{font-size:16px}
-            .dk-followup-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
-            .dk-followup-date-card{min-width:0;padding:10px;border-radius:10px}
+            .dk-followup-search-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px;align-items:center}
+            .dk-followup-drawer-backdrop{position:fixed;inset:0;z-index:9999;background:#071a36a8;display:flex;justify-content:flex-end}
+            .dk-followup-drawer{width:min(420px,92vw);height:100%;background:#fff;box-shadow:-12px 0 35px #071a3630;display:flex;flex-direction:column;overflow:hidden}
+            .dk-followup-drawer-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px;border-bottom:1px solid #e5eaf2}
+            .dk-followup-drawer-body{padding:16px;display:grid;gap:15px;overflow-y:auto;flex:1}
+            .dk-followup-drawer-body input,.dk-followup-drawer-body select{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+            .dk-followup-date-card{min-width:0;padding:12px;border-radius:10px}
+            .dk-followup-drawer-foot{display:flex;gap:10px;padding:14px 16px calc(14px + env(safe-area-inset-bottom));border-top:1px solid #e5eaf2;background:#fff}
             .dk-followup-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
             .dk-followup-actions>*{max-width:100%;min-width:0}
             @media(max-width:600px){
-              .dk-followup-filter-panel{padding:12px!important;margin-left:0!important;margin-right:0!important}
-              .dk-followup-filter-grid{grid-template-columns:minmax(0,1fr);gap:9px}
-              .dk-followup-date-card{padding:12px!important}
-              .dk-followup-filter-panel input[type="date"]{width:100%;height:50px;min-height:50px;font-size:16px;padding:10px 11px}
+              .dk-followup-search-row{grid-template-columns:minmax(0,1fr) auto;gap:7px}
+              .dk-followup-filter-toggle{padding:10px 11px!important;font-size:12px}
+              .dk-followup-drawer{width:min(390px,94vw)}
               .dk-followup-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
               .dk-followup-actions button,.dk-followup-actions a{width:100%;min-width:0;text-align:center;justify-content:center;padding:11px 8px!important;font-size:13px;white-space:normal}
               .dk-followup-actions .dk-followup-wide{grid-column:1/-1}
             }
           `}</style>
-          <section className="dk-followup-filter-panel" style={{margin:'14px 0 4px',padding:14,background:'#fff',border:'1px solid #dce5f2',borderRadius:14}}>
-            <div style={{fontWeight:900,color:'#17366f',marginBottom:9}}>🔎 Customer Search & Date Filters</div>
-            <input type='search' value={followupSearch} onChange={e=>setFollowupSearch(e.target.value)} placeholder='Customer Mobile Number / Name / Lead ID' aria-label='Search follow-ups by customer mobile, name or lead ID' style={{...field,width:'100%',minHeight:44,marginBottom:11}}/>
-            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:10,marginBottom:10}}>
-              <div><label style={{display:'block',fontSize:11,color:'#52627a',marginBottom:4}}>Product Category Filter</label><select value={followupCategoryFilter} onChange={e=>setFollowupCategoryFilter(e.target.value)} style={field}><option value='all'>All Categories</option>{[...new Set(leads.map(x=>String(x.product_category||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b)).map(category=><option key={category} value={category}>{category}</option>)}</select></div>
-              <div><label style={{display:'block',fontSize:11,color:'#52627a',marginBottom:4}}>Brand / Model Filter</label><input value={followupBrandModelFilter} onChange={e=>setFollowupBrandModelFilter(e.target.value)} placeholder='Enter Brand or Model' style={field}/></div>
+          <section className="dk-followup-filter-panel" style={{margin:'14px 0 12px',padding:12,background:'#fff',border:'1px solid #dce5f2',borderRadius:14}}>
+            <div className="dk-followup-search-row">
+              <input type='search' value={followupSearch} onChange={e=>setFollowupSearch(e.target.value)} placeholder='Search mobile / customer / Lead ID' aria-label='Search follow-ups by customer mobile, name or lead ID' style={{...field,width:'100%',minHeight:46,margin:0}}/>
+              <button type='button' className="dk-followup-filter-toggle" onClick={()=>setFollowupFiltersOpen(true)} style={{...btn,background:'#173d75',minHeight:46,whiteSpace:'nowrap'}}>☷ Filters {([followupCategoryFilter!=='all',!!followupBrandModelFilter,!!followupCreatedFrom,!!followupCreatedTo,!!followupDueFrom,!!followupDueTo].filter(Boolean).length>0)&&<span style={{marginLeft:4,background:'#fff',color:'#173d75',borderRadius:20,padding:'1px 6px'}}>{[followupCategoryFilter!=='all',!!followupBrandModelFilter,!!followupCreatedFrom,!!followupCreatedTo,!!followupDueFrom,!!followupDueTo].filter(Boolean).length}</span>}</button>
             </div>
-            <div className="dk-followup-filter-grid">
-              <div className="dk-followup-date-card" style={{background:'#f5f8ff',border:'1px solid #dbe7fb'}}>
-                <div style={{fontSize:12,fontWeight:850,color:'#174b91',marginBottom:7}}>Created Date · నమోదు చేసిన తేదీ</div>
-                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>From</label><input type='date' value={followupCreatedFrom} onChange={e=>setFollowupCreatedFrom(e.target.value)} style={{...field,marginBottom:7,background:'#fff',color:'#243247',height:48,minHeight:48,appearance:'auto',WebkitAppearance:'auto'}}/>
-                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>To</label><input type='date' value={followupCreatedTo} onChange={e=>setFollowupCreatedTo(e.target.value)} style={{...field,background:'#fff',color:'#243247',height:48,minHeight:48,appearance:'auto',WebkitAppearance:'auto'}}/>
-              </div>
-              <div className="dk-followup-date-card" style={{background:'#f0fdfa',border:'1px solid #c8eee6'}}>
-                <div style={{fontSize:12,fontWeight:850,color:'#087e70',marginBottom:7}}>Follow-up Due Date · చేయాల్సిన తేదీ</div>
-                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>From</label><input type='date' value={followupDueFrom} onChange={e=>setFollowupDueFrom(e.target.value)} style={{...field,marginBottom:7,background:'#fff',color:'#243247',height:48,minHeight:48,appearance:'auto',WebkitAppearance:'auto'}}/>
-                <label style={{display:'block',fontSize:11,color:'#667085',marginBottom:4}}>To</label><input type='date' value={followupDueTo} onChange={e=>setFollowupDueTo(e.target.value)} style={{...field,background:'#fff',color:'#243247',height:48,minHeight:48,appearance:'auto',WebkitAppearance:'auto'}}/>
-              </div>
-            </div>
-            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap',marginTop:10}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap',marginTop:9}}>
               <div style={{fontSize:12,color:'#52627a'}}>Matching Follow-ups: <b>{filteredFollowups.length}</b> / {followups.length}</div>
-              <button type='button' onClick={clearFollowupFilters} style={{...btn,background:'#64748b'}}>Clear Filters</button>
+              <button type='button' onClick={clearFollowupFilters} style={{...btn,background:'#64748b',padding:'7px 11px'}}>Clear All</button>
             </div>
           </section>
+          {followupFiltersOpen&&<div className="dk-followup-drawer-backdrop" onClick={()=>setFollowupFiltersOpen(false)}>
+            <aside className="dk-followup-drawer" role="dialog" aria-modal="true" aria-label="Follow-up filters" onClick={e=>e.stopPropagation()}>
+              <div className="dk-followup-drawer-head">
+                <div><b style={{fontSize:18,color:'#17366f'}}>🔎 Follow-up Filters</b><div style={{fontSize:12,color:'#667085',marginTop:3}}>అవసరమైన Filter మాత్రమే ఎంచుకోండి</div></div>
+                <button type="button" aria-label="Close filters" onClick={()=>setFollowupFiltersOpen(false)} style={{border:0,borderRadius:9,padding:'8px 12px',background:'#eef2f7',fontSize:20,cursor:'pointer'}}>×</button>
+              </div>
+              <div className="dk-followup-drawer-body">
+                <div><label style={{display:'block',fontSize:12,color:'#52627a',marginBottom:5}}>Product Category</label><select value={followupCategoryFilter} onChange={e=>setFollowupCategoryFilter(e.target.value)} style={{...field,width:'100%'}}><option value='all'>All Categories</option>{[...new Set(leads.map(x=>String(x.product_category||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b)).map(category=><option key={category} value={category}>{category}</option>)}</select></div>
+                <div><label style={{display:'block',fontSize:12,color:'#52627a',marginBottom:5}}>Brand / Model</label><input value={followupBrandModelFilter} onChange={e=>setFollowupBrandModelFilter(e.target.value)} placeholder='Enter Brand or Model' style={{...field,width:'100%'}}/></div>
+                <div className="dk-followup-date-card" style={{background:'#f5f8ff',border:'1px solid #dbe7fb'}}>
+                  <b style={{fontSize:13,color:'#174b91'}}>Created Date · నమోదు చేసిన తేదీ</b>
+                  <label style={{display:'block',fontSize:11,color:'#667085',margin:'9px 0 4px'}}>From</label><input type='date' value={followupCreatedFrom} onChange={e=>setFollowupCreatedFrom(e.target.value)} style={{...field,width:'100%',background:'#fff',height:46,minHeight:46}}/>
+                  <label style={{display:'block',fontSize:11,color:'#667085',margin:'9px 0 4px'}}>To</label><input type='date' value={followupCreatedTo} onChange={e=>setFollowupCreatedTo(e.target.value)} style={{...field,width:'100%',background:'#fff',height:46,minHeight:46}}/>
+                </div>
+                <div className="dk-followup-date-card" style={{background:'#f0fdfa',border:'1px solid #c8eee6'}}>
+                  <b style={{fontSize:13,color:'#087e70'}}>Follow-up Due Date · చేయాల్సిన తేదీ</b>
+                  <label style={{display:'block',fontSize:11,color:'#667085',margin:'9px 0 4px'}}>From</label><input type='date' value={followupDueFrom} onChange={e=>setFollowupDueFrom(e.target.value)} style={{...field,width:'100%',background:'#fff',height:46,minHeight:46}}/>
+                  <label style={{display:'block',fontSize:11,color:'#667085',margin:'9px 0 4px'}}>To</label><input type='date' value={followupDueTo} onChange={e=>setFollowupDueTo(e.target.value)} style={{...field,width:'100%',background:'#fff',height:46,minHeight:46}}/>
+                </div>
+              </div>
+              <div className="dk-followup-drawer-foot">
+                <button type='button' onClick={clearFollowupFilters} style={{...btn,background:'#64748b',flex:1}}>Reset</button>
+                <button type='button' onClick={()=>setFollowupFiltersOpen(false)} style={{...btn,background:'#173d75',flex:1}}>Apply Filters</button>
+              </div>
+            </aside>
+          </div>}
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10}}>
             {[['TODAY','today',buckets.today.length,'ఈరోజు చేయాల్సినవి','#173d75'],['OVERDUE','overdue',buckets.overdue.length,'సమయం దాటినవి','#8f2630'],['UPCOMING','upcoming',buckets.upcoming.length,'రాబోయే Follow-ups','#24539a'],['COMPLETED','completed',buckets.completed.length,'పూర్తి చేసినవి','#176b43']].map(([title,key,count,sub,bg])=><button type="button" key={title} onClick={()=>document.getElementById(`dk-followup-${key}`)?.scrollIntoView({behavior:'smooth',block:'start'})} aria-label={`${title} Follow-ups కు వెళ్లండి`} style={{background:bg,color:'#fff',padding:15,border:0,borderRadius:15,boxShadow:'0 5px 16px #102d6115',cursor:'pointer',textAlign:'left',width:'100%'}}><div style={{fontSize:11,fontWeight:900,letterSpacing:1}}>{title}</div><div style={{fontSize:30,fontWeight:900,lineHeight:1.25,marginTop:5}}>{count}</div><div style={{fontSize:11,opacity:.88}}>{sub}</div></button>)}
           </div>
