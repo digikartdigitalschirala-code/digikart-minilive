@@ -134,6 +134,19 @@
 <section class="employee-view" id="reportsView" aria-label="Reports and Analytics">
   <div class="employee-head"><div><h2>▤ Reports & Analytics</h2><p>Employee Performance · Team Ranking · Monthly Comparison</p></div><button class="employee-btn secondary" id="backFromReports" type="button">← Dashboard</button></div>
   <div id="reportsContent"></div>
+  <section class="card" id="ownerReportsPanel" style="margin:14px 0;border:1px solid #dbe6f5">
+    <div class="cardtitle" style="flex-wrap:wrap"><div><h3>📊 Monthly Sales & Incentive Summary</h3><span class="sub">Selected month · Live Supabase records · Stock is managed in your separate app</span></div><button class="filter" type="button" id="exportOwnerReports">⬇ Export CSV</button></div>
+    <div class="grid kpis" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:12px 0">
+      <div class="card kpi"><div class="kpihead">ఈ నెల మొత్తం Sales Amount</div><strong id="orSalesAmount">₹—</strong><div class="trend">Sale Items · Quantity × Unit Price / Line Amount</div></div>
+      <div class="card kpi"><div class="kpihead">ఈ నెల మొత్తం Incentives</div><strong id="orIncentives">₹—</strong><div class="trend">Incentive Records · Total Incentive</div></div>
+      <div class="card kpi"><div class="kpihead">ఈ నెల Sales Count</div><strong id="orSalesCount">—</strong><div class="trend">Recorded Sales</div></div>
+    </div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px">
+      <div class="card"><div class="cardtitle"><h3>🎁 Incentive Status</h3></div><div id="orIncentiveStatuses" class="sub">Loading…</div></div>
+      <div class="card"><div class="cardtitle"><h3>📅 Monthly Comparison</h3></div><div id="orMonthComparison" class="sub">Loading…</div></div>
+    </div>
+    <p class="sub" style="margin:12px 0 0">గమనిక: Profit / Stock వివరాలు ఈ రిపోర్ట్‌లో ఉండవు. Sales Amount అనేది Sale Items‌లోని Line Amount లేదా Quantity × Unit Price ఆధారంగా లెక్కించబడుతుంది. Incentives అనేది Incentive Records‌లోని Total Incentive మొత్తం; Calculation / Payment Status విడిగా చూపబడుతుంది.</p>
+  </section>
 </section>
 <section class="employee-view" id="reopenView" aria-label="Lead Reopen Approvals">
   <div class="employee-head"><div><h2>↻ Lead Reopen Approvals</h2><p>Employee Reopen Requests · Admin Approval తప్పనిసరి</p></div><button class="employee-btn" id="refreshReopens" type="button">↻ Refresh Requests</button></div>
@@ -930,6 +943,52 @@
     if(txt!==undefined)el.textContent=txt;
     return el;
   }
+  function reportCountBy(rows,key){
+    const map=new Map();(rows||[]).forEach(x=>{const k=String(x?.[key]||'Unknown').replace(/_/g,' ');map.set(k,(map.get(k)||0)+1);});
+    return [...map.entries()].sort((a,b)=>b[1]-a[1]);
+  }
+  function reportLines(target,entries,empty){
+    const el=document.getElementById(target);if(!el)return;el.innerHTML='';
+    if(!entries.length){el.textContent=empty||'ఈ Periodలో records లేవు.';return;}
+    entries.forEach(([label,count])=>{const row=node('div','taskrow',label+' · '+count);row.style.cssText='display:flex;justify-content:space-between;padding:7px 2px;border-bottom:1px solid #edf1f6';el.appendChild(row);});
+  }
+  function moneyReport(value){return '₹'+Number(value||0).toLocaleString('en-IN',{maximumFractionDigits:2});}
+  function saleAmountReport(sale){return (sale.items||[]).reduce((sum,item)=>sum+Number(item.line_amount ?? (Number(item.unit_price||0)*Number(item.quantity||1))),0);}
+  function incentiveSaleDate(record){const item=Array.isArray(record.item)?record.item[0]:record.item;const sale=Array.isArray(item?.sale)?item.sale[0]:item?.sale;return sale?.sale_date||sale?.created_at||record.calculated_at;}
+  function renderOwnerReports(){
+    if(!performanceData)return;
+    const bounds=monthBounds(performancePeriod.value);
+    const inPeriod=(v)=>inMonth(v,bounds);
+    const sales=(performanceData.sales||[]).filter(x=>inPeriod(x.sale_date||x.created_at));
+    const incentives=(performanceData.incentiveRecords||[]).filter(x=>inPeriod(incentiveSaleDate(x)));
+    const salesAmount=sales.reduce((sum,sale)=>sum+saleAmountReport(sale),0);
+    const incentiveAmount=incentives.reduce((sum,row)=>sum+Number(row.total_incentive||0),0);
+    const put=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=String(value);};
+    put('orSalesAmount',moneyReport(salesAmount));put('orIncentives',moneyReport(incentiveAmount));put('orSalesCount',sales.length);
+    const statusRows=[
+      ['Pending Calculation / Approval',incentives.filter(x=>['pending','pending_approval','not_calculated'].includes(String(x.calculation_status||'').toLowerCase())).length],
+      ['Approved / Calculated',incentives.filter(x=>['approved','calculated','completed'].includes(String(x.calculation_status||'').toLowerCase())).length],
+      ['Paid',incentives.filter(x=>['paid','completed'].includes(String(x.payment_status||'').toLowerCase())).length],
+      ['Payment Pending',incentives.filter(x=>!['paid','completed'].includes(String(x.payment_status||'').toLowerCase())).length]
+    ];
+    reportLines('orIncentiveStatuses',statusRows,'ఈ నెల Incentive Records లేవు.');
+    const previousSales=(performanceData.sales||[]).filter(x=>inMonth(x.sale_date||x.created_at,monthBounds('previous')));
+    const previousAmount=previousSales.reduce((sum,sale)=>sum+saleAmountReport(sale),0);
+    const diff=salesAmount-previousAmount;
+    put('orMonthComparison','గత నెల: '+moneyReport(previousAmount)+' · ఈ నెల: '+moneyReport(salesAmount)+' · '+(diff>=0?'+':'')+moneyReport(diff));
+  }
+
+  function exportOwnerReports(){
+    if(!performanceData)return;
+    const bounds=monthBounds(performancePeriod.value);
+    const sales=(performanceData.sales||[]).filter(x=>inMonth(x.sale_date||x.created_at,bounds));
+    const incentives=(performanceData.incentiveRecords||[]).filter(x=>inMonth(incentiveSaleDate(x),bounds));
+    const salesAmount=sales.reduce((sum,sale)=>sum+saleAmountReport(sale),0);
+    const incentiveAmount=incentives.reduce((sum,row)=>sum+Number(row.total_incentive||0),0);
+    const csv=[['Report','Period','Amount / Count'],['Monthly Sales Amount',performancePeriod.value,moneyReport(salesAmount)],['Monthly Incentives',performancePeriod.value,moneyReport(incentiveAmount)],['Sales Count',performancePeriod.value,sales.length],['Incentive Records',performancePeriod.value,incentives.length]].map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+    const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='DigiKart_Monthly_Sales_Incentives_'+new Date().toISOString().slice(0,10)+'.csv';a.click();URL.revokeObjectURL(url);
+  }
+
   function renderPerformance(){
     if(!performanceData)return;
     const period=performancePeriod.value;
@@ -981,6 +1040,7 @@
       row.append(head,track);bars.appendChild(row);
     });
     performanceMessage.textContent='Live data updated · '+new Date().toLocaleString('en-IN')+' · Role-based provisional ranking';
+    renderOwnerReports();
   }
   window.addEventListener('message',function(event){
     if(event.origin!==window.location.origin)return;
@@ -1022,6 +1082,7 @@
     if(m.type==='DK_LIST_EMPLOYEES_RESULT'&&m.success){const sel=document.getElementById('adminNoticeTarget');const keep=sel.value;sel.innerHTML='<option value="">All Active Employees</option>';(m.data||[]).filter(e=>e.status==='active').forEach(e=>sel.appendChild(new Option((e.full_name||e.employee_code)+' · '+e.employee_code,e.id)));if(Array.from(sel.options).some(o=>o.value===keep))sel.value=keep;}
   });
   document.getElementById('refreshPerformance').addEventListener('click',requestPerformance);
+  document.getElementById('exportOwnerReports').addEventListener('click',exportOwnerReports);
   performancePeriod.addEventListener('change',renderPerformance);
   performanceEmployee.addEventListener('change',renderPerformance);
 
