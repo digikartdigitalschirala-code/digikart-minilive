@@ -132,7 +132,7 @@
 <p class="sub" style="text-align:center;margin:20px 0 0">UI Preview · Sample figures only · Live database integration not included</p>
 </section>
 <section class="employee-view" id="reportsView" aria-label="Reports and Analytics">
-  <div class="employee-head"><div><h2>▤ Reports & Analytics</h2><p>Employee Performance · Team Ranking · Monthly Comparison</p></div><button class="employee-btn secondary" id="backFromReports" type="button">← Dashboard</button></div>
+  <div class="employee-head"><div><h2>▤ Reports & Analytics</h2><p>Monthly Sales Amount · Sales Count · Incentive Summary</p></div><button class="employee-btn secondary" id="backFromReports" type="button">← Dashboard</button></div>
   <div id="reportsContent"></div>
   <section class="card" id="ownerReportsPanel" style="margin:14px 0;border:1px solid #dbe6f5">
     <div class="cardtitle" style="flex-wrap:wrap"><div><h3>📊 Monthly Sales & Incentive Summary</h3><span class="sub">Selected month · Live Supabase records · Stock is managed in your separate app</span></div><button class="filter" type="button" id="exportOwnerReports">⬇ Export CSV</button></div>
@@ -395,7 +395,7 @@
   const reportsView = document.getElementById('reportsView');
   const reportsContent = document.getElementById('reportsContent');
   const performancePanel = document.getElementById('performancePanel');
-  if (reportsContent && performancePanel && performancePanel.parentElement !== reportsContent) reportsContent.appendChild(performancePanel);
+  // Keep Employee Performance on the Dashboard; Reports page shows Owner Monthly Sales & Incentives only.
   const serviceCenterView = document.getElementById('serviceCenterView');
   const productAdminView = document.getElementById('productAdminView');
   const notificationAdminView = document.getElementById('notificationAdminView');
@@ -747,7 +747,7 @@
   document.getElementById('loadLeadHistory').addEventListener('click',()=>{const id=document.getElementById('leadHistorySelect').value;if(!id){document.getElementById('leadHistoryMessage').textContent='ముందుగా Lead ఎంచుకోండి.';return;}document.getElementById('leadHistoryMessage').textContent='Lead History లోడ్ అవుతోంది…';sendToApp('DK_GET_LEAD_HISTORY',{leadId:id});});
   document.getElementById('backFromLeadHistory').addEventListener('click',()=>showPage('dashboard'));
   document.querySelectorAll('[data-page="lead-history"]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage('lead-history');}));
-  document.querySelectorAll('[data-page="reports"]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage('reports');}));
+  document.querySelectorAll('[data-page="reports"]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage('reports'); requestPerformance();}));
   document.getElementById('backFromReports').addEventListener('click',()=>showPage('dashboard'));
 
   function loadReopens(){
