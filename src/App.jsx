@@ -4026,7 +4026,7 @@ export default function App() {
             supabase.from('dk_promotional_offers').select('*').order('created_at',{ascending:false}).limit(5000),
             supabase.from('dk_offer_categories').select('*').order('created_at',{ascending:false}).limit(5000),
             supabase.from('dk_offer_products').select('*').order('created_at',{ascending:false}).limit(10000),
-            supabase.from('dk_offer_share_history').select('*').order('created_at',{ascending:false}).limit(10000),
+            supabase.from('dk_offer_share_history').select('*').order('shared_at',{ascending:false}).limit(10000),
             supabase.from('dk_offer_enquiries').select('*').order('created_at',{ascending:false}).limit(10000),
             supabase.from('dk_notifications').select('*').order('created_at',{ascending:false}).limit(10000),
             supabase.from('correction_requests').select('*').order('created_at',{ascending:false}).limit(10000),
