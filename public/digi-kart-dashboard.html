@@ -1067,6 +1067,9 @@
     if(msg.type==='DK_GET_PERFORMANCE_RESULT'){
       if(!msg.success){performanceMessage.textContent='Performance data load కాలేదు: '+(msg.error||'Unknown error');return;}
       performanceData=msg.data||{};
+      const reportErrors=Array.isArray(performanceData.reportErrors)?performanceData.reportErrors:[];
+      const statusEl=document.getElementById('masterReportsStatus');
+      if(statusEl){statusEl.textContent=reportErrors.length?('కొన్ని Tables Load కాలేదు: '+reportErrors.map(x=>x.table).join(', ')):'Live Supabase records loaded';statusEl.style.color=reportErrors.length?'#b45309':'#16804a';}
       const current=performanceEmployee.value||'all';
       performanceEmployee.innerHTML='';
       performanceEmployee.appendChild(new Option('All Employees','all'));
@@ -1075,6 +1078,7 @@
       renderPerformance();
       renderOwnerReports();
       renderMasterModules();
+      if(reportErrors.length){const warning=node('div','employee-note','కొన్ని Master Reports మాత్రమే Load కాలేదు. కారణాలు: '+reportErrors.map(x=>x.table+': '+x.message).join(' | '));warning.style.cssText='margin-top:10px;padding:9px;background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;border-radius:8px';document.getElementById('masterReportModules').before(warning);}
       document.getElementById('orLeadCount').textContent=(performanceData.leads||[]).length.toLocaleString('en-IN');
       document.getElementById('orCustomerCount').textContent=(performanceData.customers||[]).length.toLocaleString('en-IN');
     }
