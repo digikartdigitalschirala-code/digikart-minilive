@@ -2669,7 +2669,14 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           const draft = rescheduleDrafts[f.id] || '';
           return <article key={f.id} style={{background:'#fff',border:`1px solid ${overdue?'#f2b8b8':'#e1e8f2'}`,borderLeft:`5px solid ${accent}`,borderRadius:15,padding:15,marginTop:11,boxShadow:overdue?'0 5px 20px #b4231818':'0 3px 12px #102d610a'}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:10,flexWrap:'wrap'}}>
-              <div><div style={{fontWeight:850,fontSize:16,color:'#142d58'}}>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</div><div style={{fontSize:16,fontWeight:800,color:'#243f70',marginTop:6,lineHeight:1.35}}>{lead?.product_category||'Product'}</div><div style={{fontSize:13,color:'#667085',marginTop:3}}>{phone||'Mobile unavailable'}</div></div>
+              <div style={{display:'flex',flexDirection:'column',alignItems:'flex-start',gap:5,minWidth:0}}>
+                <div style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}>
+                  <span style={{display:'inline-block',fontSize:13,fontWeight:850,color:'#1d4ed8',background:'#eff6ff',border:'1px solid #bfdbfe',borderRadius:7,padding:'3px 7px'}}>{customer.full_name||'Customer'}</span>
+                  <span style={{display:'inline-block',fontSize:11,fontWeight:800,color:'#c2410c',background:'#fff7ed',border:'1px solid #fed7aa',borderRadius:7,padding:'3px 7px'}}>{lead?.lead_code||'Lead ID unavailable'}</span>
+                </div>
+                <span style={{display:'inline-block',fontSize:13,fontWeight:800,color:'#7e22ce',background:'#faf5ff',border:'1px solid #e9d5ff',borderRadius:7,padding:'3px 7px',lineHeight:1.35}}>{lead?.product_category||'Product'}{lead?.product_brand_model?` · ${lead.product_brand_model}`:''}</span>
+                <span style={{display:'inline-block',fontSize:11,fontWeight:750,color:'#15803d',background:'#f0fdf4',border:'1px solid #bbf7d0',borderRadius:7,padding:'3px 7px'}}>{phone||'Mobile unavailable'}</span>
+              </div>
               <span className={overdue?'dk-overdue-pulse':''} style={{fontSize:11,fontWeight:900,letterSpacing:.5,color:overdue?'#fff':accent,background:overdue?'#b42318':bucket==='today'?'#fff4db':bucket==='completed'?'#e8f7ee':'#edf3ff',padding:'7px 10px',borderRadius:999}}>{overdue?'● OVERDUE':bucket==='today'?'TODAY':bucket==='completed'?'COMPLETED':'UPCOMING'}</span>
             </div>
             <div style={{display:'flex',gap:12,flexWrap:'wrap',fontSize:13,color:'#475467',marginTop:10}}>
