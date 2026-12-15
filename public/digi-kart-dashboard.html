@@ -96,11 +96,40 @@
 .workload-card{border:1px solid #e1e9f4;background:#fff;border-radius:12px;padding:13px;cursor:pointer;transition:box-shadow .15s,border-color .15s}.workload-card:hover{border-color:#7aa8ed;box-shadow:0 5px 18px #1b4b8b18}.workload-top{display:flex;justify-content:space-between;gap:8px;align-items:center}.workload-name{font-weight:800;font-size:13px}.workload-role{font-size:10px;color:#71809a;margin-top:3px}.workload-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin:11px 0}.workload-metric{background:#f5f8fd;border-radius:8px;padding:7px 5px;text-align:center}.workload-metric b{display:block;font-size:15px}.workload-metric small{font-size:9px;color:#6b7891}.workload-track{height:8px;background:#edf1f7;border-radius:20px;overflow:hidden}.workload-track i{display:block;height:100%;background:linear-gradient(90deg,#1765e8,#31b77a);border-radius:20px}.report-record-row{cursor:pointer}.report-record-row:hover{background:#edf5ff!important}.record-field{display:grid;grid-template-columns:minmax(115px,.7fr) minmax(0,1.3fr);gap:10px;padding:9px 3px;border-bottom:1px solid #edf1f6;font-size:12px}.record-field b{color:#61708a;font-weight:700;overflow-wrap:anywhere}.record-field span{color:#182944;overflow-wrap:anywhere;white-space:pre-wrap}.report-hint{font-size:11px;color:#6b7891;margin-top:6px}
 @media(max-width:650px){#reportRecordDrawer{width:100vw}.record-field{grid-template-columns:1fr;gap:3px}.workload-metrics{grid-template-columns:repeat(2,1fr)}}
 
+
+/* Admin mobile navigation drawer */
+.mobile-menu-toggle{display:none;align-items:center;justify-content:center;width:38px;height:38px;border:1px solid var(--line);border-radius:10px;background:#fff;color:#123b78;font-size:21px;font-weight:800;flex:0 0 auto}
+.mobile-menu-backdrop{display:none}
+@media(max-width:800px){
+  .sidebar{display:flex;position:fixed;top:0;bottom:0;left:0;width:min(310px,86vw);height:100dvh;transform:translateX(-105%);transition:transform .22s ease;z-index:30;box-shadow:12px 0 35px #06183b40;padding-top:14px}
+  .sidebar.mobile-open{transform:translateX(0)}
+  .mobile-menu-backdrop.open{display:block;position:fixed;inset:0;background:#06142f80;z-index:29}
+  .main{margin-left:0}
+  .mobile-menu-toggle{display:inline-flex}
+  .topbar{gap:10px;padding:0 12px}
+  .brandmobile{display:flex;align-items:center;gap:8px;font-weight:850;font-size:14px;min-width:0}
+  .brandmobile .brandmark{width:34px;height:34px;font-size:15px}
+  .search{display:none}
+  .topright{margin-left:auto;gap:7px}
+  .bottomnav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);padding:7px 5px calc(7px + env(safe-area-inset-bottom));z-index:18;box-shadow:0 -4px 15px #0c285012}
+  .bottomnav a,.bottomnav button{text-decoration:none;color:#71809b;text-align:center;font-size:9px;font-weight:750;border:0;background:transparent;padding:0;min-width:0;cursor:pointer}
+  .bottomnav a b,.bottomnav button b{display:block;font-size:18px;margin-bottom:2px}
+  .bottomnav a.active,.bottomnav button.active{color:#1765e8}
+  body{padding-bottom:76px}
+}
+@media(max-width:650px){
+  .topbar{height:62px;padding:0 9px;gap:8px}
+  .topright{gap:6px}
+  .circlebtn{width:32px;height:32px}
+  .profile img{width:32px;height:32px}
+}
+
 </style>
 </head>
 <body><div class="app">
 <aside class="sidebar"><div class="brand"><div class="brandmark">DK</div><div><b>Digi Kart Digitals</b><small>Lead & Sales Management System</small></div></div><nav class="nav"><a data-menu-key="dashboard" class="active" href="#" data-page="dashboard"><span class="ico">▦</span> Dashboard</a><a data-menu-key="customers" href="#"><span class="ico">♙</span> Customers</a><a data-menu-key="leads" href="#"><span class="ico">⚑</span> Leads & Enquiries</a><a data-menu-key="followups" href="#"><span class="ico">☎</span> Follow-ups</a><a data-menu-key="sales" href="#"><span class="ico">🛒</span> Sales & Payments</a><a data-menu-key="incentives" href="#" data-page="incentives"><span class="ico">🎁</span> Incentive Approvals</a><a data-menu-key="service-records" href="#"><span class="ico">🛠</span> Service Records</a><a data-menu-key="installation" href="#"><span class="ico">▣</span> Installation</a><a data-menu-key="service-centers" href="#" data-page="service-centers"><span class="ico">☎</span> Service Centers</a><a data-menu-key="campaigns" href="#"><span class="ico">♧</span> Campaigns</a><a data-menu-key="offers" href="#" data-page="offers"><span class="ico">🖼</span> Offers & Posters</a> <a data-menu-key="offer-catalog" href="#" data-page="offer-catalog"><span class="ico">🛍</span> Offer Product Catalog</a><a data-menu-key="employees" href="#" data-page="employees"><span class="ico">♟</span> Employees (HR)</a><a data-menu-key="reopens" href="#" data-page="reopens"><span class="ico">↻</span> Lead Reopen Approvals</a><a data-menu-key="lead-history" href="#" data-page="lead-history"><span class="ico">▤</span> Lead History & Lifecycle</a><a data-menu-key="data-management" href="#" data-page="data-management"><span class="ico">▤</span> Data Management</a><a data-menu-key="products" href="#" data-page="products"><span class="ico">▣</span> Product & Incentive Setup</a><a data-menu-key="notifications-history" href="#" data-page="notifications"><span class="ico">♧</span> Notifications & History</a><a data-menu-key="team-chat-moderation" href="#" data-page="team-chat"><span class="ico">☏</span> Team Chat Moderation</a><a data-menu-key="attendance" href="#"><span class="ico">▦</span> Attendance & Salary</a><a data-menu-key="reports" href="#" data-page="reports"><span class="ico">▤</span> Reports & Analytics</a><a data-menu-key="training" href="#"><span class="ico">◉</span> Training & Motivation</a><a data-menu-key="team-chat" href="#"><span class="ico">☏</span> Team Chat</a><a data-menu-key="notifications" href="#"><span class="ico">♧</span> Notifications</a><a data-menu-key="menu-settings" href="#" data-page="menu-settings"><span class="ico">⚙</span> Menu Management</a></nav><div class="sidefoot">Digi Kart Digitals · Corporate Workspace<br>Responsive UI Concept</div></aside>
-<main class="main"><header class="topbar"><div class="brandmobile"><div class="brandmark">DK</div>Digi Kart Digitals</div><div class="search">⌕ &nbsp; Search customer, lead, sale, service, IMEI…</div><div class="topright"><button class="circlebtn">＋</button><button class="circlebtn">♧<span class="dot">12</span></button><button class="circlebtn">▤<span class="dot" style="background:#0b9d58">3</span></button><div class="profile"><img src="admin-avatar.png" alt="Admin profile"><span>Admin<br><small style="color:#8290a6;font-weight:500">Super Admin</small></span>⌄</div></div></header>
+<div class="mobile-menu-backdrop" id="mobileMenuBackdrop" aria-hidden="true"></div>
+<main class="main"><header class="topbar"><button class="mobile-menu-toggle" id="mobileMenuToggle" type="button" aria-label="Open admin menu" aria-expanded="false">☰</button><div class="brandmobile"><div class="brandmark">DK</div>Digi Kart Digitals</div><div class="search">⌕ &nbsp; Search customer, lead, sale, service, IMEI…</div><div class="topright"><button class="circlebtn">＋</button><button class="circlebtn">♧<span class="dot">12</span></button><button class="circlebtn">▤<span class="dot" style="background:#0b9d58">3</span></button><div class="profile"><img src="admin-avatar.png" alt="Admin profile"><span>Admin<br><small style="color:#8290a6;font-weight:500">Super Admin</small></span>⌄</div></div></header>
 <section class="content" id="dashboardView"><div class="welcome"><div><div class="eyebrow">Business Overview / Admin Workspace</div><h1>శుభోదయం, Admin 👋</h1><p>మీ వ్యాపార పనితీరు – ఈరోజు ముఖ్యమైన వివరాలు</p></div><div class="filters"><button class="filter">⌂ &nbsp; Main Store ▾</button><button class="filter">▦ &nbsp; ఈ నెల ▾</button></div></div>
 <div class="hero"><div><h2>ఈరోజు మీ ప్రయత్నమే<br>రేపటి విజయానికి మెట్టుదారి!</h2><p>లక్ష్యంపై దృష్టి పెట్టండి · ప్రతి కస్టమర్‌తో మంచి అనుభవం సృష్టించండి</p></div><div class="hero-tag">మోటివేషన్ · రోజువారీ సందేశం</div></div>
 <div class="grid kpis"><div class="card kpi"><div class="kpihead">మొత్తం కస్టమర్లు <span class="kpiicon" style="background:#e7f1ff;color:#1765e8">♟</span></div><strong>1,248</strong><div class="trend">↗ 12 ఈ వారం</div></div><div class="card kpi"><div class="kpihead">యాక్టివ్ Leads <span class="kpiicon" style="background:#e7f5ff;color:#0783c9">⚑</span></div><strong>86</strong><div class="trend">↗ 18 కొత్త Leads</div></div><div class="card kpi"><div class="kpihead">ఈ రోజు Sales <span class="kpiicon" style="background:#e8f8ef;color:#0b9d58">🛒</span></div><strong>₹1,26,000</strong><div class="trend">↗ 12% వృద్ధి</div></div><div class="card kpi"><div class="kpihead">Service Calls <span class="kpiicon" style="background:#fff1e3;color:#df791a">⚒</span></div><strong>14</strong><div class="trend" style="color:#d97706">3 పెండింగ్</div></div><div class="card kpi"><div class="kpihead">Installations <span class="kpiicon" style="background:#fceafa;color:#c0268d">▦</span></div><strong>29</strong><div class="trend">↗ 25 పూర్తయ్యాయి</div></div><div class="card kpi"><div class="kpihead">Approved Incentives <span class="kpiicon" style="background:#f0eaff;color:#7c3aed">🎁</span></div><strong>₹32,500</strong><div class="trend">↗ 18% వృద్ధి</div></div></div>
@@ -159,17 +188,6 @@
       <div class="card kpi"><div class="kpihead">ఈ నెల Sales Count</div><strong id="orSalesCount">—</strong></div>
       <div class="card kpi"><div class="kpihead">Total Leads</div><strong id="orLeadCount">—</strong></div>
       <div class="card kpi"><div class="kpihead">Total Customers</div><strong id="orCustomerCount">—</strong></div>
-    </div>
-    <div class="card" id="leadLifecycleSummary" style="margin:12px 0;border:1px solid #dbe6f5">
-      <div class="cardtitle"><div><h3>🎯 Lead Lifecycle Summary</h3><span class="sub">Live counts · Sale Entry ఆధారంగా Converted Leads లెక్కింపు</span></div><span class="sub" id="leadLifecycleUpdated">Waiting for live data…</span></div>
-      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:9px">
-        <div class="card kpi"><div class="kpihead">Total Leads</div><strong id="llTotal">—</strong></div>
-        <div class="card kpi"><div class="kpihead">Open Leads</div><strong id="llOpen">—</strong></div>
-        <div class="card kpi"><div class="kpihead">Not Interested</div><strong id="llNotInterested">—</strong></div>
-        <div class="card kpi"><div class="kpihead">Converted to Sale</div><strong id="llConverted">—</strong></div>
-        <div class="card kpi"><div class="kpihead">Conversion Rate</div><strong id="llConversionRate">—</strong></div>
-      </div>
-      <div class="report-hint">Sale సేవ్ అయిన Lead Follow-up Master / actionable follow-up counts‌లో మళ్లీ లెక్కించబడదు; Sales Master మరియు Lead Historyలో మాత్రం పూర్తి చరిత్ర ఉంటుంది.</div>
     </div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px"><div class="card"><div class="cardtitle"><h3>🎁 Incentive Status</h3></div><div id="orIncentiveStatuses" class="sub">Loading…</div></div><div class="card"><div class="cardtitle"><h3>📅 Monthly Comparison</h3></div><div id="orMonthComparison" class="sub">Loading…</div></div></div>
   </div>
@@ -421,7 +439,7 @@
 </div>
 
 </main>
-<nav class="bottomnav"><a class="active" href="#"><b>⌂</b>Home</a><a href="#"><b>⚑</b>Leads</a><a href="#"><b>🛒</b>Sales</a><a href="#" data-page="service-centers"><b>☎</b>Service</a><a href="#"><b>▤</b>Reports</a><a href="#"><b>☻</b>Profile</a></nav>
+<nav class="bottomnav" aria-label="Admin quick navigation"><a class="active" href="#" data-page="dashboard"><b>⌂</b>Home</a><a href="#" data-page="incentives"><b>🎁</b>Incentives</a><a href="#" data-page="reopens"><b>↻</b>Reopens</a><a href="#" data-page="employees"><b>♟</b>Employees</a><a href="#" data-page="reports"><b>▤</b>Reports</a><button id="mobileMoreMenu" type="button"><b>☰</b>Menu</button></nav>
 </div>
 <script>
 (function(){
@@ -551,9 +569,10 @@
     leadHistoryView.classList.toggle('show', page === 'lead-history');
     reportsView.classList.toggle('show', page === 'reports');
     incentiveApprovalView.classList.toggle('show', page === 'incentives');
-    document.querySelectorAll('.nav a[data-page]').forEach(function(link){
+    document.querySelectorAll('.nav a[data-page], .bottomnav a[data-page]').forEach(function(link){
       link.classList.toggle('active', link.dataset.page === page);
     });
+    closeMobileAdminMenu();
     // Remember the current Admin section for this browser tab.
     // A fresh tab/session defaults to Dashboard after the parent app login.
     try { sessionStorage.setItem('dk_admin_dashboard_last_page', page); } catch (e) {}
@@ -572,6 +591,30 @@
     if(page === 'reports') requestPerformance();
     if(page === 'incentives') requestPerformance();
   }
+
+  function openMobileAdminMenu(){
+    const sidebar=document.querySelector('.sidebar');
+    const backdrop=document.getElementById('mobileMenuBackdrop');
+    const toggle=document.getElementById('mobileMenuToggle');
+    if(!sidebar||!backdrop)return;
+    sidebar.classList.add('mobile-open');
+    backdrop.classList.add('open');
+    backdrop.setAttribute('aria-hidden','false');
+    if(toggle)toggle.setAttribute('aria-expanded','true');
+  }
+  function closeMobileAdminMenu(){
+    const sidebar=document.querySelector('.sidebar');
+    const backdrop=document.getElementById('mobileMenuBackdrop');
+    const toggle=document.getElementById('mobileMenuToggle');
+    if(sidebar)sidebar.classList.remove('mobile-open');
+    if(backdrop){backdrop.classList.remove('open');backdrop.setAttribute('aria-hidden','true');}
+    if(toggle)toggle.setAttribute('aria-expanded','false');
+  }
+  document.getElementById('mobileMenuToggle')?.addEventListener('click',openMobileAdminMenu);
+  document.getElementById('mobileMoreMenu')?.addEventListener('click',openMobileAdminMenu);
+  document.getElementById('mobileMenuBackdrop')?.addEventListener('click',closeMobileAdminMenu);
+  document.querySelectorAll('.sidebar .nav a').forEach(link=>link.addEventListener('click',()=>closeMobileAdminMenu()));
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMobileAdminMenu();});
 
   const adminMenuItems = [
     ['customers','Customers'],['leads','Leads & Enquiries'],['followups','Follow-ups'],
@@ -800,6 +843,7 @@
   document.getElementById('backFromLeadHistory').addEventListener('click',()=>showPage('dashboard'));
   document.querySelectorAll('[data-page="lead-history"]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage('lead-history');}));
   document.querySelectorAll('[data-page="reports"]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage('reports'); requestPerformance();}));
+  document.querySelectorAll('[data-page="incentives"]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage('incentives');}));
   document.getElementById('backFromReports').addEventListener('click',()=>showPage('dashboard'));
 
   function loadReopens(){
@@ -999,8 +1043,7 @@
       const notInterested=new Set(closures.filter(x=>String(x.new_status||'').toLowerCase()==='not_interested').map(x=>x.lead_id)).size;
       const noResponse=new Set(attempts.filter(x=>['not_answered','busy','switched_off','no_reply','no_response'].includes(String(x.contact_result||'').toLowerCase())).map(x=>x.lead_id)).size;
       const duplicate=closures.filter(x=>String(x.new_status||'').toLowerCase()==='duplicate').length;
-      const convertedLeadIds=new Set((data.sales||[]).filter(s=>!s.is_reversed&&!['cancelled','canceled','reversed','void','rejected'].includes(String(s.status||'').toLowerCase())).map(s=>s.lead_id).filter(Boolean));
-      const ownFollow=(data.followups||[]).filter(x=>x.task_assignee_id===emp.id&&!convertedLeadIds.has(x.lead_id)&&inMonth(x.created_at||x.scheduled_at,bounds));
+      const ownFollow=(data.followups||[]).filter(x=>x.task_assignee_id===emp.id&&inMonth(x.created_at||x.scheduled_at,bounds));
       const ownSales=(data.sales||[]).filter(x=>(x.sale_closer_id||x.entered_by)===emp.id&&inMonth(x.sale_date||x.created_at,bounds));
       const ownInstall=(data.installations||[]).filter(x=>x.current_assignee_id===emp.id&&inMonth(x.created_at,bounds));
       const ownExchange=(data.exchanges||[]).filter(x=>x.current_assignee_id===emp.id&&inMonth(x.created_at,bounds));
@@ -1057,41 +1100,8 @@
   function moneyReport(value){return '₹'+Number(value||0).toLocaleString('en-IN',{maximumFractionDigits:2});}
   function saleAmountReport(sale){return (sale.items||[]).reduce((sum,item)=>sum+Number(item.line_amount ?? (Number(item.unit_price||0)*Number(item.quantity||1))),0);}
   function incentiveSaleDate(record){const item=Array.isArray(record.item)?record.item[0]:record.item;const sale=Array.isArray(item?.sale)?item.sale[0]:item?.sale;return sale?.sale_date||sale?.created_at||record.calculated_at;}
-  function reportSaleIsActive(sale){
-    const voidStatuses=['cancelled','canceled','reversed','void','rejected'];
-    return !!sale && !sale.is_reversed && !voidStatuses.includes(String(sale.status||'').trim().toLowerCase());
-  }
-  function reportLeadIsNotInterested(lead){
-    const status=String(lead?.status||'').trim().toLowerCase();
-    if(['not_interested','lost'].includes(status))return true;
-    const attempts=(performanceData?.contactAttempts||[]).filter(x=>x.lead_id===lead?.id)
-      .sort((a,b)=>new Date(b.attempted_at||0)-new Date(a.attempted_at||0));
-    const latest=attempts[0];
-    if(!latest)return false;
-    const detail=(performanceData?.interactionDetails||[]).find(x=>x.contact_attempt_id===latest.id)||{};
-    return String(detail.customer_response||latest.contact_result||'').trim().toLowerCase()==='not_interested';
-  }
-  function renderLeadLifecycleSummary(){
-    if(!performanceData)return;
-    const leads=performanceData.leads||[];
-    const activeSales=(performanceData.sales||[]).filter(reportSaleIsActive);
-    const convertedIds=new Set(activeSales.map(x=>x.lead_id).filter(Boolean));
-    const converted=leads.filter(x=>convertedIds.has(x.id)).length;
-    const notInterested=leads.filter(reportLeadIsNotInterested).filter(x=>!convertedIds.has(x.id)).length;
-    const terminalStatuses=['closed','sold','converted'];
-    const open=leads.filter(x=>!convertedIds.has(x.id)&&!reportLeadIsNotInterested(x)&&!terminalStatuses.includes(String(x.status||'').trim().toLowerCase())).length;
-    const rate=leads.length?((converted/leads.length)*100):0;
-    const put=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=String(value);};
-    put('llTotal',leads.length.toLocaleString('en-IN'));
-    put('llOpen',open.toLocaleString('en-IN'));
-    put('llNotInterested',notInterested.toLocaleString('en-IN'));
-    put('llConverted',converted.toLocaleString('en-IN'));
-    put('llConversionRate',rate.toFixed(1)+'%');
-    put('leadLifecycleUpdated','Updated '+new Date().toLocaleTimeString('en-IN'));
-  }
   function renderOwnerReports(){
     if(!performanceData)return;
-    renderLeadLifecycleSummary();
     const bounds=monthBounds(performancePeriod.value);
     const inPeriod=(v)=>inMonth(v,bounds);
     const sales=(performanceData.sales||[]).filter(x=>inPeriod(x.sale_date||x.created_at));
@@ -1121,15 +1131,10 @@
   function reportCell(v){if(v===null||v===undefined)return '—';if(typeof v==='object')return Array.isArray(v)?v.map(x=>typeof x==='object'?JSON.stringify(x):String(x)).join(' | '):JSON.stringify(v);return String(v);}
   function reportDate(row){for(const k of reportDateFields)if(row?.[k])return row[k];return '';}
   function reportSearchText(row){return Object.entries(row||{}).map(([k,v])=>k+':'+reportCell(v)).join(' ').toLowerCase();}
-  function renderMasterModules(){const host=document.getElementById('masterReportModules');if(!host||!performanceData)return;host.innerHTML='';masterReportDefs.forEach(([id,title,key,desc])=>{let rows=performanceData[key]||[];if(id==='followups'){const convertedLeadIds=new Set((performanceData.sales||[]).filter(reportSaleIsActive).map(s=>s.lead_id).filter(Boolean));rows=rows.filter(x=>!convertedLeadIds.has(x.lead_id));}const b=node('button','employee-btn secondary');b.type='button';b.style.cssText='text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-height:76px;padding:12px;background:#fff;border:1px solid #dbe5f2';b.append(node('b','',title),node('small','',rows.length+' '+desc));b.addEventListener('click',()=>openMasterReport(id));host.appendChild(b);});document.getElementById('masterReportsStatus').textContent=masterReportDefs.length+' report modules · Live records';}
-  function renderOwnerWorkload(){if(!performanceData)return;const period=performancePeriod?.value||'current';const bounds=monthBounds(period);const inPeriod=v=>inMonth(v,bounds);const employees=performanceData.employees||[];const convertedLeadIds=new Set((performanceData.sales||[]).filter(reportSaleIsActive).map(s=>s.lead_id).filter(Boolean));const followups=(performanceData.followups||[]).filter(x=>!convertedLeadIds.has(x.lead_id)&&inPeriod(x.created_at||x.scheduled_at));const installs=(performanceData.installations||[]).filter(x=>inPeriod(x.created_at));const exchanges=(performanceData.exchanges||[]).filter(x=>inPeriod(x.created_at));const done=x=>['completed','done','closed','received','collected'].includes(String(x.status||'').toLowerCase())||!!x.completed_at||!!x.received_at;const pendingFollow=followups.filter(x=>!done(x));const overdue=pendingFollow.filter(x=>{const d=x.scheduled_at||x.next_followup_at||x.due_at;return d&&new Date(d)<new Date()});const pendingInstall=installs.filter(x=>!done(x));const pendingExchange=exchanges.filter(x=>!done(x));const completed=followups.filter(done).length+installs.filter(done).length+exchanges.filter(done).length;const open=pendingFollow.length+pendingInstall.length+pendingExchange.length;const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=String(v);};set('wlOpen',open);set('wlDone',completed);set('wlOverdue',overdue.length);set('wlInstallPending',pendingInstall.length);set('wlExchangePending',pendingExchange.length);const host=document.getElementById('employeeWorkloadRows');if(!host)return;host.innerHTML='';let rows=[];try{rows=scoreEmployees(performanceData,period)}catch(e){rows=[]}if(!rows.length){host.textContent='Employee workload records అందుబాటులో లేవు.';return;}rows.forEach(emp=>{const total=emp.total||0,doneCount=emp.completed||0,pct=total?Math.round(doneCount/total*100):0;const card=node('button','workload-card');card.type='button';card.innerHTML='<div class="workload-top"><div><div class="workload-name"></div><div class="workload-role"></div></div><b class="workload-pct"></b></div><div class="workload-metrics"><div class="workload-metric"><b></b><small>Leads</small></div><div class="workload-metric"><b></b><small>Follow-ups</small></div><div class="workload-metric"><b></b><small>Sales</small></div><div class="workload-metric"><b></b><small>Pending Tasks</small></div></div><div class="workload-track"><i></i></div><div class="report-hint"></div>';card.querySelector('.workload-name').textContent=emp.name;card.querySelector('.workload-role').textContent=emp.role+' · '+(emp.code||'');card.querySelector('.workload-pct').textContent=pct+'% Done';const nums=card.querySelectorAll('.workload-metric b');nums[0].textContent=emp.leads;nums[1].textContent=emp.followTotal;nums[2].textContent=emp.sales;nums[3].textContent=Math.max(0,total-doneCount);card.querySelector('.workload-track i').style.width=pct+'%';card.querySelector('.report-hint').textContent='Completed '+doneCount+' of '+total+' assigned follow-up / installation / exchange tasks · Click for employee records';card.addEventListener('click',()=>{document.getElementById('masterReportModules').parentElement.style.display='block';document.getElementById('masterReportDetail').style.display='none';openMasterReport('employees');document.getElementById('masterReportSearch').value=emp.code||emp.name;renderMasterReportTable();});host.appendChild(card);});const label=document.getElementById('workloadPeriodLabel');if(label)label.textContent=period==='previous'?'Previous month':'Current month';}
+  function renderMasterModules(){const host=document.getElementById('masterReportModules');if(!host||!performanceData)return;host.innerHTML='';masterReportDefs.forEach(([id,title,key,desc])=>{const rows=performanceData[key]||[];const b=node('button','employee-btn secondary');b.type='button';b.style.cssText='text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-height:76px;padding:12px;background:#fff;border:1px solid #dbe5f2';b.append(node('b','',title),node('small','',rows.length+' '+desc));b.addEventListener('click',()=>openMasterReport(id));host.appendChild(b);});document.getElementById('masterReportsStatus').textContent=masterReportDefs.length+' report modules · Live records';}
+  function renderOwnerWorkload(){if(!performanceData)return;const period=performancePeriod?.value||'current';const bounds=monthBounds(period);const inPeriod=v=>inMonth(v,bounds);const employees=performanceData.employees||[];const followups=(performanceData.followups||[]).filter(x=>inPeriod(x.created_at||x.scheduled_at));const installs=(performanceData.installations||[]).filter(x=>inPeriod(x.created_at));const exchanges=(performanceData.exchanges||[]).filter(x=>inPeriod(x.created_at));const done=x=>['completed','done','closed','received','collected'].includes(String(x.status||'').toLowerCase())||!!x.completed_at||!!x.received_at;const pendingFollow=followups.filter(x=>!done(x));const overdue=pendingFollow.filter(x=>{const d=x.scheduled_at||x.next_followup_at||x.due_at;return d&&new Date(d)<new Date()});const pendingInstall=installs.filter(x=>!done(x));const pendingExchange=exchanges.filter(x=>!done(x));const completed=followups.filter(done).length+installs.filter(done).length+exchanges.filter(done).length;const open=pendingFollow.length+pendingInstall.length+pendingExchange.length;const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=String(v);};set('wlOpen',open);set('wlDone',completed);set('wlOverdue',overdue.length);set('wlInstallPending',pendingInstall.length);set('wlExchangePending',pendingExchange.length);const host=document.getElementById('employeeWorkloadRows');if(!host)return;host.innerHTML='';let rows=[];try{rows=scoreEmployees(performanceData,period)}catch(e){rows=[]}if(!rows.length){host.textContent='Employee workload records అందుబాటులో లేవు.';return;}rows.forEach(emp=>{const total=emp.total||0,doneCount=emp.completed||0,pct=total?Math.round(doneCount/total*100):0;const card=node('button','workload-card');card.type='button';card.innerHTML='<div class="workload-top"><div><div class="workload-name"></div><div class="workload-role"></div></div><b class="workload-pct"></b></div><div class="workload-metrics"><div class="workload-metric"><b></b><small>Leads</small></div><div class="workload-metric"><b></b><small>Follow-ups</small></div><div class="workload-metric"><b></b><small>Sales</small></div><div class="workload-metric"><b></b><small>Pending Tasks</small></div></div><div class="workload-track"><i></i></div><div class="report-hint"></div>';card.querySelector('.workload-name').textContent=emp.name;card.querySelector('.workload-role').textContent=emp.role+' · '+(emp.code||'');card.querySelector('.workload-pct').textContent=pct+'% Done';const nums=card.querySelectorAll('.workload-metric b');nums[0].textContent=emp.leads;nums[1].textContent=emp.followTotal;nums[2].textContent=emp.sales;nums[3].textContent=Math.max(0,total-doneCount);card.querySelector('.workload-track i').style.width=pct+'%';card.querySelector('.report-hint').textContent='Completed '+doneCount+' of '+total+' assigned follow-up / installation / exchange tasks · Click for employee records';card.addEventListener('click',()=>{document.getElementById('masterReportModules').parentElement.style.display='block';document.getElementById('masterReportDetail').style.display='none';openMasterReport('employees');document.getElementById('masterReportSearch').value=emp.code||emp.name;renderMasterReportTable();});host.appendChild(card);});const label=document.getElementById('workloadPeriodLabel');if(label)label.textContent=period==='previous'?'Previous month':'Current month';}
   function openMasterReport(id){activeMasterReport=masterReportDefs.find(x=>x[0]===id);if(!activeMasterReport)return;masterReportPage=0;document.getElementById('masterReportDetail').style.display='block';document.getElementById('masterReportModules').parentElement.style.display='none';document.getElementById('masterReportTitle').textContent=activeMasterReport[1];document.getElementById('masterReportSearch').value='';document.getElementById('masterReportFrom').value='';document.getElementById('masterReportTo').value='';renderMasterReportTable();document.getElementById('masterReportDetail').scrollIntoView({behavior:'smooth',block:'start'});}
-  function getMasterRows(){
-    const rows=performanceData?.[activeMasterReport?.[2]]||[];
-    if(activeMasterReport?.[0]!=='followups')return rows;
-    const convertedLeadIds=new Set((performanceData?.sales||[]).filter(reportSaleIsActive).map(s=>s.lead_id).filter(Boolean));
-    return rows.filter(row=>!convertedLeadIds.has(row.lead_id));
-  }
+  function getMasterRows(){return performanceData?.[activeMasterReport?.[2]]||[];}
   let selectedReportRecord=null;
   function humanReportLabel(key){return String(key||'').replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());}
   function renderRecordFields(target,row){const host=document.getElementById(target);host.innerHTML='';Object.entries(row||{}).forEach(([k,v])=>{const line=node('div','record-field');line.append(node('b','',humanReportLabel(k)),node('span','',reportCell(v)));host.appendChild(line);});}
@@ -1430,7 +1435,7 @@
   let initialAdminPage = 'dashboard';
   try {
     const savedAdminPage = sessionStorage.getItem('dk_admin_dashboard_last_page');
-    const allowedAdminPages = ['dashboard','employees','reopens','lead-history','service-centers','products','notifications','team-chat','data-management','menu-settings','offers'];
+    const allowedAdminPages = ['dashboard','employees','reopens','lead-history','service-centers','products','notifications','team-chat','data-management','menu-settings','offers','offer-catalog','reports','incentives'];
     if (allowedAdminPages.includes(savedAdminPage)) initialAdminPage = savedAdminPage;
   } catch (e) {}
   showPage(initialAdminPage);
