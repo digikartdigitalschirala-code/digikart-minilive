@@ -2632,16 +2632,34 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         const searchText = followupSearch.trim().toLowerCase();
         const searchDigits = followupSearch.replace(/\D/g,'');
         const brandModelText = followupBrandModelFilter.trim().toLowerCase();
-        const filteredFollowups = followups.filter(f => {
+        // Keep one operational Follow-up card per Lead.
+        // If duplicate active rows exist for a Lead, show the most recently
+        // scheduled one; break ties using the latest created_at timestamp.
+        // Older rows remain in Supabase and are not deleted.
+        const latestActiveFollowupByLead = new Map();
+        followups
+          .filter(f => !['completed', 'cancelled'].includes(String(f.status || '').toLowerCase()))
+          .forEach(f => {
+            const existing = latestActiveFollowupByLead.get(f.lead_id);
+            const currentSchedule = new Date(f.scheduled_at || 0).getTime();
+            const existingSchedule = existing ? new Date(existing.scheduled_at || 0).getTime() : -Infinity;
+            const currentCreated = new Date(f.created_at || 0).getTime();
+            const existingCreated = existing ? new Date(existing.created_at || 0).getTime() : -Infinity;
+            if (!existing || currentSchedule > existingSchedule ||
+                (currentSchedule === existingSchedule && currentCreated > existingCreated)) {
+              latestActiveFollowupByLead.set(f.lead_id, f);
+            }
+          });
+        const uniqueActiveFollowups = [...latestActiveFollowupByLead.values()];
+        const filteredFollowups = uniqueActiveFollowups.filter(f => {
           const lead = leads.find(x=>x.id===f.lead_id);
-          // Completed follow-ups are retained in the database but are not shown
-          // in this operational screen. Not Interested / converted Leads are hidden too.
-          if (f.status === 'completed') return false;
+          // Completed/cancelled rows are retained in the database but hidden
+          // from the operational screen. Not Interested / converted Leads are hidden too.
           if (lead && (isNotInterestedLead(lead) || hasActiveSaleForLead(lead.id))) return false;
           const customer = lead ? customerFor(lead) : {};
           const textMatch = !searchText || [customer.full_name, customer.mobile_number, lead?.lead_code, lead?.product_category, lead?.product_brand_model]
             .some(value => String(value||'').toLowerCase().includes(searchText));
-          const phoneMatch = !/^\d+$/.test(searchText) || phoneDigits(customer.mobile_number||'').includes(searchDigits);
+          const phoneMatch = !/^\\d+$/.test(searchText) || phoneDigits(customer.mobile_number||'').includes(searchDigits);
           const categoryMatch = followupCategoryFilter === 'all' || String(lead?.product_category||'').trim().toLowerCase() === followupCategoryFilter.trim().toLowerCase();
           const brandModelMatch = !brandModelText || String(lead?.product_brand_model||'').toLowerCase().includes(brandModelText);
           return textMatch && phoneMatch && categoryMatch && brandModelMatch &&
@@ -2669,7 +2687,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           const draft = rescheduleDrafts[f.id] || '';
           return <article key={f.id} style={{background:'#fff',border:`1px solid ${overdue?'#f2b8b8':'#e1e8f2'}`,borderLeft:`5px solid ${accent}`,borderRadius:15,padding:15,marginTop:11,boxShadow:overdue?'0 5px 20px #b4231818':'0 3px 12px #102d610a'}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:10,flexWrap:'wrap'}}>
-              <div><div style={{fontWeight:850,fontSize:16,color:'#142d58'}}>{customer.full_name||'Customer'} · {lead?.lead_code||'Lead'}</div><div style={{fontSize:16,fontWeight:800,color:'#243f70',marginTop:6,lineHeight:1.35}}>{lead?.product_category||'Product'}</div><div style={{fontSize:13,color:'#667085',marginTop:3}}>{phone||'Mobile unavailable'}</div></div>
+              <div style={{display:'flex',flexDirection:'column',alignItems:'flex-start',gap:5,minWidth:0,flex:'1 1 230px'}}>
+                <div style={{display:'flex',alignItems:'baseline',gap:9,flexWrap:'wrap',minWidth:0}}>
+                  <span style={{fontSize:14,fontWeight:800,color:'#24364b',lineHeight:1.35,overflowWrap:'anywhere'}}>👤 {customer.full_name||'Customer'}</span>
+                  <span style={{fontSize:10,fontWeight:650,letterSpacing:.25,color:'#7b8794',lineHeight:1.3}}>Lead ID: {lead?.lead_code||'Unavailable'}</span>
+                </div>
+                <div style={{display:'flex',alignItems:'center',gap:7,minWidth:0,maxWidth:'100%',padding:'3px 0 3px 9px',borderLeft:'3px solid #9aaec4',lineHeight:1.35,overflowWrap:'anywhere'}}>
+                  <span style={{fontSize:14,fontWeight:750,color:'#344b63'}}>🛍️ {lead?.product_category||'Product'}{lead?.product_brand_model?` · ${lead.product_brand_model}`:''}</span>
+                </div>
+                <span style={{fontSize:12,fontWeight:600,color:'#667587',lineHeight:1.35}}>☎ {phone||'Mobile unavailable'}</span>
+              </div>
               <span className={overdue?'dk-overdue-pulse':''} style={{fontSize:11,fontWeight:900,letterSpacing:.5,color:overdue?'#fff':accent,background:overdue?'#b42318':bucket==='today'?'#fff4db':bucket==='completed'?'#e8f7ee':'#edf3ff',padding:'7px 10px',borderRadius:999}}>{overdue?'● OVERDUE':bucket==='today'?'TODAY':bucket==='completed'?'COMPLETED':'UPCOMING'}</span>
             </div>
             <div style={{display:'flex',gap:12,flexWrap:'wrap',fontSize:13,color:'#475467',marginTop:10}}>
