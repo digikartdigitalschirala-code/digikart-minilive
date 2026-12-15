@@ -922,8 +922,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           .eq('id', latest.detail.id);
         if (detailUndoError) throw detailUndoError;
       }
+      const restoredStatus = usedStatusUndo ? (data?.restored_status || 'followup_required') : (lead.status || 'followup_required');
+      setLeads(current => current.map(row => row.id === lead.id
+        ? { ...row, status: restoredStatus, closed_at: ['not_interested','lost','closed'].includes(String(restoredStatus).toLowerCase()) ? row.closed_at : null }
+        : row));
       setNotice(usedStatusUndo
-        ? `Lead Status తిరిగి ${String(data.restored_status || 'పాత స్థితి').replaceAll('_',' ')} గా మార్చబడింది.`
+        ? `Lead Status తిరిగి ${String(restoredStatus).replaceAll('_',' ')} గా మార్చబడింది.`
         : 'పాత Not Interested గుర్తింపు Undo అయింది. Contact Attempt History భద్రంగా ఉంది.');
       await loadData();
     } catch (err) {
@@ -1485,50 +1489,62 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     }
     const customer = customerFor(lead) || {};
     const confirmed = window.confirm(
-      `${customer.full_name || 'ఈ Customer'} ను Not Interested గా నమోదు చేయాలా?\\n\\n` +
-      'ఈ Lead Active Follow-ups నుంచి తొలగి Not Interested Reportలో కనిపిస్తుంది.\\n' +
+      `${customer.full_name || 'ఈ Customer'} ను Not Interested గా నమోదు చేయాలా?\n\n` +
+      'ఈ Lead Active Follow-ups నుంచి తొలగి Reports లో Not Interested Leads కింద కనిపిస్తుంది.\n' +
       'ఈరోజు రాత్రి 11:59 PM IST లోపు Undo చేయవచ్చు.'
     );
     if (!confirmed) return;
     setBusy(true); setNotice('');
     try {
-      const details = {
-        customer_response:'not_interested', interest_level:null,
-        objection_reason:'not_interested', required_product:null,
-        required_brand_model:null, budget:null, purchase_timeline:null,
-        finance_required:'no', finance_provider:null,
-        exchange_product_details:null, exchange_required:'no',
-        quotation_status:'not_sent', offer_shared:false,
-        home_visit_required:false, demo_required:false,
-        next_action:'no_followup', lost_reason:'other',
-        remarks:'Marked Not Interested from Follow-up task',
-        next_followup_at:null
-      };
-      const { data, error } = await supabase.rpc('dk_save_contact_interaction', {
-        p_lead_id:lead.id, p_contact_method:'call',
-        p_contact_result:'not_interested',
-        p_notes:'Marked Not Interested from Follow-up task',
-        p_client_event_id:crypto.randomUUID(), p_details:details
+      // Use the SECURITY DEFINER RPC for the lifecycle update. This avoids a
+      // client-side RLS update silently leaving the Lead active and missing in Reports.
+      const { data: statusData, error: statusError } = await supabase.rpc('dk_employee_mark_lead_not_interested', {
+        p_lead_id: lead.id,
+        p_reason: 'Marked Not Interested from Follow-up task'
       });
-      if (error) throw error;
-      if (data?.success === false) throw new Error(data?.message || 'Not Interested నమోదు కాలేదు.');
-
-      // Persist the Lead lifecycle status as well as the contact interaction.
-      // The existing DEMO status-audit trigger records the previous status for Undo.
-      const { data: statusRow, error: statusError } = await supabase
-        .from('leads')
-        .update({ status:'not_interested', closed_at:new Date().toISOString(), updated_at:new Date().toISOString() })
-        .eq('id', lead.id)
-        .eq('original_lead_owner_id', employeeId)
-        .select('id')
-        .maybeSingle();
       if (statusError) throw statusError;
-      if (!statusRow?.id) throw new Error('Lead status update కాలేదు. Original Owner permission / DEMO SQL trigger తనిఖీ చేయండి.');
+      if (statusData?.success === false) throw new Error(statusData?.message || 'Lead status update కాలేదు.');
 
-      setNotice('Lead Not Interested Reportలోకి మార్చబడింది. Active Follow-ups నుంచి తొలగించబడింది. పొరపాటైతే ఈరోజే Undo చేయండి.');
+      // Reflect the confirmed database status immediately in this workspace.
+      // This moves the same Lead out of active buckets and into the Not Interested
+      // section without waiting for a second render or a report-page refresh.
+      setLeads(current => current.map(row => row.id === lead.id
+        ? { ...row, status: 'not_interested', closed_at: statusData?.updated_at || new Date().toISOString() }
+        : row));
+
+      // Save the structured customer interaction as a separate audit record.
+      // The Lead status above remains authoritative for Reports even if this
+      // optional detail write encounters a temporary issue.
+      let interactionWarning = '';
+      try {
+        const details = {
+          customer_response:'not_interested', interest_level:null,
+          objection_reason:'not_interested', required_product:null,
+          required_brand_model:null, budget:null, purchase_timeline:null,
+          finance_required:'no', finance_provider:null,
+          exchange_product_details:null, exchange_required:'no',
+          quotation_status:'not_sent', offer_shared:false,
+          home_visit_required:false, demo_required:false,
+          next_action:'no_followup', lost_reason:'other',
+          remarks:'Marked Not Interested from Follow-up task',
+          next_followup_at:null
+        };
+        const { data, error } = await supabase.rpc('dk_save_contact_interaction', {
+          p_lead_id:lead.id, p_contact_method:'call',
+          p_contact_result:'not_interested',
+          p_notes:'Marked Not Interested from Follow-up task',
+          p_client_event_id:crypto.randomUUID(), p_details:details
+        });
+        if (error) throw error;
+        if (data?.success === false) throw new Error(data?.message || 'Interaction detail save కాలేదు.');
+      } catch (interactionError) {
+        interactionWarning = ' · Contact detail save కాలేదు: ' + (interactionError?.message || 'Unknown error');
+      }
+
+      setNotice('Lead Not Interested Reportలో నమోదు అయింది. Active Follow-ups నుంచి తొలగించబడింది. పొరపాటైతే ఈరోజే Undo చేయండి.' + interactionWarning);
       await loadData();
     } catch (err) {
-      setNotice('Not Interested నమోదు కాలేదు: ' + (err?.message || 'Unknown error') + ' · DEMOలో Self-Undo SQL మరియు RPC permissions తనిఖీ చేయండి.');
+      setNotice('Not Interested నమోదు కాలేదు: ' + (err?.message || 'Unknown error') + ' · Not Interested SQL Migration మరియు permissions తనిఖీ చేయండి.');
       await loadData();
     } finally { setBusy(false); }
   }
@@ -2806,6 +2822,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           </div>}
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10}}>
             {[['TODAY','today',buckets.today.length,'ఈరోజు చేయాల్సినవి','#173d75'],['OVERDUE','overdue',buckets.overdue.length,'సమయం దాటినవి','#8f2630'],['UPCOMING','upcoming',buckets.upcoming.length,'రాబోయే Follow-ups','#24539a']].map(([title,key,count,sub,bg])=><button type="button" key={title} onClick={()=>document.getElementById(`dk-followup-${key}`)?.scrollIntoView({behavior:'smooth',block:'start'})} aria-label={`${title} Follow-ups కు వెళ్లండి`} style={{background:bg,color:'#fff',padding:15,border:0,borderRadius:15,boxShadow:'0 5px 16px #102d6115',cursor:'pointer',textAlign:'left',width:'100%'}}><div style={{fontSize:11,fontWeight:900,letterSpacing:1}}>{title}</div><div style={{fontSize:30,fontWeight:900,lineHeight:1.25,marginTop:5}}>{count}</div><div style={{fontSize:11,opacity:.88}}>{sub}</div></button>)}
+            <button type="button" onClick={()=>document.getElementById('dk-followup-not-interested')?.scrollIntoView({behavior:'smooth',block:'start'})} aria-label="Not Interested Leads కు వెళ్లండి" style={{background:'#a12626',color:'#fff',padding:15,border:0,borderRadius:15,boxShadow:'0 5px 16px #102d6115',cursor:'pointer',textAlign:'left',width:'100%'}}><div style={{fontSize:11,fontWeight:900,letterSpacing:1}}>NOT INTERESTED</div><div style={{fontSize:30,fontWeight:900,lineHeight:1.25,marginTop:5}}>{leads.filter(lead=>isNotInterestedLead(lead)&&!hasActiveSaleForLead(lead.id)).length}</div><div style={{fontSize:11,opacity:.9}}>Undo చేయడానికి ఇక్కడ చూడండి</div></button>
           </div>
           {[
             ['overdue','🔴 URGENT · OVERDUE FOLLOW-UPS',buckets.overdue],
@@ -2826,15 +2843,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               {notInterestedLeads.map(lead => {
                 const customer = customerFor(lead) || {};
                 return <article key={lead.id} style={{marginTop:10,padding:14,background:'#fff',border:'1px solid #f2c5c5',borderLeft:'5px solid #b42318',borderRadius:13}}>
-                  <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap',alignItems:'center'}}>
-                    <div><b style={{color:'#17366f'}}>{customer.full_name || 'Customer'} · {lead.lead_code || 'Lead'}</b>
-                      <div style={{fontSize:12,color:'#667085',marginTop:4}}>{lead.product_category || 'Product'} · {customer.mobile_number || 'Mobile unavailable'}</div>
+                  <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap',alignItems:'flex-start'}}>
+                    <div style={{minWidth:220,flex:'1 1 240px'}}><b style={{color:'#17366f'}}>{customer.full_name || 'Customer'} · {lead.lead_code || 'Lead'}</b>
+                      <div style={{fontSize:12,color:'#667085',marginTop:4}}>{lead.product_category || 'Product'} · {lead.product_brand_model || ''} · {customer.mobile_number || 'Mobile unavailable'}</div>
+                      <div style={{fontSize:12,color:'#52627a',marginTop:5}}>Lead Date: {lead.created_at ? new Date(lead.created_at).toLocaleDateString('en-IN') : '—'}</div>
                       <span style={{display:'inline-block',marginTop:7,padding:'5px 9px',borderRadius:20,background:'#fee2e2',color:'#b42318',fontSize:11,fontWeight:850}}>NOT INTERESTED</span>
                     </div>
-                    {lead.original_lead_owner_id===employeeId && isNotInterestedLead(lead) &&
-                      <button type="button" disabled={busy} onClick={()=>undoLeadStatus(lead)} style={{...btn,background:'#1557c0'}}>↶ Undo Not Interested</button>}
                   </div>
-                  {lead.original_lead_owner_id!==employeeId && <div style={{fontSize:11,color:'#7b8799',marginTop:8}}>Undo చేయడానికి Original Lead Owner‌ను సంప్రదించండి.</div>}
+                  {lead.original_lead_owner_id===employeeId && isNotInterestedLead(lead)
+                    ? <button type="button" disabled={busy} onClick={()=>undoLeadStatus(lead)} style={{...btn,background:'#1557c0',marginTop:11,width:'100%'}}>↶ Undo Not Interested · తిరిగి Active Follow-up చేయండి</button>
+                    : <div style={{fontSize:11,color:'#7b8799',marginTop:8}}>Undo చేయడానికి Original Lead Owner‌ను సంప్రదించండి.</div>}
                 </article>;
               })}
               {!notInterestedLeads.length&&<div style={{marginTop:9,padding:16,borderRadius:12,background:'#fff',border:'1px dashed #d5deeb',color:'#7b8799',fontSize:13}}>Not Interested Leads లేవు.</div>}
@@ -3176,7 +3194,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           const recordRow=(key,title,sub,meta,phone)=> <article key={key} style={{border:'1px solid #e4eaf3',borderRadius:11,padding:12,marginTop:8,background:'#fff'}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{title}</b><small style={{color:'#667085'}}>{meta}</small></div><div style={{fontSize:13,color:'#475467',marginTop:5}}>{sub}</div>{phone&&<div style={{display:'flex',gap:7,marginTop:8,flexWrap:'wrap'}}><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></div>}</article>;
           const allLeadRows=leads.filter(x=>{const c=customerFor(x);return inDate(x.created_at)&&match([c.full_name,c.mobile_number,x.lead_code,x.product_category,x.product_brand_model,x.status]);});
           const leadRows=allLeadRows;
-          const notInterestedRows=allLeadRows.filter(isNotInterestedLead);
+          // Reports use the Lead's persisted lifecycle status first; the latest
+          // interaction is a compatibility fallback for older records. This is the
+          // same Lead row rendered in the Follow-ups Not Interested section.
+          const notInterestedRows=allLeadRows.filter(x => String(x.status || '').trim().toLowerCase() === 'not_interested' || isNotInterestedLead(x));
           const openLeadRows=allLeadRows.filter(x=>!hasActiveSaleForLead(x.id));
           const saleRows=salesRecords.filter(x=>{const c=Array.isArray(x.customer)?x.customer[0]:x.customer||{};return inDate(x.sale_date||x.created_at)&&match([c.full_name,c.mobile_number,x.sale_code,x.id,x.status,...(x.items||[]).flatMap(it=>[it.product_name,it.brand,it.model,it.product_category])]);});
           const followRows=followups.filter(x=>{const l=leads.find(z=>z.id===x.lead_id),c=l?customerFor(l):{};return (!l||!isNotInterestedLead(l))&&inDate(x.scheduled_at||x.created_at)&&match([c.full_name,c.mobile_number,l?.lead_code,x.status,x.customer_response,x.followup_notes]);});
@@ -3204,8 +3225,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <section style={{...panel,display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><div><b>Filtered Report · {reportRows.length} Records</b><div style={{fontSize:11,color:'#667085'}}>Selected type + search + date filters ప్రకారం CSV Download</div></div><button type='button' onClick={downloadReport} disabled={!reportRows.length} style={{...btn,background:'#176b43'}}>⬇ Download Selected Report (CSV)</button></section>
             {show('leads')&&<section style={panel}>{sectionTitle('Lead Records · Lead వివరాలు',leadRows.length)}{leadRows.map(x=>leadCard(x))}{!leadRows.length&&<p style={{color:'#667085'}}>ఈ Filter కి Lead Records లేవు.</p>}</section>}
             {show('openleads')&&<section style={panel}>{sectionTitle('Open Leads · Sale కాని Leads',openLeadRows.length)}<p style={{fontSize:12,color:'#667085'}}>Sale కాని Leads మొత్తం. Not Interested Leads ఈ సంఖ్యలో ఉంటాయి; వాటి వివరాలు వేరే Not Interested Reportలో కూడా కనిపిస్తాయి.</p>{openLeadRows.map(x=>leadCard(x))}{!openLeadRows.length&&<p style={{color:'#667085'}}>Open Leads లేవు.</p>}</section>}
-            {show('not_interested')&&<section style={panel}>{sectionTitle('Not Interested Leads · ప్రత్యేక నివేదిక',notInterestedRows.length)}{notInterestedRows.map(x=><div key={x.id} style={{marginBottom:12}}>{leadCard(x)}{x.original_lead_owner_id===employeeId&&isNotInterestedLead(x)&&<button type='button' disabled={busy} onClick={()=>undoLeadStatus(x)} style={{...btn,background:'#1557c0',marginTop:7}}>↶ Undo Not Interested</button>}</div>)}{!notInterestedRows.length&&<p style={{color:'#667085'}}>Not Interested Leads లేవు.</p>}</section>}
-            {recordsTypeFilter==='all'&&<section style={panel}>{sectionTitle('Not Interested Leads · ప్రత్యేక నివేదిక',notInterestedRows.length)}{notInterestedRows.map(x=><div key={x.id} style={{marginBottom:12}}>{leadCard(x)}{x.original_lead_owner_id===employeeId&&isNotInterestedLead(x)&&<button type='button' disabled={busy} onClick={()=>undoLeadStatus(x)} style={{...btn,background:'#1557c0',marginTop:7}}>↶ Undo Not Interested</button>}</div>)}{!notInterestedRows.length&&<p style={{color:'#667085'}}>Not Interested Leads లేవు.</p>}</section>}
+            {show('not_interested')&&<section style={panel}>{sectionTitle('Not Interested Leads · ప్రత్యేక నివేదిక',notInterestedRows.length)}<p style={{fontSize:12,color:'#667085'}}>ఇక్కడ Not Interested‌గా నమోదు చేసిన అదే Lead వివరాలు కనిపిస్తాయి. పొరపాటున నమోదు అయితే Follow-ups పేజీలోని Not Interested విభాగంలో Undo చేయండి.</p>{notInterestedRows.map(x=><div key={x.id} style={{marginBottom:12}}>{leadCard(x)}</div>)}{!notInterestedRows.length&&<p style={{color:'#667085'}}>Not Interested Leads లేవు.</p>}</section>}
+            {recordsTypeFilter==='all'&&<section style={panel}>{sectionTitle('Not Interested Leads · ప్రత్యేక నివేదిక',notInterestedRows.length)}<p style={{fontSize:12,color:'#667085'}}>ఇక్కడ Not Interested‌గా నమోదు చేసిన అదే Lead వివరాలు కనిపిస్తాయి. Undo చేయడానికి Follow-ups పేజీకి వెళ్లండి.</p>{notInterestedRows.map(x=><div key={x.id} style={{marginBottom:12}}>{leadCard(x)}</div>)}{!notInterestedRows.length&&<p style={{color:'#667085'}}>Not Interested Leads లేవు.</p>}</section>}
             {show('sales')&&<section style={panel}>{sectionTitle('Sales Records · Sale వివరాలు',saleRows.length)}{saleRows.map(x=>{const joined=Array.isArray(x.customer)?x.customer[0]:x.customer||{};const linkedLead=leads.find(lead=>lead.id===x.lead_id);const leadCustomer=linkedLead?customerFor(linkedLead):{};const c={...leadCustomer,...joined,full_name:joined.full_name||leadCustomer.full_name,mobile_number:joined.mobile_number||leadCustomer.mobile_number,address:joined.address||leadCustomer.address};const products=(x.items||[]).map(it=>`${it.product_name||it.product_category||'Product'} ${it.brand||''} ${it.model||''} × ${it.quantity||1} · ₹${Number(it.line_amount??(Number(it.unit_price||0)*Number(it.quantity||1))).toLocaleString('en-IN')}`).join(' | ');return <article key={x.id} style={{border:'1px solid #e4eaf3',borderRadius:11,padding:12,marginTop:8,background:'#fff'}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{c.full_name||'Customer'} · {x.sale_code}</b><small style={{color:'#667085'}}>{x.sale_date||x.created_at?.slice(0,10)||''}</small></div><div style={{fontSize:13,color:'#475467',marginTop:5}}>{c.mobile_number||'Mobile unavailable'} · {products||'Product details unavailable'} · Status: {x.status}</div><div style={{display:'flex',gap:7,marginTop:9,flexWrap:'wrap'}}><button type='button' onClick={()=>setSelectedSaleForDetails(x)} style={{...btn,background:'#174a8b'}}>View Full Sale Details</button>{c.mobile_number&&<><a href={`tel:${phoneDigits(c.mobile_number)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call</a><a href={whatsappHref(c.mobile_number)} target='_blank' rel='noreferrer' style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}</div></article>;})}{!saleRows.length&&<p style={{color:'#667085'}}>Sales Records లేవు లేదా ఈ Filter కి Match కాలేదు. Sales permission / RLS కూడా తనిఖీ చేయండి.</p>}</section>}
             {show('followups')&&<section style={panel}>{sectionTitle('Follow-up Records · Follow-up History',followRows.length)}{followRows.map(x=>{const l=leads.find(z=>z.id===x.lead_id),c=l?customerFor(l):{};return <article key={x.id} style={{border:'1px solid #dce5f2',borderRadius:12,padding:14,marginTop:10,background:'#fff'}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><div><b style={{fontSize:16,color:'#17366f'}}>{c.full_name||'Customer details unavailable'}</b><div style={{fontSize:12,color:'#667085',marginTop:3}}>Lead: {l?.lead_code||x.lead_id||'—'}</div></div><b style={{fontSize:11,padding:'6px 9px',borderRadius:18,background:String(x.status).toLowerCase()==='completed'?'#eaf8ef':'#fff6e8',color:String(x.status).toLowerCase()==='completed'?'#16803c':'#9a6700'}}>{String(x.status||'pending').replaceAll('_',' ').toUpperCase()}</b></div><div style={{fontSize:13,lineHeight:1.8,color:'#344054',marginTop:9}}><b>Mobile:</b> {c.mobile_number||'—'}<br/><b>Scheduled:</b> {x.scheduled_at?new Date(x.scheduled_at).toLocaleString('en-IN'):'—'}<br/><b>Customer Response:</b> {x.customer_response||'Not recorded'}<br/><b>Follow-up Notes:</b> <span style={{whiteSpace:'pre-wrap'}}>{x.followup_notes||'No notes recorded'}</span><br/><b>Created:</b> {x.created_at?new Date(x.created_at).toLocaleString('en-IN'):'—'}</div>{c.mobile_number&&<div style={{display:'flex',gap:7,marginTop:10,flexWrap:'wrap'}}><a href={`tel:${phoneDigits(c.mobile_number)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Customer</a><a href={whatsappHref(c.mobile_number)} target='_blank' rel='noreferrer' style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></div>}</article>;})}{!followRows.length&&<p style={{color:'#667085'}}>Follow-up Tasks లేవు.</p>}</section>}
             {show('installations')&&<section style={panel}>{sectionTitle('Installation / Service Records',installRows.length)}{installRows.map(x=>{const it=Array.isArray(x.item)?x.item[0]:x.item||{};const direct=Array.isArray(x.customer)?x.customer[0]:(x.customer||{});const sale=Array.isArray(it.sale)?it.sale[0]:(it.sale||{});const saleCustomer=Array.isArray(sale.customer)?sale.customer[0]:(sale.customer||{});const c=direct.full_name?direct:saleCustomer;const detail=Array.isArray(it.detail)?it.detail[0]:(it.detail||{});return <article key={x.id} style={{border:'1px solid #dce5f2',borderRadius:12,padding:14,marginTop:10,background:'#fff'}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b style={{color:'#17366f'}}>{c.full_name||'Customer details unavailable'} · {x.task_code||'Installation'}</b><b>{String(x.status||'pending').replaceAll('_',' ').toUpperCase()}</b></div><div style={{fontSize:13,lineHeight:1.8,color:'#344054',marginTop:8}}><b>Mobile:</b> {c.mobile_number||detail.customer_contact_number||'—'}<br/><b>Sale:</b> {sale.sale_code||'—'} · <b>Sale Date:</b> {sale.sale_date||'—'}<br/><b>Product:</b> {[it.product_name||it.product_category,it.brand,it.model].filter(Boolean).join(' · ')||'—'} · <b>Qty:</b> {it.quantity||1}<br/><b>Installation Address:</b> {detail.installation_address||c.address||'—'}<br/><b>Serial / IMEI:</b> {detail.serial_number||detail.imei||'—'}<br/><b>Created:</b> {x.created_at?new Date(x.created_at).toLocaleString('en-IN'):'—'}</div>{c.mobile_number&&<div style={{display:'flex',gap:7,marginTop:9}}><a href={`tel:${phoneDigits(c.mobile_number)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Customer</a><a href={whatsappHref(c.mobile_number)} target='_blank' rel='noreferrer' style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></div>}</article>;})}{!installRows.length&&<p style={{color:'#667085'}}>Installation Records లేవు / Permission లేదు.</p>}</section>}
