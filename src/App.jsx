@@ -3863,24 +3863,43 @@ export default function App() {
           const p = request.payload || {};
           if (request.type === 'DK_LIST_OFFERS') {
             const {data,error} = await supabase.from('dk_promotional_offers')
-              .select('id,offer_name,offer_details,product_category,valid_from,valid_to,status,poster_url,poster_path,created_at,updated_at,media:dk_promotional_offer_media(id,media_type,media_url,storage_path,mime_type,file_name,sort_order)')
+              .select('id,offer_name,offer_details,product_category,product_master_ids,valid_from,valid_to,status,poster_url,poster_path,created_at,updated_at,media:dk_promotional_offer_media(id,media_type,media_url,storage_path,mime_type,file_name,sort_order)')
               .order('created_at',{ascending:false}).limit(300);
             if (error) throw error;
-            reply(true,data||[],null);
+            const rows=data||[];
+            const linkedIds=[...new Set(rows.flatMap(row=>Array.isArray(row.product_master_ids)?row.product_master_ids:[]).map(String))];
+            let masterProducts=[];
+            if(linkedIds.length){
+              const {data:masterData,error:masterError}=await supabase.from('dk_product_master')
+                .select('id,product_name,product_category,brand,model,is_active').in('id',linkedIds);
+              if(masterError)throw masterError;
+              masterProducts=masterData||[];
+            }
+            const enriched=rows.map(row=>({...row,linked_products:masterProducts.filter(product=>(row.product_master_ids||[]).includes(product.id))}));
+            reply(true,enriched,null);
             return;
           }
           if (request.type === 'DK_SAVE_OFFER') {
             const offerName = String(p.offer_name||'').trim();
             const offerDetails = String(p.offer_details||'').trim();
-            const productCategory = String(p.product_category||'').trim();
+            const requestedProductIds = [...new Set((Array.isArray(p.product_master_ids)?p.product_master_ids:[]).map(String).filter(Boolean))];
+            if (!requestedProductIds.length) throw new Error('Product Master నుంచి కనీసం ఒక Active Product ఎంచుకోండి.');
+            const {data:masterProducts,error:masterError}=await supabase.from('dk_product_master')
+              .select('id,product_name,product_category,is_active').in('id',requestedProductIds);
+            if(masterError)throw masterError;
+            if((masterProducts||[]).length!==requestedProductIds.length)throw new Error('ఎంచుకున్న Product Masterలో ఒకటి లేదా అంతకంటే ఎక్కువ Products కనిపించలేదు. Refresh చేసి మళ్లీ ఎంచుకోండి.');
+            const inactiveProduct=(masterProducts||[]).find(product=>product.is_active===false);
+            if(inactiveProduct)throw new Error(`${inactiveProduct.product_name} Inactiveలో ఉంది. Active Product మాత్రమే Offer‌కు Link చేయండి.`);
+            const linkedCategories=[...new Set((masterProducts||[]).map(product=>String(product.product_category||'').trim()).filter(Boolean))];
+            const productCategory = linkedCategories.length===1?linkedCategories[0]:linkedCategories.join(' + ');
             const validFrom = String(p.valid_from||'');
             const validTo = String(p.valid_to||'');
             const status = p.status === 'inactive' ? 'inactive' : 'active';
-            if (!offerName || !offerDetails || !productCategory || !validFrom || !validTo) throw new Error('అన్ని Offer వివరాలు తప్పనిసరి.');
+            if (!offerName || !offerDetails || !productCategory || !validFrom || !validTo) throw new Error('Offer Name, Details, Product Master Selection, Validity తప్పనిసరి.');
             if (validTo < validFrom) throw new Error('Validity End Date, Start Date కంటే ముందు ఉండకూడదు.');
             let existing = null;
             if (p.id) {
-              const {data,error} = await supabase.from('dk_promotional_offers').select('id,poster_path').eq('id',p.id).maybeSingle();
+              const {data,error} = await supabase.from('dk_promotional_offers').select('id,poster_path,product_master_ids').eq('id',p.id).maybeSingle();
               if (error) throw error;
               if (!data) throw new Error('Edit చేయాల్సిన Offer కనిపించలేదు. Refresh చేసి మళ్లీ ప్రయత్నించండి.');
               existing = data;
@@ -3908,11 +3927,11 @@ export default function App() {
               posterUrl = publicData?.publicUrl || null;
               if (!posterUrl) throw new Error('Poster URL తయారు కాలేదు.');
             }
-            const values = {offer_name:offerName,offer_details:offerDetails,product_category:productCategory,valid_from:validFrom,valid_to:validTo,status,poster_url:posterUrl,poster_path:posterPath,updated_at:new Date().toISOString()};
+            const values = {offer_name:offerName,offer_details:offerDetails,product_category:productCategory,product_master_ids:requestedProductIds,valid_from:validFrom,valid_to:validTo,status,poster_url:posterUrl,poster_path:posterPath,updated_at:new Date().toISOString()};
             let query = p.id
               ? supabase.from('dk_promotional_offers').update(values).eq('id',p.id)
               : supabase.from('dk_promotional_offers').insert({...values,created_by:session.user.id});
-            const {data,error} = await query.select('id,offer_name,offer_details,product_category,valid_from,valid_to,status,poster_url,poster_path,created_at,updated_at').single();
+            const {data,error} = await query.select('id,offer_name,offer_details,product_category,product_master_ids,valid_from,valid_to,status,poster_url,poster_path,created_at,updated_at').single();
             if (error) throw error;
             if (p.id && uploadedPosterPath && existing?.poster_path && existing.poster_path !== uploadedPosterPath) {
               await supabase.storage.from(bucket).remove([existing.poster_path]);
