@@ -160,6 +160,17 @@
       <div class="card kpi"><div class="kpihead">Total Leads</div><strong id="orLeadCount">—</strong></div>
       <div class="card kpi"><div class="kpihead">Total Customers</div><strong id="orCustomerCount">—</strong></div>
     </div>
+    <div class="card" id="leadLifecycleSummary" style="margin:12px 0;border:1px solid #dbe6f5">
+      <div class="cardtitle"><div><h3>🎯 Lead Lifecycle Summary</h3><span class="sub">Live counts · Sale Entry ఆధారంగా Converted Leads లెక్కింపు</span></div><span class="sub" id="leadLifecycleUpdated">Waiting for live data…</span></div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:9px">
+        <div class="card kpi"><div class="kpihead">Total Leads</div><strong id="llTotal">—</strong></div>
+        <div class="card kpi"><div class="kpihead">Open Leads</div><strong id="llOpen">—</strong></div>
+        <div class="card kpi"><div class="kpihead">Not Interested</div><strong id="llNotInterested">—</strong></div>
+        <div class="card kpi"><div class="kpihead">Converted to Sale</div><strong id="llConverted">—</strong></div>
+        <div class="card kpi"><div class="kpihead">Conversion Rate</div><strong id="llConversionRate">—</strong></div>
+      </div>
+      <div class="report-hint">Sale సేవ్ అయిన Lead Follow-up Master / actionable follow-up counts‌లో మళ్లీ లెక్కించబడదు; Sales Master మరియు Lead Historyలో మాత్రం పూర్తి చరిత్ర ఉంటుంది.</div>
+    </div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px"><div class="card"><div class="cardtitle"><h3>🎁 Incentive Status</h3></div><div id="orIncentiveStatuses" class="sub">Loading…</div></div><div class="card"><div class="cardtitle"><h3>📅 Monthly Comparison</h3></div><div id="orMonthComparison" class="sub">Loading…</div></div></div>
   </div>
   <div class="grid" id="ownerControlGrid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:14px 0">
@@ -988,7 +999,8 @@
       const notInterested=new Set(closures.filter(x=>String(x.new_status||'').toLowerCase()==='not_interested').map(x=>x.lead_id)).size;
       const noResponse=new Set(attempts.filter(x=>['not_answered','busy','switched_off','no_reply','no_response'].includes(String(x.contact_result||'').toLowerCase())).map(x=>x.lead_id)).size;
       const duplicate=closures.filter(x=>String(x.new_status||'').toLowerCase()==='duplicate').length;
-      const ownFollow=(data.followups||[]).filter(x=>x.task_assignee_id===emp.id&&inMonth(x.created_at||x.scheduled_at,bounds));
+      const convertedLeadIds=new Set((data.sales||[]).filter(s=>!s.is_reversed&&!['cancelled','canceled','reversed','void','rejected'].includes(String(s.status||'').toLowerCase())).map(s=>s.lead_id).filter(Boolean));
+      const ownFollow=(data.followups||[]).filter(x=>x.task_assignee_id===emp.id&&!convertedLeadIds.has(x.lead_id)&&inMonth(x.created_at||x.scheduled_at,bounds));
       const ownSales=(data.sales||[]).filter(x=>(x.sale_closer_id||x.entered_by)===emp.id&&inMonth(x.sale_date||x.created_at,bounds));
       const ownInstall=(data.installations||[]).filter(x=>x.current_assignee_id===emp.id&&inMonth(x.created_at,bounds));
       const ownExchange=(data.exchanges||[]).filter(x=>x.current_assignee_id===emp.id&&inMonth(x.created_at,bounds));
@@ -1045,8 +1057,41 @@
   function moneyReport(value){return '₹'+Number(value||0).toLocaleString('en-IN',{maximumFractionDigits:2});}
   function saleAmountReport(sale){return (sale.items||[]).reduce((sum,item)=>sum+Number(item.line_amount ?? (Number(item.unit_price||0)*Number(item.quantity||1))),0);}
   function incentiveSaleDate(record){const item=Array.isArray(record.item)?record.item[0]:record.item;const sale=Array.isArray(item?.sale)?item.sale[0]:item?.sale;return sale?.sale_date||sale?.created_at||record.calculated_at;}
+  function reportSaleIsActive(sale){
+    const voidStatuses=['cancelled','canceled','reversed','void','rejected'];
+    return !!sale && !sale.is_reversed && !voidStatuses.includes(String(sale.status||'').trim().toLowerCase());
+  }
+  function reportLeadIsNotInterested(lead){
+    const status=String(lead?.status||'').trim().toLowerCase();
+    if(['not_interested','lost'].includes(status))return true;
+    const attempts=(performanceData?.contactAttempts||[]).filter(x=>x.lead_id===lead?.id)
+      .sort((a,b)=>new Date(b.attempted_at||0)-new Date(a.attempted_at||0));
+    const latest=attempts[0];
+    if(!latest)return false;
+    const detail=(performanceData?.interactionDetails||[]).find(x=>x.contact_attempt_id===latest.id)||{};
+    return String(detail.customer_response||latest.contact_result||'').trim().toLowerCase()==='not_interested';
+  }
+  function renderLeadLifecycleSummary(){
+    if(!performanceData)return;
+    const leads=performanceData.leads||[];
+    const activeSales=(performanceData.sales||[]).filter(reportSaleIsActive);
+    const convertedIds=new Set(activeSales.map(x=>x.lead_id).filter(Boolean));
+    const converted=leads.filter(x=>convertedIds.has(x.id)).length;
+    const notInterested=leads.filter(reportLeadIsNotInterested).filter(x=>!convertedIds.has(x.id)).length;
+    const terminalStatuses=['closed','sold','converted'];
+    const open=leads.filter(x=>!convertedIds.has(x.id)&&!reportLeadIsNotInterested(x)&&!terminalStatuses.includes(String(x.status||'').trim().toLowerCase())).length;
+    const rate=leads.length?((converted/leads.length)*100):0;
+    const put=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=String(value);};
+    put('llTotal',leads.length.toLocaleString('en-IN'));
+    put('llOpen',open.toLocaleString('en-IN'));
+    put('llNotInterested',notInterested.toLocaleString('en-IN'));
+    put('llConverted',converted.toLocaleString('en-IN'));
+    put('llConversionRate',rate.toFixed(1)+'%');
+    put('leadLifecycleUpdated','Updated '+new Date().toLocaleTimeString('en-IN'));
+  }
   function renderOwnerReports(){
     if(!performanceData)return;
+    renderLeadLifecycleSummary();
     const bounds=monthBounds(performancePeriod.value);
     const inPeriod=(v)=>inMonth(v,bounds);
     const sales=(performanceData.sales||[]).filter(x=>inPeriod(x.sale_date||x.created_at));
@@ -1076,10 +1121,15 @@
   function reportCell(v){if(v===null||v===undefined)return '—';if(typeof v==='object')return Array.isArray(v)?v.map(x=>typeof x==='object'?JSON.stringify(x):String(x)).join(' | '):JSON.stringify(v);return String(v);}
   function reportDate(row){for(const k of reportDateFields)if(row?.[k])return row[k];return '';}
   function reportSearchText(row){return Object.entries(row||{}).map(([k,v])=>k+':'+reportCell(v)).join(' ').toLowerCase();}
-  function renderMasterModules(){const host=document.getElementById('masterReportModules');if(!host||!performanceData)return;host.innerHTML='';masterReportDefs.forEach(([id,title,key,desc])=>{const rows=performanceData[key]||[];const b=node('button','employee-btn secondary');b.type='button';b.style.cssText='text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-height:76px;padding:12px;background:#fff;border:1px solid #dbe5f2';b.append(node('b','',title),node('small','',rows.length+' '+desc));b.addEventListener('click',()=>openMasterReport(id));host.appendChild(b);});document.getElementById('masterReportsStatus').textContent=masterReportDefs.length+' report modules · Live records';}
-  function renderOwnerWorkload(){if(!performanceData)return;const period=performancePeriod?.value||'current';const bounds=monthBounds(period);const inPeriod=v=>inMonth(v,bounds);const employees=performanceData.employees||[];const followups=(performanceData.followups||[]).filter(x=>inPeriod(x.created_at||x.scheduled_at));const installs=(performanceData.installations||[]).filter(x=>inPeriod(x.created_at));const exchanges=(performanceData.exchanges||[]).filter(x=>inPeriod(x.created_at));const done=x=>['completed','done','closed','received','collected'].includes(String(x.status||'').toLowerCase())||!!x.completed_at||!!x.received_at;const pendingFollow=followups.filter(x=>!done(x));const overdue=pendingFollow.filter(x=>{const d=x.scheduled_at||x.next_followup_at||x.due_at;return d&&new Date(d)<new Date()});const pendingInstall=installs.filter(x=>!done(x));const pendingExchange=exchanges.filter(x=>!done(x));const completed=followups.filter(done).length+installs.filter(done).length+exchanges.filter(done).length;const open=pendingFollow.length+pendingInstall.length+pendingExchange.length;const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=String(v);};set('wlOpen',open);set('wlDone',completed);set('wlOverdue',overdue.length);set('wlInstallPending',pendingInstall.length);set('wlExchangePending',pendingExchange.length);const host=document.getElementById('employeeWorkloadRows');if(!host)return;host.innerHTML='';let rows=[];try{rows=scoreEmployees(performanceData,period)}catch(e){rows=[]}if(!rows.length){host.textContent='Employee workload records అందుబాటులో లేవు.';return;}rows.forEach(emp=>{const total=emp.total||0,doneCount=emp.completed||0,pct=total?Math.round(doneCount/total*100):0;const card=node('button','workload-card');card.type='button';card.innerHTML='<div class="workload-top"><div><div class="workload-name"></div><div class="workload-role"></div></div><b class="workload-pct"></b></div><div class="workload-metrics"><div class="workload-metric"><b></b><small>Leads</small></div><div class="workload-metric"><b></b><small>Follow-ups</small></div><div class="workload-metric"><b></b><small>Sales</small></div><div class="workload-metric"><b></b><small>Pending Tasks</small></div></div><div class="workload-track"><i></i></div><div class="report-hint"></div>';card.querySelector('.workload-name').textContent=emp.name;card.querySelector('.workload-role').textContent=emp.role+' · '+(emp.code||'');card.querySelector('.workload-pct').textContent=pct+'% Done';const nums=card.querySelectorAll('.workload-metric b');nums[0].textContent=emp.leads;nums[1].textContent=emp.followTotal;nums[2].textContent=emp.sales;nums[3].textContent=Math.max(0,total-doneCount);card.querySelector('.workload-track i').style.width=pct+'%';card.querySelector('.report-hint').textContent='Completed '+doneCount+' of '+total+' assigned follow-up / installation / exchange tasks · Click for employee records';card.addEventListener('click',()=>{document.getElementById('masterReportModules').parentElement.style.display='block';document.getElementById('masterReportDetail').style.display='none';openMasterReport('employees');document.getElementById('masterReportSearch').value=emp.code||emp.name;renderMasterReportTable();});host.appendChild(card);});const label=document.getElementById('workloadPeriodLabel');if(label)label.textContent=period==='previous'?'Previous month':'Current month';}
+  function renderMasterModules(){const host=document.getElementById('masterReportModules');if(!host||!performanceData)return;host.innerHTML='';masterReportDefs.forEach(([id,title,key,desc])=>{let rows=performanceData[key]||[];if(id==='followups'){const convertedLeadIds=new Set((performanceData.sales||[]).filter(reportSaleIsActive).map(s=>s.lead_id).filter(Boolean));rows=rows.filter(x=>!convertedLeadIds.has(x.lead_id));}const b=node('button','employee-btn secondary');b.type='button';b.style.cssText='text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-height:76px;padding:12px;background:#fff;border:1px solid #dbe5f2';b.append(node('b','',title),node('small','',rows.length+' '+desc));b.addEventListener('click',()=>openMasterReport(id));host.appendChild(b);});document.getElementById('masterReportsStatus').textContent=masterReportDefs.length+' report modules · Live records';}
+  function renderOwnerWorkload(){if(!performanceData)return;const period=performancePeriod?.value||'current';const bounds=monthBounds(period);const inPeriod=v=>inMonth(v,bounds);const employees=performanceData.employees||[];const convertedLeadIds=new Set((performanceData.sales||[]).filter(reportSaleIsActive).map(s=>s.lead_id).filter(Boolean));const followups=(performanceData.followups||[]).filter(x=>!convertedLeadIds.has(x.lead_id)&&inPeriod(x.created_at||x.scheduled_at));const installs=(performanceData.installations||[]).filter(x=>inPeriod(x.created_at));const exchanges=(performanceData.exchanges||[]).filter(x=>inPeriod(x.created_at));const done=x=>['completed','done','closed','received','collected'].includes(String(x.status||'').toLowerCase())||!!x.completed_at||!!x.received_at;const pendingFollow=followups.filter(x=>!done(x));const overdue=pendingFollow.filter(x=>{const d=x.scheduled_at||x.next_followup_at||x.due_at;return d&&new Date(d)<new Date()});const pendingInstall=installs.filter(x=>!done(x));const pendingExchange=exchanges.filter(x=>!done(x));const completed=followups.filter(done).length+installs.filter(done).length+exchanges.filter(done).length;const open=pendingFollow.length+pendingInstall.length+pendingExchange.length;const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=String(v);};set('wlOpen',open);set('wlDone',completed);set('wlOverdue',overdue.length);set('wlInstallPending',pendingInstall.length);set('wlExchangePending',pendingExchange.length);const host=document.getElementById('employeeWorkloadRows');if(!host)return;host.innerHTML='';let rows=[];try{rows=scoreEmployees(performanceData,period)}catch(e){rows=[]}if(!rows.length){host.textContent='Employee workload records అందుబాటులో లేవు.';return;}rows.forEach(emp=>{const total=emp.total||0,doneCount=emp.completed||0,pct=total?Math.round(doneCount/total*100):0;const card=node('button','workload-card');card.type='button';card.innerHTML='<div class="workload-top"><div><div class="workload-name"></div><div class="workload-role"></div></div><b class="workload-pct"></b></div><div class="workload-metrics"><div class="workload-metric"><b></b><small>Leads</small></div><div class="workload-metric"><b></b><small>Follow-ups</small></div><div class="workload-metric"><b></b><small>Sales</small></div><div class="workload-metric"><b></b><small>Pending Tasks</small></div></div><div class="workload-track"><i></i></div><div class="report-hint"></div>';card.querySelector('.workload-name').textContent=emp.name;card.querySelector('.workload-role').textContent=emp.role+' · '+(emp.code||'');card.querySelector('.workload-pct').textContent=pct+'% Done';const nums=card.querySelectorAll('.workload-metric b');nums[0].textContent=emp.leads;nums[1].textContent=emp.followTotal;nums[2].textContent=emp.sales;nums[3].textContent=Math.max(0,total-doneCount);card.querySelector('.workload-track i').style.width=pct+'%';card.querySelector('.report-hint').textContent='Completed '+doneCount+' of '+total+' assigned follow-up / installation / exchange tasks · Click for employee records';card.addEventListener('click',()=>{document.getElementById('masterReportModules').parentElement.style.display='block';document.getElementById('masterReportDetail').style.display='none';openMasterReport('employees');document.getElementById('masterReportSearch').value=emp.code||emp.name;renderMasterReportTable();});host.appendChild(card);});const label=document.getElementById('workloadPeriodLabel');if(label)label.textContent=period==='previous'?'Previous month':'Current month';}
   function openMasterReport(id){activeMasterReport=masterReportDefs.find(x=>x[0]===id);if(!activeMasterReport)return;masterReportPage=0;document.getElementById('masterReportDetail').style.display='block';document.getElementById('masterReportModules').parentElement.style.display='none';document.getElementById('masterReportTitle').textContent=activeMasterReport[1];document.getElementById('masterReportSearch').value='';document.getElementById('masterReportFrom').value='';document.getElementById('masterReportTo').value='';renderMasterReportTable();document.getElementById('masterReportDetail').scrollIntoView({behavior:'smooth',block:'start'});}
-  function getMasterRows(){return performanceData?.[activeMasterReport?.[2]]||[];}
+  function getMasterRows(){
+    const rows=performanceData?.[activeMasterReport?.[2]]||[];
+    if(activeMasterReport?.[0]!=='followups')return rows;
+    const convertedLeadIds=new Set((performanceData?.sales||[]).filter(reportSaleIsActive).map(s=>s.lead_id).filter(Boolean));
+    return rows.filter(row=>!convertedLeadIds.has(row.lead_id));
+  }
   let selectedReportRecord=null;
   function humanReportLabel(key){return String(key||'').replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());}
   function renderRecordFields(target,row){const host=document.getElementById(target);host.innerHTML='';Object.entries(row||{}).forEach(([k,v])=>{const line=node('div','record-field');line.append(node('b','',humanReportLabel(k)),node('span','',reportCell(v)));host.appendChild(line);});}
