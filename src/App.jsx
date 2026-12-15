@@ -2671,13 +2671,38 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           setFollowupCreatedFrom(''); setFollowupCreatedTo('');
           setFollowupDueFrom(''); setFollowupDueTo('');
         };
+        // Keep the three time buckets as the primary ordering, then group
+        // multiple Leads for the same customer (normalized mobile number)
+        // inside each bucket. Lead rows and ownership remain independent.
+        const sortByDueTime = rows => [...rows].sort((a,b) =>
+          new Date(a.scheduled_at || 0).getTime() - new Date(b.scheduled_at || 0).getTime()
+        );
         const buckets = {
-          overdue: filteredFollowups.filter(f=>followupBucket(f)==='overdue'),
-          today: filteredFollowups.filter(f=>followupBucket(f)==='today'),
-          upcoming: filteredFollowups.filter(f=>followupBucket(f)==='upcoming')
+          overdue: sortByDueTime(filteredFollowups.filter(f=>followupBucket(f)==='overdue')),
+          today: sortByDueTime(filteredFollowups.filter(f=>followupBucket(f)==='today')),
+          upcoming: sortByDueTime(filteredFollowups.filter(f=>followupBucket(f)==='upcoming'))
+        };
+        const groupFollowupsByCustomer = rows => {
+          const groups = new Map();
+          rows.forEach(f => {
+            const lead = leads.find(x=>x.id===f.lead_id);
+            const customer = lead ? customerFor(lead) : {};
+            const mobile = phoneDigits(customer?.mobile_number || '');
+            const key = mobile ? `mobile:${mobile}` : `customer:${lead?.customer_id || lead?.id || f.lead_id}`;
+            if (!groups.has(key)) groups.set(key, {key, customer, mobile, items:[]});
+            groups.get(key).items.push(f);
+          });
+          return [...groups.values()]
+            .map(group => ({...group, items:sortByDueTime(group.items), firstDue:new Date(group.items[0]?.scheduled_at || 0).getTime()}))
+            .sort((a,b)=>a.firstDue-b.firstDue);
+        };
+        const groupedBuckets = {
+          overdue: groupFollowupsByCustomer(buckets.overdue),
+          today: groupFollowupsByCustomer(buckets.today),
+          upcoming: groupFollowupsByCustomer(buckets.upcoming)
         };
         const ordered = [...buckets.overdue,...buckets.today,...buckets.upcoming];
-        const renderFollowup = f => {
+        const renderFollowup = (f, groupMeta = null) => {
           const lead = leads.find(x=>x.id===f.lead_id);
           const customer = lead ? customerFor(lead) : {};
           const phone = customer.mobile_number || '';
@@ -2688,14 +2713,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           return <article key={f.id} style={{background:'#fff',border:`1px solid ${overdue?'#f2b8b8':'#e1e8f2'}`,borderLeft:`5px solid ${accent}`,borderRadius:15,padding:15,marginTop:11,boxShadow:overdue?'0 5px 20px #b4231818':'0 3px 12px #102d610a'}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:10,flexWrap:'wrap'}}>
               <div style={{display:'flex',flexDirection:'column',alignItems:'flex-start',gap:5,minWidth:0,flex:'1 1 230px'}}>
-                <div style={{display:'flex',alignItems:'baseline',gap:9,flexWrap:'wrap',minWidth:0}}>
+                {!groupMeta&&<div style={{display:'flex',alignItems:'baseline',gap:9,flexWrap:'wrap',minWidth:0}}>
                   <span style={{fontSize:14,fontWeight:800,color:'#24364b',lineHeight:1.35,overflowWrap:'anywhere'}}>👤 {customer.full_name||'Customer'}</span>
                   <span style={{fontSize:10,fontWeight:650,letterSpacing:.25,color:'#7b8794',lineHeight:1.3}}>Lead ID: {lead?.lead_code||'Unavailable'}</span>
-                </div>
+                </div>}
+                {groupMeta&&<div style={{fontSize:10,fontWeight:850,letterSpacing:.35,color:'#64748b'}}>LEAD ID: {lead?.lead_code||'Unavailable'}</div>}
                 <div style={{display:'flex',alignItems:'center',gap:7,minWidth:0,maxWidth:'100%',padding:'3px 0 3px 9px',borderLeft:'3px solid #9aaec4',lineHeight:1.35,overflowWrap:'anywhere'}}>
                   <span style={{fontSize:14,fontWeight:750,color:'#344b63'}}>🛍️ {lead?.product_category||'Product'}{lead?.product_brand_model?` · ${lead.product_brand_model}`:''}</span>
                 </div>
-                <span style={{fontSize:12,fontWeight:600,color:'#667587',lineHeight:1.35}}>☎ {phone||'Mobile unavailable'}</span>
+                {!groupMeta&&<span style={{fontSize:12,fontWeight:600,color:'#667587',lineHeight:1.35}}>☎ {phone||'Mobile unavailable'}</span>}
+                {groupMeta&&<span style={{fontSize:10,fontWeight:900,color:'#fff',background:'#475569',borderRadius:999,padding:'3px 8px'}}>LEAD {String(groupMeta.index).padStart(2,'0')} / {String(groupMeta.total).padStart(2,'0')}</span>}
               </div>
               <span className={overdue?'dk-overdue-pulse':''} style={{fontSize:11,fontWeight:900,letterSpacing:.5,color:overdue?'#fff':accent,background:overdue?'#b42318':bucket==='today'?'#fff4db':bucket==='completed'?'#e8f7ee':'#edf3ff',padding:'7px 10px',borderRadius:999}}>{overdue?'● OVERDUE':bucket==='today'?'TODAY':bucket==='completed'?'COMPLETED':'UPCOMING'}</span>
             </div>
@@ -2706,7 +2733,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             </div>
             {(f.customer_response||(f.followup_notes&&!isSystemOperationNote(f.followup_notes)))&&<div style={{fontSize:13,color:'#667085',marginTop:8,whiteSpace:'pre-wrap'}}>{f.customer_response||''}{f.followup_notes&&!isSystemOperationNote(f.followup_notes)?` · ${f.followup_notes}`:''}</div>}
             <div className="dk-followup-actions" style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12,alignItems:'center'}}>
-              {phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}
+              {!groupMeta&&phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}
               {lead&&f.status!=='completed'&&<button className="dk-followup-wide" type="button" onClick={()=>setExpandedFollowupLead(v=>({...v,[lead.id]:!v[lead.id]}))} style={{...btn,background:expandedFollowupLead[lead.id]?'#64748b':'#1557c0'}}>{expandedFollowupLead[lead.id]?'Close Quick Follow-up':'＋ Quick Follow-up Entry'}</button>}
               {lead&&phone&&<button className="dk-followup-wide" type="button" onClick={()=>openOfferShareForLead(lead)} style={{...btn,background:offerShareLeadId===lead.id?'#64748b':'#0b8065'}}>🎁 {offerShareLeadId===lead.id?'Close Offer Share':'Share Category Offer'}</button>}
               {lead&&f.status!=='completed'&&!isNotInterestedLead(lead)&&!hasActiveSaleForLead(lead.id)&&lead.original_lead_owner_id===employeeId&&<button type="button" disabled={busy} onClick={()=>markLeadNotInterestedFromFollowup(lead)} style={{...btn,background:'#b42318'}}>👎 Not Interested</button>}
@@ -2856,8 +2883,35 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             ['today','🟠 TODAY’S FOLLOW-UPS',buckets.today],
             ['upcoming','🔵 UPCOMING FOLLOW-UPS',buckets.upcoming]
           ].map(([key,title,items])=><section id={`dk-followup-${key}`} key={key} style={{marginTop:18,scrollMarginTop:18}}>
-            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><h3 style={{margin:0,color:key==='overdue'?'#a12626':'#17366f',fontSize:15}}>{title}</h3><b style={{fontSize:13,color:'#667085'}}>{items.length}</b></div>
-            {items.map(renderFollowup)}
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><h3 style={{margin:0,color:key==='overdue'?'#a12626':'#17366f',fontSize:15}}>{title}</h3><b style={{fontSize:13,color:'#667085'}}>{groupedBuckets[key].length} Customers · {items.length} Leads</b></div>
+            {groupedBuckets[key].map(group => {
+              const grouped = group.items.length > 1;
+              const firstLead = leads.find(x=>x.id===group.items[0]?.lead_id);
+              const groupCustomer = firstLead ? customerFor(firstLead) : group.customer || {};
+              const groupPhone = group.mobile || phoneDigits(groupCustomer?.mobile_number || '');
+              if (!grouped) return renderFollowup(group.items[0]);
+              const groupPalette = ['#19365b','#49305f','#174f4b','#5b3b25'];
+              const groupColor = groupPalette[Math.abs(String(group.key).split('').reduce((n,ch)=>n+ch.charCodeAt(0),0)) % groupPalette.length];
+              return <section key={group.key} style={{marginTop:12,padding:12,borderRadius:17,background:groupColor,border:'1px solid #ffffff35',boxShadow:'0 7px 20px #102d6125'}}>
+                <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',padding:'3px 3px 10px'}}>
+                  <div style={{minWidth:0}}>
+                    <div style={{fontSize:16,fontWeight:900,color:'#fff',overflowWrap:'anywhere'}}>👤 {groupCustomer?.full_name || 'Same Customer'}</div>
+                    <div style={{fontSize:12,fontWeight:650,color:'#e2e8f0',marginTop:3}}>☎ {groupPhone || 'Mobile unavailable'} · {group.items.length} Related Leads</div>
+                  </div>
+                  <span style={{fontSize:11,fontWeight:900,color:groupColor,background:'#fff',borderRadius:999,padding:'7px 10px'}}>SAME CUSTOMER</span>
+                </div>
+                {groupPhone&&<div style={{display:'flex',gap:7,flexWrap:'wrap',padding:'0 3px 9px'}}>
+                  <a href={`tel:${phoneDigits(groupPhone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Customer</a>
+                  <a href={whatsappHref(groupPhone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp Customer</a>
+                </div>}
+                <div style={{display:'grid',gap:8}}>
+                  {group.items.map((item,index)=><div key={item.id} style={{position:'relative',background:index%2===0?'#f8fafc':'#eef2f7',borderRadius:12,padding:3,overflow:'hidden'}}>
+                    <div style={{position:'absolute',right:12,top:4,fontSize:46,fontWeight:950,lineHeight:1,color:groupColor,opacity:.13,pointerEvents:'none',zIndex:0}}>{String(index+1).padStart(2,'0')}</div>
+                    <div style={{position:'relative',zIndex:1}}>{renderFollowup(item,{index:index+1,total:group.items.length})}</div>
+                  </div>)}
+                </div>
+              </section>;
+            })}
             {!items.length&&<div style={{marginTop:9,padding:16,borderRadius:12,background:'#fff',border:'1px dashed #d5deeb',color:'#7b8799',fontSize:13}}>ఈ విభాగంలో Follow-ups లేవు.</div>}
           </section>)}
           {(() => {
