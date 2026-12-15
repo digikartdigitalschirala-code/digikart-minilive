@@ -87,13 +87,18 @@
 /* Offers & Posters admin page (UI stage; Supabase bridge is added in the next App.jsx update) */
 .offers-admin-view{display:none;padding:26px 28px 90px}.offers-admin-view.show{display:block}
 .offer-layout{display:grid;grid-template-columns:minmax(280px,.9fr) minmax(320px,1.1fr);gap:14px}
-.offer-product-master-list{display:grid;gap:7px;max-height:250px;overflow:auto;padding:9px;border:1px solid #dce5f1;border-radius:10px;background:#f8faff;margin-top:7px}
-.offer-product-master-option{display:flex;align-items:flex-start;gap:9px;padding:9px 10px;border:1px solid #e2e9f3;border-radius:9px;background:#fff;cursor:pointer}
-.offer-product-master-option:has(input:checked){border-color:#1765e8;background:#edf5ff;box-shadow:inset 3px 0 #1765e8}
-.offer-product-master-option input{width:17px;height:17px;margin-top:2px;accent-color:#1765e8;flex:0 0 auto}
-.offer-product-master-option b{display:block;font-size:12px;color:#17366f}
-.offer-product-master-option small{display:block;font-size:10px;color:#6b7891;margin-top:3px}
-.offer-product-chip{display:inline-flex;margin:4px 5px 0 0;padding:4px 8px;border-radius:20px;background:#eaf2ff;color:#174b91;font-size:10px;font-weight:800}
+.offer-product-master-list{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;max-height:360px;overflow-y:auto;overflow-x:hidden;padding:9px;border:1px solid #dce5f1;border-radius:12px;background:#f5f8fd;margin-top:8px;width:100%;min-width:0;overscroll-behavior:contain}
+.offer-product-master-option{display:grid!important;grid-template-columns:22px minmax(0,1fr);align-items:center;justify-content:start;gap:10px;width:100%;min-width:0;max-width:100%;margin:0;padding:11px 12px;border:1px solid #e2e9f3;border-radius:10px;background:#fff;cursor:pointer;box-sizing:border-box;overflow:hidden}
+.offer-product-master-option:has(input:checked){border-color:#1765e8;background:#eaf2ff;box-shadow:inset 4px 0 #1765e8}
+.offer-product-master-option input{display:block;width:18px!important;height:18px;margin:0!important;padding:0;accent-color:#1765e8;flex:none;justify-self:center}
+.offer-product-master-option .offer-product-copy{display:block;min-width:0;width:100%;overflow:hidden}
+.offer-product-master-option b{display:block;font-size:13px;line-height:1.35;color:#17366f;white-space:normal;overflow-wrap:anywhere}
+.offer-product-master-option small{display:block;font-size:11px;line-height:1.4;color:#6b7891;margin-top:4px;white-space:normal;overflow-wrap:anywhere}
+.offer-product-chip{display:inline-flex;align-items:center;gap:5px;margin:4px 5px 0 0;padding:5px 9px;border-radius:20px;background:#eaf2ff;color:#174b91;font-size:11px;font-weight:800;max-width:100%;overflow-wrap:anywhere}
+.offer-product-selection-summary{margin-top:8px;padding:10px 11px;border:1px solid #cfe0f8;border-radius:10px;background:#f0f6ff}
+.offer-product-selection-summary strong{display:block;color:#174b91;font-size:12px;margin-bottom:4px}
+.offer-product-selection-summary .offer-product-chip{background:#fff;border:1px solid #d8e5f6}
+@media(max-width:520px){.offer-product-master-list{max-height:320px;padding:7px}.offer-product-master-option{padding:10px;gap:8px}.offer-product-master-option b{font-size:12px}}
 
 .offer-field{display:grid;gap:6px;margin:11px 0}.offer-field label{font-size:12px;font-weight:750;color:#34425d}.offer-field input,.offer-field textarea,.offer-field select{width:100%;padding:10px 11px;border:1px solid var(--line);border-radius:9px;font:inherit;background:#fff}.offer-field textarea{min-height:88px;resize:vertical}
 .offer-poster-preview{min-height:210px;border:1px dashed #b9c8df;border-radius:12px;background:#f7f9fd;display:grid;place-items:center;overflow:hidden;color:#71809b;text-align:center;padding:12px}.offer-poster-preview img{max-width:100%;max-height:340px;object-fit:contain;border-radius:8px}.offer-preview-card{border:1px solid var(--line);border-radius:13px;padding:13px;background:#fff;margin-top:10px}.offer-preview-card h4{margin:0 0 6px;color:#17366f}.offer-preview-card p{font-size:12px;color:#5d6b82;line-height:1.55;margin:5px 0}.offer-preview-meta{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}.offer-preview-meta span{font-size:10px;padding:4px 8px;border-radius:20px;background:#eef4ff;color:#24508a;font-weight:700}.offer-ui-note{padding:11px 13px;background:#fff8e8;color:#80520a;border:1px solid #f1dfb8;border-radius:10px;font-size:12px;line-height:1.6;margin:12px 0}
@@ -343,7 +348,8 @@
      <label>Product Master నుంచి Product(s) ఎంచుకోండి *</label>
      <input id="offerProductSearch" type="search" placeholder="Product Name / Category / Brand Search..." autocomplete="off">
      <div id="offerProductSelectionList" class="offer-product-master-list"><div class="employee-empty">Product Master నుంచి Products లోడ్ అవుతున్నాయి…</div></div>
-     <small id="offerProductSelectionHint" class="sub">Product Masterలో Activeగా ఉన్న Products మాత్రమే కనిపిస్తాయి. ఒక Offer‌కు ఒకటి లేదా అంతకంటే ఎక్కువ Products ఎంచుకోవచ్చు.</small>
+     <div id="offerProductSelectedSummary" class="offer-product-selection-summary" aria-live="polite"><strong>Selected Products: 0</strong><span class="sub">ఇక్కడ ఎంచుకున్న Products పేర్లు కనిపిస్తాయి.</span></div>
+     <small id="offerProductSelectionHint" class="sub">Checkbox క్లిక్ చేసి ఒకటి లేదా అంతకంటే ఎక్కువ Products ఎంచుకోండి. Search చేస్తే ఎంపిక చేసినవి తొలగవు.</small>
      <input id="offerCategory" type="hidden" value="">
     </div>
     <div class="offer-field"><label for="offerStartDate">Validity Start Date *</label><input id="offerStartDate" type="date" required></div>
@@ -508,8 +514,26 @@
     document.getElementById('offerCategory').value=categories.length===1?categories[0]:(categories.length>1?'Multiple Products':'');
     const hint=document.getElementById('offerProductSelectionHint');
     if(hint) hint.textContent=products.length
-      ? `${products.length} Product(s) selected · ${products.map(p=>p.product_name).join(', ')}`
-      : 'ఒక Offer‌కు Product Master నుంచి కనీసం ఒక Active Product ఎంచుకోండి.';
+      ? `${products.length} Product(s) ఎంచుకున్నారు. Offer Save చేసినప్పుడు ఇవన్నీ ఒకే Offer‌కు Link అవుతాయి.`
+      : 'Checkbox క్లిక్ చేసి ఒకటి లేదా అంతకంటే ఎక్కువ Products ఎంచుకోండి. Search చేస్తే ఎంపిక చేసినవి తొలగవు.';
+    const summary=document.getElementById('offerProductSelectedSummary');
+    if(summary){
+      summary.innerHTML='';
+      const heading=document.createElement('strong');
+      heading.textContent=`Selected Products: ${products.length}`;
+      summary.appendChild(heading);
+      if(products.length){
+        const chips=document.createElement('div');
+        products.forEach(product=>{
+          const chip=node('span','offer-product-chip','✓ '+(product.product_name||'Product'));
+          chips.appendChild(chip);
+        });
+        summary.appendChild(chips);
+      }else{
+        const empty=node('span','sub','ఇంకా ఏ Product ఎంచుకోలేదు.');
+        summary.appendChild(empty);
+      }
+    }
   }
   function renderOfferProductMasterOptions(rows){
     offerProductMasterRows=(rows||[]).filter(p=>p.is_active!==false);
@@ -518,19 +542,31 @@
     const q=(document.getElementById('offerProductSearch')?.value||'').trim().toLowerCase();
     const filtered=offerProductMasterRows.filter(p=>[p.product_name,p.product_category,p.brand,p.model].some(v=>String(v||'').toLowerCase().includes(q)));
     root.innerHTML='';
-    if(!filtered.length){root.appendChild(node('div','employee-empty',offerProductMasterRows.length?'ఈ Search‌కు Products లేవు.':'Product Masterలో Active Products లేవు.'));syncOfferProductSelection();return;}
+    if(!filtered.length){
+      root.appendChild(node('div','employee-empty',offerProductMasterRows.length?'ఈ Search‌కు Products లేవు.':'Product Masterలో Active Products లేవు.'));
+      syncOfferProductSelection();
+      return;
+    }
     filtered.forEach(p=>{
       const label=node('label','offer-product-master-option');
-      const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.value=p.id;checkbox.checked=selectedOfferProductIds.includes(String(p.id));
+      const checkbox=document.createElement('input');
+      checkbox.type='checkbox';
+      checkbox.value=p.id;
+      checkbox.checked=selectedOfferProductIds.includes(String(p.id));
+      checkbox.setAttribute('aria-label',(p.product_name||'Product')+' select');
       checkbox.addEventListener('change',()=>{
         const id=String(p.id);
-        selectedOfferProductIds=checkbox.checked?[...new Set([...selectedOfferProductIds,id])]:selectedOfferProductIds.filter(x=>x!==id);
+        selectedOfferProductIds=checkbox.checked
+          ? [...new Set([...selectedOfferProductIds,id])]
+          : selectedOfferProductIds.filter(x=>x!==id);
         syncOfferProductSelection();
+        label.classList.toggle('is-selected',checkbox.checked);
       });
-      const copy=node('span','');
+      const copy=node('span','offer-product-copy');
       copy.append(node('b','',p.product_name||'Unnamed Product'));
       copy.append(node('small','',[p.product_category,p.brand,p.model].filter(Boolean).join(' · ')));
-      label.append(checkbox,copy);root.append(label);
+      label.append(checkbox,copy);
+      root.append(label);
     });
     syncOfferProductSelection();
   }
