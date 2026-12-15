@@ -2669,13 +2669,15 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           const draft = rescheduleDrafts[f.id] || '';
           return <article key={f.id} style={{background:'#fff',border:`1px solid ${overdue?'#f2b8b8':'#e1e8f2'}`,borderLeft:`5px solid ${accent}`,borderRadius:15,padding:15,marginTop:11,boxShadow:overdue?'0 5px 20px #b4231818':'0 3px 12px #102d610a'}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:10,flexWrap:'wrap'}}>
-              <div style={{display:'flex',flexDirection:'column',alignItems:'flex-start',gap:7,minWidth:0,flex:'1 1 230px'}}>
-                <div style={{display:'flex',alignItems:'center',gap:7,flexWrap:'wrap',minWidth:0}}>
-                  <span style={{display:'inline-flex',alignItems:'center',gap:5,fontSize:14,fontWeight:850,color:'#173b75',background:'linear-gradient(135deg,#eaf3ff,#f5f8ff)',border:'1px solid #b9d3f5',borderRadius:9,padding:'5px 9px',lineHeight:1.25,boxShadow:'0 2px 5px #1d4ed80d'}}>👤 {customer.full_name||'Customer'}</span>
-                  <span style={{display:'inline-flex',alignItems:'center',fontSize:10,fontWeight:800,letterSpacing:.35,color:'#9a4b08',background:'#fff4e5',border:'1px solid #f4c78e',borderRadius:6,padding:'3px 7px',lineHeight:1.2}}>ID · {lead?.lead_code||'Unavailable'}</span>
+              <div style={{display:'flex',flexDirection:'column',alignItems:'flex-start',gap:5,minWidth:0,flex:'1 1 230px'}}>
+                <div style={{display:'flex',alignItems:'baseline',gap:9,flexWrap:'wrap',minWidth:0}}>
+                  <span style={{fontSize:14,fontWeight:800,color:'#24364b',lineHeight:1.35,overflowWrap:'anywhere'}}>👤 {customer.full_name||'Customer'}</span>
+                  <span style={{fontSize:10,fontWeight:650,letterSpacing:.25,color:'#7b8794',lineHeight:1.3}}>Lead ID: {lead?.lead_code||'Unavailable'}</span>
                 </div>
-                <span style={{display:'inline-flex',alignItems:'center',gap:6,fontSize:16,fontWeight:900,color:'#6324a5',background:'linear-gradient(90deg,#f5edff,#fbf8ff)',borderLeft:'4px solid #8b5cf6',borderRadius:'0 9px 9px 0',padding:'5px 10px',lineHeight:1.3,letterSpacing:.1,maxWidth:'100%',overflowWrap:'anywhere',boxShadow:'0 2px 7px #7c3aed12'}}>🛍️ {lead?.product_category||'Product'}{lead?.product_brand_model?` · ${lead.product_brand_model}`:''}</span>
-                <span style={{display:'inline-flex',alignItems:'center',gap:5,fontSize:12,fontWeight:800,color:'#087443',background:'#eafaf1',border:'1px solid #a9e6c2',borderRadius:7,padding:'4px 8px',lineHeight:1.2}}>☎ {phone||'Mobile unavailable'}</span>
+                <div style={{display:'flex',alignItems:'center',gap:7,minWidth:0,maxWidth:'100%',padding:'3px 0 3px 9px',borderLeft:'3px solid #9aaec4',lineHeight:1.35,overflowWrap:'anywhere'}}>
+                  <span style={{fontSize:14,fontWeight:750,color:'#344b63'}}>🛍️ {lead?.product_category||'Product'}{lead?.product_brand_model?` · ${lead.product_brand_model}`:''}</span>
+                </div>
+                <span style={{fontSize:12,fontWeight:600,color:'#667587',lineHeight:1.35}}>☎ {phone||'Mobile unavailable'}</span>
               </div>
               <span className={overdue?'dk-overdue-pulse':''} style={{fontSize:11,fontWeight:900,letterSpacing:.5,color:overdue?'#fff':accent,background:overdue?'#b42318':bucket==='today'?'#fff4db':bucket==='completed'?'#e8f7ee':'#edf3ff',padding:'7px 10px',borderRadius:999}}>{overdue?'● OVERDUE':bucket==='today'?'TODAY':bucket==='completed'?'COMPLETED':'UPCOMING'}</span>
             </div>
