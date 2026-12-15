@@ -91,6 +91,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [customersById, setCustomersById] = useState({});
   const [followups, setFollowups] = useState([]);
   const [followupSearch, setFollowupSearch] = useState('');
+  const [expandedFollowupHistory, setExpandedFollowupHistory] = useState({});
   const [followupCategoryFilter, setFollowupCategoryFilter] = useState('all');
   const [followupBrandModelFilter, setFollowupBrandModelFilter] = useState('');
   const [followupCreatedFrom, setFollowupCreatedFrom] = useState('');
@@ -2512,10 +2513,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         const searchText = followupSearch.trim().toLowerCase();
         const searchDigits = followupSearch.replace(/\D/g,'');
         const brandModelText = followupBrandModelFilter.trim().toLowerCase();
-        const filteredFollowups = followups.filter(f => {
+        const matchingFollowupRecords = followups.filter(f => {
           const lead = leads.find(x=>x.id===f.lead_id);
-          // A sold Lead is no longer an actionable Follow-up. Its record remains
-          // available in Sales / Records and in the Lead lifecycle history.
+          // A sold or Not Interested Lead is no longer an actionable Follow-up.
+          // Its original records remain stored and available in Records / history.
           if (lead && (isNotInterestedLead(lead) || hasActiveSaleForLead(lead.id))) return false;
           const customer = lead ? customerFor(lead) : {};
           const textMatch = !searchText || [customer.full_name, customer.mobile_number, lead?.lead_code, lead?.product_category, lead?.product_brand_model]
@@ -2527,6 +2528,40 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             inDateRange(f.created_at, followupCreatedFrom, followupCreatedTo) &&
             inDateRange(f.scheduled_at, followupDueFrom, followupDueTo);
         });
+
+        // One visible Follow-up card per Lead. When several pending schedules
+        // exist, show the earliest due pending record; keep every other record
+        // in the expandable history below that card. Completed-only Leads show
+        // their latest completed record. No database rows are deleted or merged.
+        const allFollowupsByLead = new Map();
+        followups.forEach(item => {
+          const key = String(item.lead_id || '');
+          if (!key) return;
+          if (!allFollowupsByLead.has(key)) allFollowupsByLead.set(key, []);
+          allFollowupsByLead.get(key).push(item);
+        });
+        const followupHistoryByLead = new Map(
+          [...allFollowupsByLead.entries()].map(([leadId, rows]) => [
+            leadId,
+            rows.slice().sort((a,b) => new Date(b.scheduled_at||b.created_at||0)-new Date(a.scheduled_at||a.created_at||0))
+          ])
+        );
+        const matchingByLead = new Map();
+        matchingFollowupRecords.forEach(item => {
+          const key = String(item.lead_id || '');
+          if (!key) return;
+          if (!matchingByLead.has(key)) matchingByLead.set(key, []);
+          matchingByLead.get(key).push(item);
+        });
+        const filteredFollowups = [...matchingByLead.entries()].map(([leadId, rows]) => {
+          const activeRows = rows.filter(item => !['completed','cancelled','canceled'].includes(String(item.status||'').toLowerCase()));
+          const completedRows = rows.filter(item => String(item.status||'').toLowerCase() === 'completed');
+          const sortOldestFirst = (a,b) => new Date(a.scheduled_at||a.created_at||0)-new Date(b.scheduled_at||b.created_at||0);
+          const sortNewestFirst = (a,b) => new Date(b.completed_at||b.created_at||b.scheduled_at||0)-new Date(a.completed_at||a.created_at||a.scheduled_at||0);
+          if (activeRows.length) return activeRows.sort(sortOldestFirst)[0];
+          if (completedRows.length) return completedRows.sort(sortNewestFirst)[0];
+          return null;
+        }).filter(Boolean);
         const clearFollowupFilters = () => {
           setFollowupSearch(''); setFollowupCategoryFilter('all'); setFollowupBrandModelFilter('');
           setFollowupCreatedFrom(''); setFollowupCreatedTo('');
@@ -2558,6 +2593,21 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               {overdue&&<b style={{color:'#b42318'}}>Time Missed · Action Required</b>}
             </div>
             {(f.customer_response||(f.followup_notes&&!isSystemOperationNote(f.followup_notes)))&&<div style={{fontSize:13,color:'#667085',marginTop:8,whiteSpace:'pre-wrap'}}>{f.customer_response||''}{f.followup_notes&&!isSystemOperationNote(f.followup_notes)?` · ${f.followup_notes}`:''}</div>}
+            {(()=>{
+              const historyRows = (followupHistoryByLead.get(String(f.lead_id)) || []).filter(item=>item.id!==f.id);
+              return historyRows.length>0 && <div style={{marginTop:10}}>
+                <button type="button" onClick={()=>setExpandedFollowupHistory(v=>({...v,[lead?.id||f.lead_id]:!v[lead?.id||f.lead_id]}))} style={{...btn,background:'#eef4ff',color:'#174b91',border:'1px solid #bfd2f5',padding:'7px 10px'}}>
+                  {expandedFollowupHistory[lead?.id||f.lead_id]?'Hide':'View'} Previous Follow-up History ({historyRows.length})
+                </button>
+                {expandedFollowupHistory[lead?.id||f.lead_id]&&<div style={{marginTop:8,padding:10,border:'1px solid #dbe5f3',borderRadius:10,background:'#f8fafc'}}>
+                  {historyRows.map(item=><div key={item.id} style={{padding:'8px 2px',borderBottom:'1px solid #e7edf5',fontSize:12,color:'#475467'}}>
+                    <b>{item.scheduled_at?new Date(item.scheduled_at).toLocaleString('en-IN'):'Date unavailable'}</b>
+                    <span style={{marginLeft:8,fontWeight:800,color:String(item.status||'').toLowerCase()==='completed'?'#16803c':String(item.status||'').toLowerCase()==='cancelled'?'#64748b':'#b45309'}}>{String(item.status||'Pending').replaceAll('_',' ').toUpperCase()}</span>
+                    {(item.customer_response||item.followup_notes)&&<div style={{marginTop:3,whiteSpace:'pre-wrap'}}>{[item.customer_response,item.followup_notes&&!isSystemOperationNote(item.followup_notes)?item.followup_notes:''].filter(Boolean).join(' · ')}</div>}
+                  </div>)}
+                </div>}
+              </div>;
+            })()}
             <div className="dk-followup-actions" style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12,alignItems:'center'}}>
               {phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}
               {lead&&f.status!=='completed'&&<button className="dk-followup-wide" type="button" onClick={()=>setExpandedFollowupLead(v=>({...v,[lead.id]:!v[lead.id]}))} style={{...btn,background:expandedFollowupLead[lead.id]?'#64748b':'#1557c0'}}>{expandedFollowupLead[lead.id]?'Close Quick Follow-up':'＋ Quick Follow-up Entry'}</button>}
@@ -2670,7 +2720,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <button type='button' className="dk-followup-filter-toggle" onClick={()=>setFollowupFiltersOpen(true)} style={{...btn,background:'#173d75',minHeight:46,whiteSpace:'nowrap'}}>☷ Filters {([followupCategoryFilter!=='all',!!followupBrandModelFilter,!!followupCreatedFrom,!!followupCreatedTo,!!followupDueFrom,!!followupDueTo].filter(Boolean).length>0)&&<span style={{marginLeft:4,background:'#fff',color:'#173d75',borderRadius:20,padding:'1px 6px'}}>{[followupCategoryFilter!=='all',!!followupBrandModelFilter,!!followupCreatedFrom,!!followupCreatedTo,!!followupDueFrom,!!followupDueTo].filter(Boolean).length}</span>}</button>
             </div>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap',marginTop:9}}>
-              <div style={{fontSize:12,color:'#52627a'}}>Matching Follow-ups: <b>{filteredFollowups.length}</b> / {followups.length}</div>
+              <div style={{fontSize:12,color:'#52627a'}}>Matching Leads: <b>{filteredFollowups.length}</b> · Follow-up Records: {followups.length}</div>
               <button type='button' onClick={clearFollowupFilters} style={{...btn,background:'#64748b',padding:'7px 11px'}}>Clear All</button>
             </div>
           </section>
