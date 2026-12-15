@@ -99,6 +99,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [followupDueTo, setFollowupDueTo] = useState('');
   const [followupFiltersOpen, setFollowupFiltersOpen] = useState(false);
   const [salesRecords, setSalesRecords] = useState([]);
+  const [saleCompletedLeadIds, setSaleCompletedLeadIds] = useState([]);
   const [selectedSaleForDetails, setSelectedSaleForDetails] = useState(null);
   const [myIncentiveAllocations, setMyIncentiveAllocations] = useState([]);
   const [myIncentiveRecords, setMyIncentiveRecords] = useState([]);
@@ -594,6 +595,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     const visibleAttemptIds = new Set(visibleContactAttempts.map(row => row.id));
     const visibleInteractionDetails = scopedInteractionDetails.filter(row => visibleAttemptIds.has(row.contact_attempt_id));
     const visibleSales = deletedRefsAvailable ? scopedSales.filter(row => !isDeleted('sales', row.id) && !isDeleted('customers', row.customer_id)).map(sale => ({...sale, items:(sale.items||[]).filter(item => !isDeleted('sale_items', item.id))})) : [];
+    // Keep only Lead IDs from all RLS-visible, non-deleted Sale headers.
+    // This hides a sold Product Lead in Sale Entry without hiding the customer's
+    // other unsold Leads. Admin soft-delete/undo automatically restores eligibility.
+    const activeSoldLeadIds = deletedRefsAvailable
+      ? [...new Set(rawSales.filter(sale => sale.lead_id && !isDeleted('sales', sale.id)).map(sale => sale.lead_id))]
+      : [];
     const visibleSaleIds = new Set(visibleSales.map(row => row.id));
     const visibleExchanges = deletedRefsAvailable ? scopedExchanges.filter(row => !isDeleted('exchange_records', row.id) && !isDeleted('customers', row.customer_id) && (!row.sale_id || visibleSaleIds.has(row.sale_id))) : [];
     const visibleInstallations = deletedRefsAvailable ? (i.data || []).filter(row => !isDeleted('installation_tasks', row.id) && !isDeleted('customers', row.customer_id)).map(task => ({...task, service_case: isDeleted('installation_service_cases', task.service_case?.id) ? null : task.service_case})) : [];
@@ -610,6 +617,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     setExchanges(visibleExchanges);
     setAdminQueries(queryResult.data || []);
     setSalesRecords(visibleSales);
+    setSaleCompletedLeadIds(activeSoldLeadIds);
     setWifiRequests(scopedWifiRequests);
     setMyIncentiveAllocations(allocationResult.data || []);
     setMyIncentiveRecords(incentiveRecords);
@@ -635,7 +643,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   // RPC so an authorized closer can complete a sale for another Lead Owner.
   // These lookup-only rows are not added to the employee's Leads/Records lists.
   const saleEntryLeads = [...new Map([...leads, ...saleHistoryLeads].map(lead => [lead.id, lead])).values()];
+  const saleCompletedLeadIdSet = new Set(saleCompletedLeadIds);
   const filteredSaleLeads = saleEntryLeads.filter(lead => {
+    // A Lead that already has a non-deleted Sale must never be offered again.
+    // Filter per Lead ID (not Customer ID), so the same customer can still buy
+    // against a different Product Lead that has not yet been converted to Sale.
+    if (saleCompletedLeadIdSet.has(lead.id)) return false;
     const customer = customerFor(lead);
     const q = String(saleCustomerSearch || '').trim().toLowerCase();
     if (!q) return leads.some(ownLead => ownLead.id === lead.id);
@@ -643,7 +656,15 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     const fields = [customer?.full_name, customer?.mobile_number, lead?.lead_code, lead?.product_category, lead?.product_brand_model].map(x => String(x || '').toLowerCase());
     return fields.some(x => x.includes(q)) || (digits.length > 0 && String(customer?.mobile_number || '').replace(/\D/g, '').includes(digits));
   });
-  const selectedSaleLead = saleEntryLeads.find(lead => lead.id === saleLeadId) || null;
+  const selectedSaleLead = filteredSaleLeads.find(lead => lead.id === saleLeadId) || null;
+
+  useEffect(() => {
+    if (saleLeadId && saleCompletedLeadIdSet.has(saleLeadId)) {
+      setSaleLeadId('');
+      setSaleItems([emptySaleItem()]);
+      setNotice('ఈ Lead‌కు ఇప్పటికే Sale నమోదు అయింది. Sale చేసిన Lead మళ్లీ ఎంచుకోలేరు.');
+    }
+  }, [saleLeadId, saleCompletedLeadIds]);
 
   useEffect(() => {
     const digits = String(saleCustomerSearch || '').replace(/\D/g, '');
@@ -2058,6 +2079,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     try {
       const chosenLead = saleEntryLeads.find(x => x.id === saleLeadId);
       if (!chosenLead) throw new Error('దయచేసి సరైన Lead ఎంచుకోండి.');
+      if (saleCompletedLeadIds.includes(chosenLead.id)) throw new Error('ఈ Lead‌కు ఇప్పటికే Sale నమోదు అయింది. Duplicate Sale చేయలేరు.');
       if (!saleItems.length) throw new Error('కనీసం ఒక Product జోడించండి.');
       const items = saleItems.map((item, index) => {
         if (!item.category.trim() || !item.product.trim() || !item.product_master_id) throw new Error(`Product ${index + 1}: Admin Product Master నుంచి Category మరియు Product Name ఎంచుకోండి.`);
