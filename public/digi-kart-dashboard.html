@@ -87,6 +87,14 @@
 /* Offers & Posters admin page (UI stage; Supabase bridge is added in the next App.jsx update) */
 .offers-admin-view{display:none;padding:26px 28px 90px}.offers-admin-view.show{display:block}
 .offer-layout{display:grid;grid-template-columns:minmax(280px,.9fr) minmax(320px,1.1fr);gap:14px}
+.offer-product-master-list{display:grid;gap:7px;max-height:250px;overflow:auto;padding:9px;border:1px solid #dce5f1;border-radius:10px;background:#f8faff;margin-top:7px}
+.offer-product-master-option{display:flex;align-items:flex-start;gap:9px;padding:9px 10px;border:1px solid #e2e9f3;border-radius:9px;background:#fff;cursor:pointer}
+.offer-product-master-option:has(input:checked){border-color:#1765e8;background:#edf5ff;box-shadow:inset 3px 0 #1765e8}
+.offer-product-master-option input{width:17px;height:17px;margin-top:2px;accent-color:#1765e8;flex:0 0 auto}
+.offer-product-master-option b{display:block;font-size:12px;color:#17366f}
+.offer-product-master-option small{display:block;font-size:10px;color:#6b7891;margin-top:3px}
+.offer-product-chip{display:inline-flex;margin:4px 5px 0 0;padding:4px 8px;border-radius:20px;background:#eaf2ff;color:#174b91;font-size:10px;font-weight:800}
+
 .offer-field{display:grid;gap:6px;margin:11px 0}.offer-field label{font-size:12px;font-weight:750;color:#34425d}.offer-field input,.offer-field textarea,.offer-field select{width:100%;padding:10px 11px;border:1px solid var(--line);border-radius:9px;font:inherit;background:#fff}.offer-field textarea{min-height:88px;resize:vertical}
 .offer-poster-preview{min-height:210px;border:1px dashed #b9c8df;border-radius:12px;background:#f7f9fd;display:grid;place-items:center;overflow:hidden;color:#71809b;text-align:center;padding:12px}.offer-poster-preview img{max-width:100%;max-height:340px;object-fit:contain;border-radius:8px}.offer-preview-card{border:1px solid var(--line);border-radius:13px;padding:13px;background:#fff;margin-top:10px}.offer-preview-card h4{margin:0 0 6px;color:#17366f}.offer-preview-card p{font-size:12px;color:#5d6b82;line-height:1.55;margin:5px 0}.offer-preview-meta{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}.offer-preview-meta span{font-size:10px;padding:4px 8px;border-radius:20px;background:#eef4ff;color:#24508a;font-weight:700}.offer-ui-note{padding:11px 13px;background:#fff8e8;color:#80520a;border:1px solid #f1dfb8;border-radius:10px;font-size:12px;line-height:1.6;margin:12px 0}
 @media(max-width:800px){.offers-admin-view{padding:20px 14px 90px}.offer-layout{grid-template-columns:1fr}}
@@ -323,7 +331,7 @@
 
 <section class="offers-admin-view" id="offersAdminView" aria-label="Offers and Posters Management">
  <div class="employee-head"><div><h2>🖼 Offers & Posters Management</h2><p>ప్రస్తుత Promotional Posters, Offer Details మరియు Validity నిర్వహణ</p></div><button class="employee-btn secondary" id="clearOfferDraft" type="button">↻ Clear Form</button></div>
- <div class="offer-ui-note"><b>గమనిక:</b> Save / Edit / Delete కోసం App.jsx‌లో Supabase కనెక్షన్ కూడా అవసరం. ఈ HTML‌లో ఆ కనెక్షన్‌కు అవసరమైన బటన్లు మరియు Request Bridge సిద్ధం చేశాం. App.jsx అప్‌డేట్ చేసిన తర్వాతే Database Save పనిచేస్తుంది.</div>
+ <div class="offer-ui-note"><b>గమనిక:</b> ఈ Offer‌ను Product Masterలో ముందుగా Create చేసిన Active Product(s)తో తప్పనిసరిగా Link చేయాలి. Product Name / Category / Brand / Model మళ్లీ టైప్ చేయాల్సిన అవసరం లేదు. Incentive Rate మాత్రం Product Master & Incentive Setupలోని Rate ప్రకారమే ఉంటుంది.</div>
  <div class="offer-layout">
   <div class="employee-panel">
    <h3 style="margin:0 0 8px">＋ Add / Edit Offer</h3>
@@ -331,7 +339,13 @@
     <input id="offerId" type="hidden" value="">
     <div class="offer-field"><label for="offerName">Offer Name *</label><input id="offerName" required maxlength="120" placeholder="ఉదా: Smart TV Festival Offer"></div>
     <div class="offer-field"><label for="offerDetails">Offer Details *</label><textarea id="offerDetails" required maxlength="1200" placeholder="Offer వివరాలు, ధర, ఉచిత బహుమతులు, షరతులు..."></textarea></div>
-    <div class="offer-field"><label for="offerCategory">Product / Category *</label><select id="offerCategory" required><option value="">Select Category</option><option>TV</option><option>AC</option><option>Refrigerator</option><option>Washing Machine</option><option>Cooler</option><option>Kitchen Appliances</option><option>Other</option></select></div>
+    <div class="offer-field">
+     <label>Product Master నుంచి Product(s) ఎంచుకోండి *</label>
+     <input id="offerProductSearch" type="search" placeholder="Product Name / Category / Brand Search..." autocomplete="off">
+     <div id="offerProductSelectionList" class="offer-product-master-list"><div class="employee-empty">Product Master నుంచి Products లోడ్ అవుతున్నాయి…</div></div>
+     <small id="offerProductSelectionHint" class="sub">Product Masterలో Activeగా ఉన్న Products మాత్రమే కనిపిస్తాయి. ఒక Offer‌కు ఒకటి లేదా అంతకంటే ఎక్కువ Products ఎంచుకోవచ్చు.</small>
+     <input id="offerCategory" type="hidden" value="">
+    </div>
     <div class="offer-field"><label for="offerStartDate">Validity Start Date *</label><input id="offerStartDate" type="date" required></div>
     <div class="offer-field"><label for="offerEndDate">Validity End Date *</label><input id="offerEndDate" type="date" required></div>
     <div class="offer-field"><label for="offerStatus">Status</label><select id="offerStatus"><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
@@ -483,6 +497,47 @@
   let offerPosterDataUrl = null;
   function readMediaFiles(files){return Promise.all(Array.from(files||[]).map(file=>new Promise((resolve,reject)=>{if(file.size>50*1024*1024){reject(new Error(file.name+' 50 MB కంటే ఎక్కువగా ఉంది.'));return;}const reader=new FileReader();reader.onload=()=>resolve({file_name:file.name,mime_type:file.type,data_url:String(reader.result||''),media_type:file.type.startsWith('video/')?'video':'image'});reader.onerror=()=>reject(new Error(file.name+' చదవలేకపోయాం.'));reader.readAsDataURL(file);})));}
   let offerSavedRecords = [];
+  let offerProductMasterRows = [];
+  let selectedOfferProductIds = [];
+  function selectedOfferProducts(){
+    return selectedOfferProductIds.map(id=>offerProductMasterRows.find(p=>String(p.id)===String(id))).filter(Boolean);
+  }
+  function syncOfferProductSelection(){
+    const products=selectedOfferProducts();
+    const categories=[...new Set(products.map(p=>String(p.product_category||'').trim()).filter(Boolean))];
+    document.getElementById('offerCategory').value=categories.length===1?categories[0]:(categories.length>1?'Multiple Products':'');
+    const hint=document.getElementById('offerProductSelectionHint');
+    if(hint) hint.textContent=products.length
+      ? `${products.length} Product(s) selected · ${products.map(p=>p.product_name).join(', ')}`
+      : 'ఒక Offer‌కు Product Master నుంచి కనీసం ఒక Active Product ఎంచుకోండి.';
+  }
+  function renderOfferProductMasterOptions(rows){
+    offerProductMasterRows=(rows||[]).filter(p=>p.is_active!==false);
+    const root=document.getElementById('offerProductSelectionList');
+    if(!root)return;
+    const q=(document.getElementById('offerProductSearch')?.value||'').trim().toLowerCase();
+    const filtered=offerProductMasterRows.filter(p=>[p.product_name,p.product_category,p.brand,p.model].some(v=>String(v||'').toLowerCase().includes(q)));
+    root.innerHTML='';
+    if(!filtered.length){root.appendChild(node('div','employee-empty',offerProductMasterRows.length?'ఈ Search‌కు Products లేవు.':'Product Masterలో Active Products లేవు.'));syncOfferProductSelection();return;}
+    filtered.forEach(p=>{
+      const label=node('label','offer-product-master-option');
+      const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.value=p.id;checkbox.checked=selectedOfferProductIds.includes(String(p.id));
+      checkbox.addEventListener('change',()=>{
+        const id=String(p.id);
+        selectedOfferProductIds=checkbox.checked?[...new Set([...selectedOfferProductIds,id])]:selectedOfferProductIds.filter(x=>x!==id);
+        syncOfferProductSelection();
+      });
+      const copy=node('span','');
+      copy.append(node('b','',p.product_name||'Unnamed Product'));
+      copy.append(node('small','',[p.product_category,p.brand,p.model].filter(Boolean).join(' · ')));
+      label.append(checkbox,copy);root.append(label);
+    });
+    syncOfferProductSelection();
+  }
+  function setOfferSelectedProducts(ids){
+    selectedOfferProductIds=[...new Set((ids||[]).map(String))];
+    renderOfferProductMasterOptions(offerProductMasterRows);
+  }
   function sendToApp(type, payload){
     const requestId = 'reopen-' + (++requestCounter) + '-' + Date.now();
     pendingCallbacks.set(requestId, {type:type, payload:payload});
@@ -1257,7 +1312,7 @@
       setMenuSaveFeedback(m.success?'✓ Menu Settings Database‌లో Save అయ్యాయి. Refresh చేసి నిర్ధారించండి.':'Save కాలేదు: '+(m.error||'Unknown error'),!!m.success);
       if(m.success){hiddenAdminMenuKeys=Array.isArray(m.data?.hidden_menu_keys)?m.data.hidden_menu_keys:hiddenAdminMenuKeys;renderMenuSettings();}
     }
-    if(m.type==='DK_LIST_PRODUCTS_RESULT'){document.getElementById('productAdminMessage').textContent=m.success?'Products: '+(m.data||[]).length:'Load failed: '+(m.error||'Unknown');if(m.success)renderProductMaster(m.data||[]);}
+    if(m.type==='DK_LIST_PRODUCTS_RESULT'){document.getElementById('productAdminMessage').textContent=m.success?'Products: '+(m.data||[]).length:'Load failed: '+(m.error||'Unknown');if(m.success){renderProductMaster(m.data||[]);renderOfferProductMasterOptions(m.data||[]);}else{document.getElementById('offerProductSelectionList').textContent='Product Master Load కాలేదు: '+(m.error||'Unknown');}}
     if(m.type==='DK_SAVE_PRODUCT_RESULT'){document.getElementById('saveProductMaster').disabled=false;document.getElementById('productAdminMessage').textContent=m.success?'✓ Product Master Save అయింది. Lead Entryలో Product refresh అవుతుంది.':'Save కాలేదు: '+(m.error||'Unknown');if(m.success){resetProductMasterForm();loadProductAdmin();}}
     if(m.type==='DK_LIST_RATE_AUDIT_RESULT'&&m.success)renderRateAudit(m.data||[]);
     if(m.type==='DK_LIST_NOTIFICATIONS_RESULT'){if(m.success)renderAdminNotifications(m.data||[]);else document.getElementById('adminNotificationList').textContent='Load failed: '+(m.error||'Unknown');}
@@ -1327,7 +1382,8 @@
   document.querySelectorAll('[data-page="offer-catalog"]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage('offer-catalog');}));
 
   function loadOffers(){
-    document.getElementById('offerAdminMessage').textContent='Saved Offers లోడ్ అవుతున్నాయి…';
+    document.getElementById('offerAdminMessage').textContent='Product Master మరియు Saved Offers లోడ్ అవుతున్నాయి…';
+    sendToApp('DK_LIST_PRODUCTS',{});
     sendToApp('DK_LIST_OFFERS',{});
   }
   function renderSavedOffers(rows){
@@ -1338,6 +1394,8 @@
       const card=node('article','admin-record');
       const title=node('h4','',item.offer_name||'Offer');
       card.append(title,node('p','',(item.product_category||'—')+' · '+(item.status||'active').toUpperCase()+' · '+(item.valid_from||'')+' to '+(item.valid_to||'')));
+      const linkedNames=(item.linked_products||[]).map(p=>p.product_name).filter(Boolean);
+      if(linkedNames.length){const linked=node('div','');linked.append(node('b','','Linked Product Master Items: '));linkedNames.forEach(name=>linked.append(node('span','offer-product-chip',name)));card.append(linked);}
       if(item.offer_details)card.append(node('p','',item.offer_details));
       if(item.poster_url){const img=document.createElement('img');img.src=item.poster_url;img.alt=(item.offer_name||'Offer')+' poster';img.style.cssText='max-width:150px;max-height:130px;object-fit:contain;border-radius:8px';card.append(img);}
       (item.media||[]).forEach(m=>{const el=document.createElement(m.media_type==='video'?'video':'img');el.src=m.media_url;if(m.media_type==='video'){el.controls=true;el.preload='metadata';}el.style.cssText='max-width:180px;max-height:140px;object-fit:contain;border-radius:8px;margin:4px';card.append(el);});
@@ -1347,6 +1405,7 @@
         document.getElementById('offerName').value=item.offer_name||'';
         document.getElementById('offerDetails').value=item.offer_details||'';
         document.getElementById('offerCategory').value=item.product_category||'';
+        setOfferSelectedProducts(item.product_master_ids||[]);
         document.getElementById('offerStartDate').value=item.valid_from||'';
         document.getElementById('offerEndDate').value=item.valid_to||'';
         document.getElementById('offerStatus').value=item.status||'active';
@@ -1364,7 +1423,7 @@
   }
   function clearOfferPreview(){
     document.getElementById('offerDraftForm').reset();
-    document.getElementById('offerId').value='';offerPosterDataUrl=null;
+    document.getElementById('offerId').value='';offerPosterDataUrl=null;selectedOfferProductIds=[];renderOfferProductMasterOptions(offerProductMasterRows);
     document.getElementById('offerPosterFile').required=false;
     document.getElementById('saveOfferButton').disabled=true;
     document.getElementById('offerAdminMessage').textContent='ముందుగా వివరాలు నింపి Preview Offer క్లిక్ చేయండి.';
@@ -1376,11 +1435,12 @@
     const name=document.getElementById('offerName').value.trim();
     const details=document.getElementById('offerDetails').value.trim();
     const category=document.getElementById('offerCategory').value;
+    const selectedProducts=selectedOfferProducts();
     const start=document.getElementById('offerStartDate').value;
     const end=document.getElementById('offerEndDate').value;
     const status=document.getElementById('offerStatus').value;
     const file=document.getElementById('offerPosterFile').files[0];
-    if(!name||!details||!category||!start||!end){alert('Offer పేరు, వివరాలు, Category, Validity తప్పనిసరిగా నమోదు చేయండి. Poster / Video Optional.');return;}
+    if(!name||!details||!category||!selectedProducts.length||!start||!end){alert('Offer పేరు, వివరాలు, Product Master నుంచి కనీసం ఒక Product, Validity తప్పనిసరిగా ఎంచుకోండి. Poster / Video Optional.');return;}
     if(end<start){alert('Validity End Date, Start Date కంటే ముందుగా ఉండకూడదు.');return;}
     const showPreview=function(){
       const img=document.createElement('img');img.alt=name+' poster';
@@ -1391,20 +1451,21 @@
       const title=document.createElement('h4');title.textContent=name;card.appendChild(title);
       const desc=document.createElement('p');desc.textContent=details;card.appendChild(desc);
       const meta=document.createElement('div');meta.className='offer-preview-meta';
-      [category,'From: '+start,'To: '+end,status.toUpperCase()].forEach(function(value){const tag=document.createElement('span');tag.textContent=value;meta.appendChild(tag);});card.appendChild(meta);
+      [selectedProducts.map(p=>p.product_name).join(' + '),category,'From: '+start,'To: '+end,status.toUpperCase()].forEach(function(value){const tag=document.createElement('span');tag.textContent=value;meta.appendChild(tag);});card.appendChild(meta);
       document.getElementById('saveOfferButton').disabled=false;
       document.getElementById('offerAdminMessage').textContent='Preview సిద్ధంగా ఉంది. Save Offer క్లిక్ చేయండి.';
     };
     if(file){if(!file.type.startsWith('image/')){alert('PNG, JPG లేదా WEBP Poster మాత్రమే ఎంచుకోండి.');return;}if(file.size>5*1024*1024){alert('Poster Image 5 MB కంటే తక్కువగా ఉండాలి.');return;}const reader=new FileReader();reader.onload=function(){offerPosterDataUrl=String(reader.result||'');showPreview();};reader.onerror=function(){document.getElementById('offerAdminMessage').textContent='Image చదవలేకపోయాం. మళ్లీ ఎంచుకోండి.';};reader.readAsDataURL(file);}else showPreview();
   });
   document.getElementById('saveOfferButton').addEventListener('click',function(){
-    const payload={id:document.getElementById('offerId').value||null,offer_name:document.getElementById('offerName').value.trim(),offer_details:document.getElementById('offerDetails').value.trim(),product_category:document.getElementById('offerCategory').value,valid_from:document.getElementById('offerStartDate').value,valid_to:document.getElementById('offerEndDate').value,status:document.getElementById('offerStatus').value,poster_data_url:offerPosterDataUrl,poster_file_name:document.getElementById('offerPosterFile').files[0]?.name||null,media:[]};
-    if(!payload.offer_name||!payload.offer_details||!payload.product_category||!payload.valid_from||!payload.valid_to){document.getElementById('offerAdminMessage').textContent='Offer పేరు, వివరాలు, Category, Validity తప్పనిసరి.';return;}
+    const payload={id:document.getElementById('offerId').value||null,offer_name:document.getElementById('offerName').value.trim(),offer_details:document.getElementById('offerDetails').value.trim(),product_category:document.getElementById('offerCategory').value,product_master_ids:[...selectedOfferProductIds],valid_from:document.getElementById('offerStartDate').value,valid_to:document.getElementById('offerEndDate').value,status:document.getElementById('offerStatus').value,poster_data_url:offerPosterDataUrl,poster_file_name:document.getElementById('offerPosterFile').files[0]?.name||null,media:[]};
+    if(!payload.offer_name||!payload.offer_details||!payload.product_category||!payload.product_master_ids.length||!payload.valid_from||!payload.valid_to){document.getElementById('offerAdminMessage').textContent='Offer పేరు, వివరాలు, Product Master నుంచి Product(s), Validity తప్పనిసరి.';return;}
     const button=this;button.disabled=true;button.textContent='Saving…';document.getElementById('offerAdminMessage').textContent='Offer Save request పంపబడుతోంది…';readMediaFiles(document.getElementById('offerMediaFiles').files).then(media=>{payload.media=media;sendToApp('DK_SAVE_OFFER',payload);}).catch(err=>{button.disabled=false;button.textContent='Save Offer';document.getElementById('offerAdminMessage').textContent=err.message;});
   });
   document.getElementById('resetOfferDraft').addEventListener('click',clearOfferPreview);
   document.getElementById('clearOfferDraft').addEventListener('click',clearOfferPreview);
   document.getElementById('refreshOffers').addEventListener('click',loadOffers);
+  document.getElementById('offerProductSearch').addEventListener('input',()=>renderOfferProductMasterOptions(offerProductMasterRows));
 
   document.querySelectorAll('[data-page="menu-settings"]').forEach(function(link){link.addEventListener('click',function(event){event.preventDefault();showPage('menu-settings');});});
   document.getElementById('refreshMenuSettings').addEventListener('click',loadMenuSettings);
