@@ -3899,7 +3899,7 @@ export default function App() {
             if (validTo < validFrom) throw new Error('Validity End Date, Start Date కంటే ముందు ఉండకూడదు.');
             let existing = null;
             if (p.id) {
-              const {data,error} = await supabase.from('dk_promotional_offers').select('id,poster_path,product_master_ids').eq('id',p.id).maybeSingle();
+              const {data,error} = await supabase.from('dk_promotional_offers').select('id,poster_path,product_master_ids,media:dk_promotional_offer_media(id,sort_order)').eq('id',p.id).maybeSingle();
               if (error) throw error;
               if (!data) throw new Error('Edit చేయాల్సిన Offer కనిపించలేదు. Refresh చేసి మళ్లీ ప్రయత్నించండి.');
               existing = data;
@@ -3937,12 +3937,16 @@ export default function App() {
               await supabase.storage.from(bucket).remove([existing.poster_path]);
             }
             const offerMedia = Array.isArray(p.media) ? p.media : [];
+            if(offerMedia.length>10) throw new Error('ఒక Offer‌కు గరిష్ఠంగా 10 Photos / Videos మాత్రమే అనుమతి.');
+            const mediaTotalBytes=offerMedia.reduce((sum,item)=>sum+Math.floor((String(item.data_url||'').length*3)/4),0);
+            if(mediaTotalBytes>100*1024*1024) throw new Error('అన్ని Photos / Videos కలిపి 100 MB లోపు ఉండాలి.');
+            const mediaSortOffset=Array.isArray(existing?.media)&&existing.media.length?Math.max(-1,...existing.media.map(item=>Number(item.sort_order)||0))+1:0;
             for (let i=0;i<offerMedia.length;i++) {
               const item=offerMedia[i];
               const match=String(item.data_url||'').match(/^data:(image\/(?:png|jpeg|webp)|video\/(?:mp4|webm|quicktime));base64,([A-Za-z0-9+/=]+)$/);
-              if(!match) continue;
+              if(!match) throw new Error((item.file_name||'Media File')+' ఫైల్ Format సరైంది కాదు.');
               const mimeType=match[1], binary=atob(match[2]);
-              if(binary.length>50*1024*1024) throw new Error('ప్రతి Media File 50 MB కంటే తక్కువగా ఉండాలి.');
+              if(binary.length>50*1024*1024) throw new Error((item.file_name||'Media File')+' 50 MB కంటే ఎక్కువగా ఉంది.');
               const bytes=new Uint8Array(binary.length); for(let j=0;j<binary.length;j++) bytes[j]=binary.charCodeAt(j);
               const ext=mimeType==='image/jpeg'?'jpg':mimeType==='video/quicktime'?'mov':mimeType.split('/')[1];
               const rand=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(Date.now());
@@ -3951,7 +3955,7 @@ export default function App() {
               if(upErr) throw upErr;
               const {data:pub}=supabase.storage.from(bucket).getPublicUrl(path);
               if(!pub?.publicUrl) throw new Error('Offer media URL తయారు కాలేదు.');
-              const {error:mediaErr}=await supabase.from('dk_promotional_offer_media').insert({offer_id:data.id,media_type:mimeType.startsWith('video/')?'video':'image',media_url:pub.publicUrl,storage_path:path,mime_type:mimeType,file_name:item.file_name||null,sort_order:i});
+              const {error:mediaErr}=await supabase.from('dk_promotional_offer_media').insert({offer_id:data.id,media_type:mimeType.startsWith('video/')?'video':'image',media_url:pub.publicUrl,storage_path:path,mime_type:mimeType,file_name:item.file_name||null,sort_order:mediaSortOffset+i});
               if(mediaErr) throw mediaErr;
             }
             reply(true,data,null);
