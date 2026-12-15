@@ -813,6 +813,21 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   });
   function attemptDraft(leadId) { return attemptDrafts[leadId] || emptyInteractionDraft(); }
   function updateAttemptDraft(leadId, patch) { setAttemptDrafts(current => ({ ...current, [leadId]: { ...attemptDraft(leadId), ...patch } })); }
+  function openNotInterestedEntry(leadId) {
+    setAttemptDrafts(current => ({
+      ...current,
+      [leadId]: {
+        ...emptyInteractionDraft(),
+        method: 'call',
+        result: 'not_interested',
+        customer_response: 'not_interested',
+        next_action: 'no_followup'
+      }
+    }));
+    setAttemptValidationErrors(current => ({ ...current, [leadId]: {} }));
+    setExpandedFollowupLead(current => ({ ...current, [leadId]: true }));
+    setNotice('Not Interested నమోదు చేయడానికి కారణం ఎంచుకుని Save Interaction & Schedule క్లిక్ చేయండి.');
+  }
   function clearAttemptValidationError(leadId, fieldName) {
     setAttemptValidationErrors(current => {
       const existing = current[leadId] || {};
@@ -2499,7 +2514,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         const brandModelText = followupBrandModelFilter.trim().toLowerCase();
         const filteredFollowups = followups.filter(f => {
           const lead = leads.find(x=>x.id===f.lead_id);
-          if (lead && isNotInterestedLead(lead)) return false;
+          // A sold Lead is no longer an actionable Follow-up. Its record remains
+          // available in Sales / Records and in the Lead lifecycle history.
+          if (lead && (isNotInterestedLead(lead) || hasActiveSaleForLead(lead.id))) return false;
           const customer = lead ? customerFor(lead) : {};
           const textMatch = !searchText || [customer.full_name, customer.mobile_number, lead?.lead_code, lead?.product_category, lead?.product_brand_model]
             .some(value => String(value||'').toLowerCase().includes(searchText));
@@ -2545,7 +2562,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               {phone&&<><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c'}}>Call Now</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e'}}>WhatsApp</a></>}
               {lead&&f.status!=='completed'&&<button className="dk-followup-wide" type="button" onClick={()=>setExpandedFollowupLead(v=>({...v,[lead.id]:!v[lead.id]}))} style={{...btn,background:expandedFollowupLead[lead.id]?'#64748b':'#1557c0'}}>{expandedFollowupLead[lead.id]?'Close Quick Follow-up':'＋ Quick Follow-up Entry'}</button>}
               {lead&&phone&&<button className="dk-followup-wide" type="button" onClick={()=>openOfferShareForLead(lead)} style={{...btn,background:offerShareLeadId===lead.id?'#64748b':'#0b8065'}}>🎁 {offerShareLeadId===lead.id?'Close Offer Share':'Share Category Offer'}</button>}
-              {f.status!=='completed'&&<button type="button" disabled={busy} onClick={()=>updateFollowupStatus(f.id,'completed')} style={{...btn,background:'#176b43'}}>Mark Completed</button>}
+              {lead&&f.status!=='completed'&&!isNotInterestedLead(lead)&&!hasActiveSaleForLead(lead.id)&&<button type="button" disabled={busy} onClick={()=>openNotInterestedEntry(lead.id)} style={{...btn,background:'#b42318'}}>👎 Not Interested</button>}
             </div>
             {lead&&expandedFollowupLead[lead.id]&&<div style={{marginTop:12,padding:10,border:'1px solid #bfd2f5',borderRadius:14,background:'#f8fbff'}}>
               <div style={{fontSize:13,fontWeight:850,color:'#12356f',marginBottom:6}}>Customer Interaction · Quick Select</div>
@@ -4067,7 +4084,7 @@ export default function App() {
 
       if (request.type === 'DK_GET_PERFORMANCE') {
         try {
-          const [employeesResult, leadsResult, followupsResult, salesResult, installationsResult, exchangesResult, historyResult, contactAttemptsResult, incentiveRecordsResult, customersResult, serviceCasesResult, wifiRequestsResult, wifiFollowupsResult, reopenRequestsResult, offersResult, offerCategoriesResult, offerProductsResult, offerSharesResult, offerEnquiriesResult, notificationsResult, correctionsResult, adminQueriesResult, incentiveAllocationsResult] = await Promise.all([
+          const [employeesResult, leadsResult, followupsResult, salesResult, installationsResult, exchangesResult, historyResult, contactAttemptsResult, interactionDetailsResult, incentiveRecordsResult, customersResult, serviceCasesResult, wifiRequestsResult, wifiFollowupsResult, reopenRequestsResult, offersResult, offerCategoriesResult, offerProductsResult, offerSharesResult, offerEnquiriesResult, notificationsResult, correctionsResult, adminQueriesResult, incentiveAllocationsResult] = await Promise.all([
             supabase.from('employees').select('*').order('full_name').limit(1000),
             supabase.from('leads').select('*').order('created_at',{ascending:false}).limit(10000),
             supabase.from('lead_followups').select('*').order('created_at',{ascending:false}).limit(10000),
@@ -4076,6 +4093,7 @@ export default function App() {
             supabase.from('exchange_records').select('*').order('created_at',{ascending:false}).limit(10000),
             supabase.from('lead_status_history').select('*').order('created_at',{ascending:false}).limit(20000),
             supabase.from('lead_contact_attempts').select('*').order('attempted_at',{ascending:false}).limit(20000),
+            supabase.from('lead_contact_interaction_details').select('*').order('created_at',{ascending:false}).limit(20000),
             supabase.from('incentive_records').select('*,item:sale_items(*,sale:sales(*))').order('calculated_at',{ascending:false}).limit(20000),
             supabase.from('customers').select('*').order('created_at',{ascending:false}).limit(10000),
             supabase.from('installation_service_cases').select('*').order('created_at',{ascending:false}).limit(10000),
@@ -4094,7 +4112,7 @@ export default function App() {
           ]);
           // A missing/renamed optional table must not block every report.
           // Return each successfully loaded table and expose per-table errors to the Admin UI.
-          const reportResults = {employees:employeesResult,leads:leadsResult,followups:followupsResult,sales:salesResult,installations:installationsResult,exchanges:exchangesResult,leadStatusHistory:historyResult,contactAttempts:contactAttemptsResult,incentiveRecords:incentiveRecordsResult,customers:customersResult,serviceCases:serviceCasesResult,wifiRequests:wifiRequestsResult,wifiFollowups:wifiFollowupsResult,reopenRequests:reopenRequestsResult,offers:offersResult,offerCategories:offerCategoriesResult,offerProducts:offerProductsResult,offerShares:offerSharesResult,offerEnquiries:offerEnquiriesResult,notifications:notificationsResult,correctionRequests:correctionsResult,adminQueries:adminQueriesResult,incentiveAllocations:incentiveAllocationsResult};
+          const reportResults = {employees:employeesResult,leads:leadsResult,followups:followupsResult,sales:salesResult,installations:installationsResult,exchanges:exchangesResult,leadStatusHistory:historyResult,contactAttempts:contactAttemptsResult,interactionDetails:interactionDetailsResult,incentiveRecords:incentiveRecordsResult,customers:customersResult,serviceCases:serviceCasesResult,wifiRequests:wifiRequestsResult,wifiFollowups:wifiFollowupsResult,reopenRequests:reopenRequestsResult,offers:offersResult,offerCategories:offerCategoriesResult,offerProducts:offerProductsResult,offerShares:offerSharesResult,offerEnquiries:offerEnquiriesResult,notifications:notificationsResult,correctionRequests:correctionsResult,adminQueries:adminQueriesResult,incentiveAllocations:incentiveAllocationsResult};
           const reportErrors = Object.entries(reportResults).filter(([,result])=>result?.error).map(([name,result])=>({table:name,message:result.error.message||String(result.error)}));
           const data = Object.fromEntries(Object.entries(reportResults).map(([name,result])=>[name,result?.error?[]:(result?.data||[])]));
           data.reportErrors = reportErrors;
