@@ -296,7 +296,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     : Math.max(0, workProgressTotal - workProgressDone);
 
   useEffect(() => {
-    const allowedTabs = ['dashboard', 'offers', canLeads ? 'myleads' : null, canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'wifi', canIncentives ? 'incentives' : null, 'records', 'queries', 'chat', 'notifications'].filter(Boolean);
+    const allowedTabs = ['dashboard', 'offers', canLeads ? 'myleads' : null, canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'wifi', 'attendance_salary', canIncentives ? 'incentives' : null, 'records', 'queries', 'chat', 'notifications'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
   }, [canLeads, canSales, canInstall, canExchange, canIncentives, active]);
 
