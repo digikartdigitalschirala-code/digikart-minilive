@@ -70,3 +70,28 @@ img, svg { max-width: 100%; }
   .dk-mobile-nav button { padding: 8px 10px !important; }
   .dk-followup-actions { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Mobile employee header: compact controls, no oversized Correction Center button */
+@media (max-width: 850px) {
+  .dk-top { height: 54px !important; min-height: 54px; padding: 0 12px !important; gap: 8px !important; position: relative !important; top: auto !important; }
+  .dk-top-title { font-size: 11px !important; line-height: 1.2; white-space: nowrap; letter-spacing: .15px; }
+  .dk-top-actions { gap: 6px !important; min-width: 0; flex: 0 0 auto; }
+  .dk-top-username { font-size: 11px !important; max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dk-correction-button { background: #eaf1fb !important; color: #244a79 !important; border: 1px solid #d7e3f3 !important; border-radius: 9px !important; padding: 7px 8px !important; font-size: 10px !important; line-height: 1 !important; white-space: nowrap !important; min-height: 32px; box-shadow: none !important; }
+  .dk-logout-button { padding: 7px 9px !important; font-size: 10px !important; min-height: 32px; white-space: nowrap; }
+  .dk-mobile-nav { position: sticky !important; top: 0 !important; z-index: 40 !important; padding: 7px 9px !important; gap: 7px !important; }
+  .dk-mobile-nav button { font-size: 12px !important; padding: 9px 11px !important; min-height: 38px; }
+  .dk-progress-strip { position: relative !important; top: auto !important; z-index: 1 !important; }
+}
+@media (max-width: 560px) {
+  .dk-top { height: 50px !important; min-height: 50px; padding: 0 9px !important; }
+  .dk-top-title { font-size: 10px !important; }
+  .dk-top-actions { gap: 5px !important; }
+  .dk-top-username { max-width: 58px; font-size: 10px !important; }
+  .dk-correction-button { padding: 6px 7px !important; font-size: 9px !important; }
+  .dk-logout-button { padding: 6px 7px !important; font-size: 9px !important; }
+}
+@media (max-width: 380px) {
+  .dk-top-title { font-size: 9px !important; }
+  .dk-top-username { display: none !important; }
+}
