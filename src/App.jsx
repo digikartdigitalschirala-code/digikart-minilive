@@ -3942,7 +3942,7 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE'];
       if (!supported.includes(request.type)) return;
 
 
@@ -3996,13 +3996,48 @@ export default function App() {
             if (error) throw error;
             reply(true,{hidden_menu_keys:data?.hidden_menu_keys||[]},null);
           } else {
-            const allowed = new Set(['customers','leads','followups','sales','incentives','service-records','installation','service-centers','campaigns','employees','reopens','lead-history','data-management','products','notifications-history','team-chat-moderation','attendance','reports','training','team-chat','notifications']);
+            const allowed = new Set(['customers','leads','followups','sales','incentives','service-records','installation','service-centers','campaigns','employees','reopens','lead-history','data-management','products','notifications-history','team-chat-moderation','auction-zone','attendance','reports','training','team-chat','notifications']);
             const hidden = Array.isArray(request.payload?.hidden_menu_keys) ? [...new Set(request.payload.hidden_menu_keys.filter(k=>allowed.has(k)))] : [];
             const {data,error} = await supabase.from('dk_admin_ui_preferences').upsert({user_id:session.user.id,hidden_menu_keys:hidden,updated_at:new Date().toISOString()},{onConflict:'user_id'}).select('hidden_menu_keys').single();
             if (error) throw error;
             reply(true,{hidden_menu_keys:data.hidden_menu_keys||[]},null);
           }
         } catch(error) { reply(false,null,error.message||'Menu Settings operation failed'); }
+        return;
+      }
+
+      // Auction Zone: Admin-only calls to the protected Auction RPC functions.
+      const auctionAdminTypes = ['DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE'];
+      if (auctionAdminTypes.includes(request.type)) {
+        const resultType = request.type + '_RESULT';
+        const reply = (success, data, error) => dashboardFrame.current?.contentWindow?.postMessage({type:resultType,requestId:request.requestId,success,data:data ?? null,error:error||null},window.location.origin);
+        if (!session || !profileState.admin) { reply(false,null,'Admin అనుమతి అవసరం.'); return; }
+        try {
+          const p = request.payload || {};
+          let data, error;
+          if (request.type === 'DK_AUCTION_ADMIN_LIST') {
+            ({data,error} = await supabase.rpc('dk_admin_list_auctions'));
+          } else if (request.type === 'DK_AUCTION_PENDING_DEPOSITS') {
+            ({data,error} = await supabase.rpc('dk_admin_pending_deposits'));
+          } else if (request.type === 'DK_AUCTION_CREATE') {
+            ({data,error} = await supabase.rpc('dk_admin_create_auction', {
+              p_product_name:p.product_name,p_brand:p.brand,p_model:p.model,
+              p_condition:p.condition,p_condition_details:p.condition_details,
+              p_repair_details:p.repair_details,p_description:p.description,
+              p_starting_price:p.starting_price,p_reserve_price:p.reserve_price,
+              p_minimum_increment:p.minimum_increment,p_buy_now_price:p.buy_now_price,
+              p_start_at:p.start_at,p_end_at:p.end_at
+            }));
+          } else if (request.type === 'DK_AUCTION_VERIFY_DEPOSIT') {
+            ({data,error} = await supabase.rpc('dk_admin_verify_auction_deposit', {
+              p_deposit_id:p.deposit_id,p_approve:p.approve===true,p_admin_note:p.admin_note||null
+            }));
+          } else if (request.type === 'DK_AUCTION_CLOSE') {
+            ({data,error} = await supabase.rpc('dk_admin_close_auction',{p_auction_id:p.auction_id}));
+          }
+          if (error) throw error;
+          reply(true,data,null);
+        } catch(error) { reply(false,null,error.message || 'Auction operation failed'); }
         return;
       }
 
