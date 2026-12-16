@@ -158,6 +158,30 @@
 
 /* Attendance & Salary Admin */
 .attendance-salary-view{display:none;padding:26px 28px 90px}.attendance-salary-view.show{display:block}.as-toolbar{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:14px 0}.as-toolbar label{display:grid;gap:5px;font-size:12px;font-weight:750}.as-toolbar input,.as-toolbar select,.as-form input,.as-form select,.as-form textarea{padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;min-width:130px}.as-btn{border:0;border-radius:9px;padding:10px 14px;background:#1765e8;color:#fff;font-weight:800;cursor:pointer}.as-btn.secondary{background:#edf3ff;color:#174b91}.as-btn.warn{background:#fff0f0;color:#a12626}.as-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.as-table-wrap{overflow:auto}.as-table{width:100%;border-collapse:collapse;font-size:12px}.as-table th,.as-table td{padding:9px;border-bottom:1px solid #edf1f6;text-align:left;white-space:nowrap}.as-table th{background:#f6f8fc;color:#53627b}.as-status{padding:10px;border-radius:9px;background:#eef5ff;color:#174b83;margin:9px 0;font-size:12px}.as-status.error{background:#fff0f0;color:#a12626}.as-setting{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.as-form{display:grid;gap:7px}.as-form label{font-size:12px;font-weight:750}.as-form button{justify-self:start}@media(max-width:800px){.attendance-salary-view{padding:18px 12px 90px}.as-grid{grid-template-columns:1fr}}
+
+/* Layout fix: these Admin views are mounted after </main>, so offset them
+   by the fixed sidebar width instead of rendering underneath the sidebar. */
+.offers-admin-view,
+.attendance-salary-view {
+  margin-left: 246px;
+  width: calc(100% - 246px);
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .offers-admin-view,
+  .attendance-salary-view {
+    margin-left: 210px;
+    width: calc(100% - 210px);
+  }
+}
+@media (max-width: 650px) {
+  .offers-admin-view,
+  .attendance-salary-view {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
 </style>
 </head>
 <body><div class="app">
