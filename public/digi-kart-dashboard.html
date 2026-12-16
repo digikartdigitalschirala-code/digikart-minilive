@@ -158,30 +158,6 @@
 
 /* Attendance & Salary Admin */
 .attendance-salary-view{display:none;padding:26px 28px 90px}.attendance-salary-view.show{display:block}.as-toolbar{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:14px 0}.as-toolbar label{display:grid;gap:5px;font-size:12px;font-weight:750}.as-toolbar input,.as-toolbar select,.as-form input,.as-form select,.as-form textarea{padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;min-width:130px}.as-btn{border:0;border-radius:9px;padding:10px 14px;background:#1765e8;color:#fff;font-weight:800;cursor:pointer}.as-btn.secondary{background:#edf3ff;color:#174b91}.as-btn.warn{background:#fff0f0;color:#a12626}.as-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.as-table-wrap{overflow:auto}.as-table{width:100%;border-collapse:collapse;font-size:12px}.as-table th,.as-table td{padding:9px;border-bottom:1px solid #edf1f6;text-align:left;white-space:nowrap}.as-table th{background:#f6f8fc;color:#53627b}.as-status{padding:10px;border-radius:9px;background:#eef5ff;color:#174b83;margin:9px 0;font-size:12px}.as-status.error{background:#fff0f0;color:#a12626}.as-setting{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.as-form{display:grid;gap:7px}.as-form label{font-size:12px;font-weight:750}.as-form button{justify-self:start}@media(max-width:800px){.attendance-salary-view{padding:18px 12px 90px}.as-grid{grid-template-columns:1fr}}
-
-/* Layout fix: these Admin views are mounted after </main>, so offset them
-   by the fixed sidebar width instead of rendering underneath the sidebar. */
-.offers-admin-view,
-.attendance-salary-view {
-  margin-left: 246px;
-  width: calc(100% - 246px);
-  min-width: 0;
-}
-@media (max-width: 900px) {
-  .offers-admin-view,
-  .attendance-salary-view {
-    margin-left: 210px;
-    width: calc(100% - 210px);
-  }
-}
-@media (max-width: 650px) {
-  .offers-admin-view,
-  .attendance-salary-view {
-    margin-left: 0;
-    width: 100%;
-  }
-}
-
 </style>
 </head>
 <body><div class="app">
@@ -513,9 +489,9 @@
   </div>
 </div>
 
-</main>
-<nav class="bottomnav" aria-label="Admin quick navigation"><a class="active" href="#" data-page="dashboard"><b>⌂</b>Home</a><a href="#" data-page="incentives"><b>🎁</b>Incentives</a><a href="#" data-page="reopens"><b>↻</b>Reopens</a><a href="#" data-page="employees"><b>♟</b>Employees</a><a href="#" data-page="reports"><b>▤</b>Reports</a><button id="mobileMoreMenu" type="button"><b>☰</b>Menu</button></nav>
-</div>
+
+
+<!-- Admin standalone pages are kept inside .main to share the same topbar and content origin. -->
 <section class="attendance-salary-view" id="attendanceSalaryView" aria-label="Attendance and Salary">
  <div class="employee-head"><div><h2>▦ Attendance & Salary</h2><p>30 రోజుల Fixed Salary Calculation · Admin Controls · Employee Notifications</p></div><button class="as-btn secondary" id="asRefresh">↻ Refresh</button></div>
  <div class="as-toolbar"><label>Salary Month<input type="month" id="asMonth"></label><button class="as-btn" id="asLoad">Load Attendance</button><button class="as-btn" id="asGenerate">Generate Salary Sheet</button><button class="as-btn secondary" id="asLoadSalary">View Salary Sheet</button></div>
@@ -528,6 +504,7 @@
  <div class="employee-panel" style="margin-top:14px"><h3>Penalty History</h3><div id="asPenaltyHistory" class="admin-list"><div class="employee-empty">Penalty history load అవుతోంది…</div></div></div>
  <div style="margin-top:14px"><button class="as-btn secondary" id="asBack">← Dashboard</button></div>
 </section>
+
 <section class="offers-admin-view" id="auctionAdminView" aria-label="Auction Zone Administration">
  <div class="employee-head"><div><h2>🔨 Auction Zone Management</h2><p>Products, auction schedule, member deposits మరియు bidding status నిర్వహణ</p></div><button class="employee-btn secondary" id="refreshAuctions" type="button">↻ Refresh</button></div>
  <div class="admin-grid">
@@ -550,6 +527,11 @@
  </div>
  <div class="employee-panel" style="margin-top:16px"><div class="employee-head"><div><h3>Pending Deposit Verification</h3><p>PhonePe UTR మరియు బ్యాంక్ క్రెడిట్ ధృవీకరించిన తర్వాత మాత్రమే Approve చేయండి.</p></div><button class="employee-btn secondary" id="refreshAuctionDeposits" type="button">↻ Refresh Deposits</button></div><div class="admin-status" id="auctionDepositStatus">Pending deposits లోడ్ చేయండి.</div><div id="auctionDepositList" class="admin-list"></div></div>
 </section>
+</main>
+<nav class="bottomnav" aria-label="Admin quick navigation"><a class="active" href="#" data-page="dashboard"><b>⌂</b>Home</a><a href="#" data-page="incentives"><b>🎁</b>Incentives</a><a href="#" data-page="reopens"><b>↻</b>Reopens</a><a href="#" data-page="employees"><b>♟</b>Employees</a><a href="#" data-page="reports"><b>▤</b>Reports</a><button id="mobileMoreMenu" type="button"><b>☰</b>Menu</button></nav>
+</div>
+
+
 <script>
 (function(){
   const dashboard = document.getElementById('dashboardView');
