@@ -2365,7 +2365,52 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       .dk-progress-type-count{font-size:10px;color:#78869c}.dk-progress-type-count b{color:#17366f;font-size:11px}
       @media(max-width:850px){.dk-progress-strip{padding:7px 12px}.dk-progress-type-grid{grid-template-columns:1fr}}
       @media(max-width:560px){.dk-avatar{width:42px;height:42px}.dk-content{padding:10px}.dk-welcome{padding:18px}.dk-top{height:58px}.dk-top> b{font-size:12px}.dk-top button{padding:8px 10px!important}.dk-mobile-nav button{padding:9px 11px;font-size:12px}.dk-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.dk-kpi{padding:13px}.dk-welcome{font-size:14px}.dk-content h2{font-size:20px!important}}
-      @keyframes dkSuccessBackdrop{from{opacity:0}to{opacity:1}}
+
+      /* Commerce-style responsive refinement */
+      .dk-shell { background:#f4f6fa; color:#172b4d; }
+      .dk-side { box-shadow:4px 0 22px rgba(12,35,75,.08); }
+      .dk-main { background:#f4f6fa; }
+      .dk-top { box-shadow:0 2px 10px rgba(20,43,77,.035); }
+      .dk-content { padding-top:22px; }
+      .dk-welcome { border-radius:16px; }
+      .dk-kpi { background:#fff; border:1px solid #e7edf5; box-shadow:0 3px 12px rgba(22,45,78,.045); }
+      .dk-panel { border-radius:14px!important; box-shadow:0 3px 14px rgba(22,45,78,.045)!important; }
+      .dk-enterprise-followup-card { background:#fff; border:1px solid #e5ebf3; border-radius:14px; }
+      .dk-enterprise-customer-group { background:#fff; border:1px solid #e5ebf3; border-radius:16px; margin-bottom:14px; }
+      .dk-mobile-nav { box-shadow:0 3px 12px rgba(22,45,78,.05); }
+      @media(max-width:850px){
+        .dk-shell { display:block; width:100%; min-height:100dvh; overflow-x:clip; }
+        .dk-side { display:none!important; }
+        .dk-main { width:100%; min-width:0; }
+        .dk-top { position:sticky; top:0; z-index:30; height:60px; padding:0 14px; }
+        .dk-mobile-nav { display:flex!important; position:sticky; top:60px; z-index:29; width:100%; }
+        .dk-content { width:100%; max-width:none; padding:14px; }
+        .dk-trend-panel { grid-template-columns:minmax(0,1fr); }
+        .dk-progress-strip { top:0; }
+      }
+      @media(max-width:560px){
+        .dk-content { padding:11px!important; }
+        .dk-welcome { margin:10px 0 14px; padding:16px!important; border-radius:14px; }
+        .dk-kpis { grid-template-columns:repeat(2,minmax(0,1fr))!important; gap:9px; }
+        .dk-kpi { padding:12px!important; border-radius:13px; }
+        .dk-panel { padding:13px!important; border-radius:13px!important; }
+        .dk-enterprise-customer-group { border-radius:13px; margin-bottom:12px; }
+        .dk-enterprise-followup-card { border-radius:12px; }
+        .dk-followup-actions { display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+        .dk-followup-actions button,.dk-followup-actions a { width:100%; min-width:0; justify-content:center; white-space:normal; }
+        .dk-followup-filter-panel { padding:11px!important; }
+        .dk-followup-search-row { display:grid!important; grid-template-columns:minmax(0,1fr)!important; gap:8px!important; }
+        .dk-followup-search-row input,.dk-followup-search-row select,.dk-followup-search-row button { width:100%!important; min-width:0!important; min-height:45px; }
+        .dk-progress-type-grid { grid-template-columns:repeat(2,minmax(0,1fr))!important; }
+        .dk-top { height:56px; }
+        .dk-mobile-nav { top:56px; }
+      }
+      @media(max-width:380px){
+        .dk-followup-actions { grid-template-columns:minmax(0,1fr); }
+        .dk-progress-type-grid { grid-template-columns:minmax(0,1fr)!important; }
+      }
+
+            @keyframes dkSuccessBackdrop{from{opacity:0}to{opacity:1}}
       @keyframes dkSuccessPop{0%{opacity:0;transform:translateY(22px) scale(.88)}65%{opacity:1;transform:translateY(-3px) scale(1.015)}100%{opacity:1;transform:translateY(0) scale(1)}}
       @keyframes dkSuccessCheck{0%{stroke-dashoffset:52}100%{stroke-dashoffset:0}}
       @keyframes dkSuccessShine{0%{transform:translateX(-130%) rotate(18deg)}100%{transform:translateX(230%) rotate(18deg)}}
