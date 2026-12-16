@@ -306,7 +306,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }, [active]);
 
   function navigateToTab(tab) {
-    const allowed = { dashboard: true, offers: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, records: true, queries: true, chat: true, notifications: true };
+    const allowed = { dashboard: true, offers: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, attendance_salary: true, records: true, queries: true, chat: true, notifications: true };
     if (!allowed[tab]) return;
     setNotice('');
     setActive(tab);
