@@ -2409,6 +2409,33 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         .dk-followup-actions { grid-template-columns:minmax(0,1fr); }
         .dk-progress-type-grid { grid-template-columns:minmax(0,1fr)!important; }
       }
+      /* Compact mobile workspace header: prevent the Correction Center control from stretching the header. */
+      @media(max-width:850px){
+        .dk-top{height:54px!important;min-height:54px;padding:0 12px!important;gap:8px!important;position:relative!important;top:auto!important;}
+        .dk-top-title{font-size:11px!important;line-height:1.2;white-space:nowrap;letter-spacing:.15px;}
+        .dk-top-actions{gap:6px!important;min-width:0;flex:0 0 auto;}
+        .dk-top-username{font-size:11px!important;max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+        .dk-correction-button{background:#eaf1fb!important;color:#244a79!important;border:1px solid #d7e3f3!important;border-radius:9px!important;padding:7px 8px!important;font-size:10px!important;line-height:1!important;white-space:nowrap!important;min-height:32px;box-shadow:none!important;}
+        .dk-correction-button span{display:inline!important;}
+        .dk-logout-button{padding:7px 9px!important;font-size:10px!important;min-height:32px;white-space:nowrap;}
+        .dk-mobile-nav{position:sticky!important;top:0!important;z-index:40!important;padding:7px 9px!important;gap:7px!important;}
+        .dk-mobile-nav button{font-size:12px!important;padding:9px 11px!important;min-height:38px;}
+        .dk-progress-strip{position:relative!important;top:auto!important;z-index:1!important;}
+      }
+      @media(max-width:560px){
+        .dk-top{height:50px!important;min-height:50px;padding:0 9px!important;}
+        .dk-top-title{font-size:10px!important;}
+        .dk-top-actions{gap:5px!important;}
+        .dk-top-username{max-width:58px;font-size:10px!important;}
+        .dk-correction-button{padding:6px 7px!important;font-size:9px!important;}
+        .dk-logout-button{padding:6px 7px!important;font-size:9px!important;}
+        .dk-mobile-nav{top:0!important;}
+      }
+      @media(max-width:380px){
+        .dk-top-title{font-size:9px!important;}
+        .dk-top-username{display:none!important;}
+        .dk-correction-button span{font-size:9px!important;}
+      }
 
             @keyframes dkSuccessBackdrop{from{opacity:0}to{opacity:1}}
       @keyframes dkSuccessPop{0%{opacity:0;transform:translateY(22px) scale(.88)}65%{opacity:1;transform:translateY(-3px) scale(1.015)}100%{opacity:1;transform:translateY(0) scale(1)}}
@@ -2533,7 +2560,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
       </aside>
       <div className="dk-main">
-        <header className="dk-top"><b style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div style={{display:'flex',alignItems:'center',gap:14}}><span style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button type="button" onClick={()=>setCorrectionOpen(true)} style={{...btn,padding:'8px 11px',background:'#6d3cc3'}}>✎ Correction Center</button><button onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
+        <header className="dk-top"><b className="dk-top-title" style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div className="dk-top-actions" style={{display:'flex',alignItems:'center',gap:14}}><span className="dk-top-username" style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button className="dk-correction-button" type="button" onClick={()=>setCorrectionOpen(true)} style={{...btn,padding:'8px 11px',background:'#315b91'}}>✎ <span>Correction Center</span></button><button className="dk-logout-button" onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
         <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','▦','Dashboard',true],['offers','🎁','Offer Zone',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true],['chat','☏','Team Chat',true],['notifications','♧','Notifications',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={`${key}-${title}`} className={active===key?'active':''} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
         <div className="dk-progress-strip" role="status" aria-label="Current work progress">
           <div className="dk-progress-strip-inner">
