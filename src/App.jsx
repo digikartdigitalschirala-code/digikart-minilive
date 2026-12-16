@@ -29,6 +29,12 @@ const font_tags = (
       .dk-followup-interaction-grid select,
       .dk-followup-interaction-grid textarea { width: 100% !important; max-width: 100%; min-width: 0; }
       .dk-followup-save { min-height: 48px; }
+      .dk-enterprise-followup-card:hover { box-shadow: 0 10px 28px rgba(16,42,80,.09) !important; }
+      .dk-enterprise-customer-group { overflow: hidden; }
+      .dk-followup-actions a, .dk-followup-actions button { min-height: 40px; border-radius: 9px !important; font-weight: 700; letter-spacing: .05px; }
+      .dk-followup-interaction { border: 1px solid #e2e8f0 !important; box-shadow: 0 8px 24px rgba(16,42,80,.045); }
+      .dk-followup-interaction > summary { font-weight: 750; color: #18345c; }
+      .dk-followup-interaction-body { background: #fbfcfe; }
       @media (max-width: 640px) {
         .dk-followup-interaction { width: 100% !important; max-width: 100% !important; margin-left: 0 !important; margin-right: 0 !important; border-radius: 12px !important; }
         .dk-followup-interaction > summary { display: block; padding: 12px !important; font-size: 14px !important; line-height: 1.5; overflow-wrap: anywhere; }
@@ -1601,6 +1607,31 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
   async function createContactAttempt(leadId) {
     const draft = attemptDraft(leadId);
+    // One customer-level contact per local calendar day, even when the
+    // customer has multiple Product Leads. Keep each Lead/Sale/Owner separate.
+    const targetLead = leads.find(row => row.id === leadId);
+    const targetCustomer = targetLead ? customerFor(targetLead) : {};
+    const targetMobile = phoneDigits(targetCustomer?.mobile_number || '');
+    if (targetMobile) {
+      const localDayKey = value => {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return '';
+        return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+      };
+      const todayKey = localDayKey(new Date());
+      const sameCustomerAttempt = contactAttempts.find(attempt => {
+        if (localDayKey(attempt.attempted_at) !== todayKey) return false;
+        const otherLead = leads.find(row => row.id === attempt.lead_id);
+        const otherCustomer = otherLead ? customerFor(otherLead) : {};
+        return phoneDigits(otherCustomer?.mobile_number || '') === targetMobile;
+      });
+      if (sameCustomerAttempt) {
+        const priorLead = leads.find(row => row.id === sameCustomerAttempt.lead_id);
+        setNotice(`ఈ Customer‌కు ఈరోజు ఇప్పటికే Follow-up నమోదు అయింది (${priorLead?.lead_code || 'Lead'}). అదే కాల్‌లో మిగతా Products వివరాలు చర్చించండి. రెండోసారి Contact Attempt నమోదు చేయకండి.`);
+        setAttemptSaveSuccess(current => ({...current, [leadId]: null}));
+        return;
+      }
+    }
     const errors = {};
     if (!draft.result) errors.result = 'Contact Result తప్పనిసరిగా ఎంచుకోండి.';
     if (!draft.customer_response) errors.customer_response = 'Customer Response తప్పనిసరిగా ఎంచుకోండి.';
@@ -2761,7 +2792,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           const overdue = bucket==='overdue';
           const accent = overdue ? '#b42318' : bucket==='today' ? '#b7791f' : bucket==='completed' ? '#16803c' : '#24539a';
           const draft = rescheduleDrafts[f.id] || '';
-          return <article key={f.id} style={{background:'#fff',border:`1px solid ${overdue?'#f2b8b8':'#e1e8f2'}`,borderLeft:`5px solid ${accent}`,borderRadius:15,padding:15,marginTop:11,boxShadow:overdue?'0 5px 20px #b4231818':'0 3px 12px #102d610a'}}>
+          return <article key={f.id} className="dk-enterprise-followup-card" style={{background:'#fff',border:`1px solid ${overdue?'#e8b4b4':'#e5eaf1'}`,borderLeft:`4px solid ${accent}`,borderRadius:14,padding:16,marginTop:12,boxShadow:overdue?'0 8px 24px rgba(180,35,24,.09)':'0 5px 18px rgba(16,42,80,.045)',transition:'box-shadow .18s ease,border-color .18s ease'}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:10,flexWrap:'wrap'}}>
               <div style={{display:'flex',flexDirection:'column',alignItems:'flex-start',gap:5,minWidth:0,flex:'1 1 230px'}}>
                 {!groupMeta&&<div style={{display:'flex',alignItems:'baseline',gap:9,flexWrap:'wrap',minWidth:0}}>
