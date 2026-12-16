@@ -18,7 +18,36 @@ const font_tags = (
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Telugu:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <style>{`html, body, button, input, select, textarea { font-family: 'Noto Sans Telugu', 'Nirmala UI', 'Gautami', sans-serif !important; }`}</style>
+    <style>{`
+      html, body, button, input, select, textarea { font-family: 'Noto Sans Telugu', 'Nirmala UI', 'Gautami', sans-serif !important; }
+      .dk-followup-interaction, .dk-followup-interaction * { box-sizing: border-box; }
+      .dk-followup-interaction { width: 100%; max-width: 100%; min-width: 0; }
+      .dk-followup-interaction-body { width: 100%; min-width: 0; }
+      .dk-followup-interaction-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; width: 100%; min-width: 0; }
+      .dk-followup-interaction-grid > div { min-width: 0; width: 100%; }
+      .dk-followup-interaction-grid input,
+      .dk-followup-interaction-grid select,
+      .dk-followup-interaction-grid textarea { width: 100% !important; max-width: 100%; min-width: 0; }
+      .dk-followup-save { min-height: 48px; }
+      @media (max-width: 640px) {
+        .dk-followup-interaction { width: 100% !important; max-width: 100% !important; margin-left: 0 !important; margin-right: 0 !important; border-radius: 12px !important; }
+        .dk-followup-interaction > summary { display: block; padding: 12px !important; font-size: 14px !important; line-height: 1.5; overflow-wrap: anywhere; }
+        .dk-followup-interaction > summary span { display: block; margin-top: 3px; }
+        .dk-followup-interaction-body { padding: 10px !important; }
+        .dk-followup-interaction-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 12px !important; }
+        .dk-followup-interaction-grid > div { min-width: 0 !important; }
+        .dk-followup-interaction-grid label { font-size: 13px !important; line-height: 1.45; }
+        .dk-followup-interaction-grid input,
+        .dk-followup-interaction-grid select,
+        .dk-followup-interaction-grid textarea {
+          display: block; width: 100% !important; min-width: 0 !important; max-width: 100% !important;
+          min-height: 50px; padding: 12px !important; font-size: 16px !important; line-height: 1.35;
+          border-radius: 9px !important; touch-action: manipulation;
+        }
+        .dk-followup-save { display: block; width: 100% !important; min-height: 54px; padding: 13px 12px !important; font-size: 15px !important; line-height: 1.4; white-space: normal; }
+        .dk-followup-interaction [role="alert"] { font-size: 12px !important; line-height: 1.45; overflow-wrap: anywhere; }
+      }
+    `}</style>
   </>
 );
 
@@ -1073,11 +1102,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         {['converted','closed','sold'].includes(String(lead.status||'').toLowerCase()) && (leadReopenRequest(lead.id) ? <span style={{...btn,background:'#fff4d6',color:'#8a5a00'}}>Reopen Approval Pending</span> : <button type="button" disabled={busy} onClick={()=>requestLeadReopen(lead)} style={{...btn,background:'#6b46c1',borderRadius:9}}>Request Reopen</button>)}
         <span style={{marginLeft:'auto',fontSize:11,color:ageHours<168?'#9a6700':'#667085',fontWeight:700}}>{ageHours<168?`${Math.ceil(168-ageHours)}h protection left`:'168h protection completed'}</span>
       </div>
-      <details open={forceInteractionOpen} style={{marginTop:14,border:'1px solid #bfd2f5',borderRadius:14,background:'#f8fbff',overflow:'hidden'}}>
+      <details className="dk-followup-interaction" open={forceInteractionOpen} style={{marginTop:14,border:'1px solid #bfd2f5',borderRadius:14,background:'#f8fbff',overflow:'hidden'}}>
         <summary style={{cursor:'pointer',fontWeight:850,color:'#12356f',fontSize:14,padding:'13px 15px',background:'linear-gradient(90deg,#e6efff,#f4f8ff)'}}>＋ Record Customer Interaction <span style={{fontSize:11,fontWeight:600,color:'#64748b'}}>· Quick Select · 15–20 seconds</span></summary>
-        <div style={{padding:14}}>
-          <div style={{fontSize:12,color:'#64748b',marginBottom:10}}>Customer‌తో మాట్లాడిన తర్వాత dropdown options ఎంచుకోండి. Long message టైప్ చేయాల్సిన అవసరం లేదు.</div>
-          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(175px,1fr))',gap:10}}>
+        <div className="dk-followup-interaction-body" style={{padding:14}}>
+          <div style={{fontSize:12,color:'#64748b',marginBottom:10,lineHeight:1.55}}>Customer‌తో మాట్లాడిన తర్వాత dropdown options ఎంచుకోండి. Long message టైప్ చేయాల్సిన అవసరం లేదు.</div>
+          <div className="dk-followup-interaction-grid" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(175px,1fr))',gap:10}}>
             <div>{label('Contact Type')}<select value={draft.method} onChange={e=>updateAttemptDraft(lead.id,{method:e.target.value,result:'',customer_response:''})} style={field}><option value='call'>📞 Phone Call</option><option value='whatsapp'>🟢 WhatsApp</option></select></div>
             <div data-validation-field="result">{label('Contact Result *')}<select required value={draft.result} aria-invalid={!!attemptFieldError(lead.id,'result')} onChange={e=>{updateAttemptDraft(lead.id,{result:e.target.value,customer_response:e.target.value==='not_answered'||e.target.value==='busy'||e.target.value==='switched_off'||e.target.value==='no_reply'?'no_response':e.target.value==='call_later'?'call_later':e.target.value==='not_interested'?'not_interested':e.target.value==='connected'?'interested':e.target.value==='whatsapp_replied'?'need_details':''});clearAttemptValidationError(lead.id,'result');}} style={attemptFieldStyle(lead.id,'result')}><option value=''>Select Result</option>{resultOptions.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>{attemptFieldErrorText(lead.id,'result')}</div>
             <div data-validation-field="customer_response">{label('Customer Response *')}<select value={draft.customer_response} aria-invalid={!!attemptFieldError(lead.id,'customer_response')} onChange={e=>{updateAttemptDraft(lead.id,{customer_response:e.target.value});clearAttemptValidationError(lead.id,'customer_response');}} style={attemptFieldStyle(lead.id,'customer_response')}><option value=''>Select Response</option>{[['interested','Interested – కొనాలి'],['different_product','Different Product కావాలి'],['call_later','Call Later'],['need_details','Details / Price కావాలి'],['not_interested','Not Interested'],['no_response','No Response']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>{attemptFieldErrorText(lead.id,'customer_response')}</div>
@@ -1105,7 +1134,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             {draft.next_action && draft.next_action!=='no_followup' && <div data-validation-field="next_followup_at">{label('Next Follow-up Date & Time *')}<input type='datetime-local' required value={draft.next_followup_at} aria-invalid={!!attemptFieldError(lead.id,'next_followup_at')} onChange={e=>{updateAttemptDraft(lead.id,{next_followup_at:e.target.value});clearAttemptValidationError(lead.id,'next_followup_at');}} style={attemptFieldStyle(lead.id,'next_followup_at')}/>{attemptFieldErrorText(lead.id,'next_followup_at')}</div>}
             <div>{label('Additional Remarks (Optional)')}<select value={draft.remarks} onChange={e=>updateAttemptDraft(lead.id,{remarks:e.target.value})} style={field}><option value=''>No Additional Remarks</option>{['Customer asked for best price','Asked to compare models','Family approval pending','Finance details shared','Offer details shared','Stock availability to confirm','Customer will visit store','Other – add note separately'].map(x=><option key={x}>{x}</option>)}</select></div>
           </div>
-          <button type='button' disabled={busy} onClick={()=>createContactAttempt(lead.id)} style={{...btn,marginTop:12,background:'linear-gradient(90deg,#1557c0,#0875df)',borderRadius:10,padding:'10px 18px'}}>{busy?'Saving…':'✓ Save Interaction & Schedule'}</button>
+          <button className="dk-followup-save" type='button' disabled={busy} onClick={()=>createContactAttempt(lead.id)} style={{...btn,marginTop:12,background:'linear-gradient(90deg,#1557c0,#0875df)',borderRadius:10,padding:'10px 18px'}}>{busy?'Saving…':'✓ Save Interaction & Schedule'}</button>
           {attemptSaveSuccess[lead.id] && <div role='status' aria-live='polite' style={{marginTop:12,padding:'12px 14px',border:'1px solid #86d6a0',borderLeft:'5px solid #16a34a',borderRadius:10,background:'#effcf3',color:'#166534',fontSize:13,fontWeight:800,lineHeight:1.55}}>{attemptSaveSuccess[lead.id]}</div>}
         </div>
       </details>
