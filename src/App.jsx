@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { supabase } from "./supabase";
+import "./attendance-salary-rules.js";
 import "./App.css";
 
 const ADMIN_AUTH_ID = "bcc12aef-2827-471c-a0fe-4bab52377ec1";
@@ -3942,9 +3943,93 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY'];
       if (!supported.includes(request.type)) return;
 
+
+      // Admin-only Attendance & Salary bridge. All writes are restricted to Admin sessions.
+      const attendanceSalaryTypes = ['DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY'];
+      if (attendanceSalaryTypes.includes(request.type)) {
+        const reply = (success, data, error) => dashboardFrame.current?.contentWindow?.postMessage({type:request.type+'_RESULT',requestId:request.requestId,success,data:data ?? null,error:error||null},window.location.origin);
+        if (!session || !profileState.admin) { reply(false,null,'Admin అనుమతి అవసరం.'); return; }
+        const p = request.payload || {};
+        const month = /^\d{4}-\d{2}$/.test(String(p.month||'')) ? p.month : new Date().toISOString().slice(0,7);
+        const monthStart = `${month}-01`;
+        const monthEndDate = new Date(Number(month.slice(0,4)), Number(month.slice(5,7)), 0).getDate();
+        const monthEnd = `${month}-${String(monthEndDate).padStart(2,'0')}`;
+        try {
+          let data = null;
+          if (request.type === 'DK_ATTENDANCE_LOAD') {
+            const [emp, att, setting, penalties] = await Promise.all([
+              supabase.from('employees').select('id,employee_code,full_name,joining_date,monthly_salary,status').eq('status','active').order('full_name'),
+              supabase.from('attendance_records').select('id,employee_id,attendance_date,attendance_status,late_minutes,approved_lop,weekly_off_worked,remarks,check_in_at,check_out_at').gte('attendance_date',monthStart).lte('attendance_date',monthEnd).order('attendance_date'),
+              supabase.from('dk_salary_settings').select('id,late_penalty_enabled,late_penalty_amount').eq('id',1).maybeSingle(),
+              supabase.from('late_penalty_records').select('id,employee_id,attendance_date,amount,reason,created_at').gte('attendance_date',monthStart).lte('attendance_date',monthEnd).order('created_at',{ascending:false})
+            ]);
+            for (const x of [emp,att,setting,penalties]) if (x.error) throw x.error;
+            data = {employees:emp.data||[],attendance:att.data||[],settings:setting.data||{id:1,late_penalty_enabled:false,late_penalty_amount:0},penalties:penalties.data||[]};
+          } else if (request.type === 'DK_ATTENDANCE_SAVE') {
+            if (!p.employee_id || !p.attendance_date) throw new Error('Employee మరియు Date తప్పనిసరి.');
+            const status = ['present','half_day','absent','week_off'].includes(p.attendance_status) ? p.attendance_status : 'present';
+            const values = {employee_id:p.employee_id,attendance_date:p.attendance_date,attendance_status:status,late_minutes:Math.max(0,Math.floor(Number(p.late_minutes)||0)),approved_lop:p.approved_lop===true,approved_lop_by:p.approved_lop===true?session.user.id:null,remarks:String(p.remarks||'').trim()||null};
+            const {data:row,error} = await supabase.from('attendance_records').upsert(values,{onConflict:'employee_id,attendance_date'}).select().single();
+            if(error) throw error; data=row;
+          } else if (request.type === 'DK_SALARY_SETTINGS_GET') {
+            const {data:row,error}=await supabase.from('dk_salary_settings').select('*').eq('id',1).maybeSingle(); if(error)throw error;
+            data=row||{id:1,late_penalty_enabled:false,late_penalty_amount:0};
+          } else if (request.type === 'DK_SALARY_SETTINGS_SAVE') {
+            const values={id:1,late_penalty_enabled:p.late_penalty_enabled===true,late_penalty_amount:Math.max(0,Number(p.late_penalty_amount)||0),updated_by:session.user.id,updated_at:new Date().toISOString()};
+            const {data:row,error}=await supabase.from('dk_salary_settings').upsert(values,{onConflict:'id'}).select().single();if(error)throw error;data=row;
+          } else if (request.type === 'DK_LATE_PENALTY_APPLY') {
+            const {data:setting,error:se}=await supabase.from('dk_salary_settings').select('late_penalty_enabled').eq('id',1).maybeSingle();if(se)throw se;
+            if(!setting?.late_penalty_enabled) throw new Error('Late Penalty OFFలో ఉంది. ముందుగా Admin ON చేయాలి.');
+            const amount=Number(p.amount); if(!p.employee_id||!p.attendance_date||!Number.isFinite(amount)||amount<=0)throw new Error('Employee, Date, Penalty Amount నమోదు చేయండి.');
+            const {data:pen,error}=await supabase.from('late_penalty_records').insert({employee_id:p.employee_id,attendance_date:p.attendance_date,amount,reason:String(p.reason||'').trim()||null,created_by:session.user.id}).select().single();if(error)throw error;
+            const {error:ne}=await supabase.from('notifications').insert({employee_id:p.employee_id,notification_type:'late_penalty',title:'Late Penalty Applied',message:`${p.attendance_date} తేదీకి ₹${amount.toFixed(2)} Late Penalty అమలు చేశారు.${p.reason?' కారణం: '+p.reason:''}`,related_table:'late_penalty_records',related_record_id:pen.id});if(ne)throw ne;data=pen;
+          } else if (request.type === 'DK_SALARY_GENERATE') {
+            const [{data:employees,error:ee},{data:attendance,error:ae},{data:penalties,error:pe},{data:advances,error:ave}] = await Promise.all([
+              supabase.from('employees').select('id,employee_code,full_name,joining_date,monthly_salary,status').eq('status','active'),
+              supabase.from('attendance_records').select('employee_id,attendance_date,attendance_status,approved_lop').gte('attendance_date',monthStart).lte('attendance_date',monthEnd),
+              supabase.from('late_penalty_records').select('employee_id,amount').gte('attendance_date',monthStart).lte('attendance_date',monthEnd),
+              supabase.from('salary_advances').select('employee_id,amount,status').eq('status','approved')
+            ]);
+            for(const e of [ee,ae,pe,ave])if(e)throw e;
+            const {data:settings,error:ste}=await supabase.from('dk_salary_settings').select('late_penalty_enabled').eq('id',1).maybeSingle();if(ste)throw ste;
+            const enabled=settings?.late_penalty_enabled===true;
+            const {data:existing,error:xe}=await supabase.from('salary_records').select('employee_id,advances_deducted,other_deductions,incentive_display_amount,status').eq('salary_month',monthStart);if(xe)throw xe;
+            const rows=[];
+            for(const emp of employees||[]){
+              const joined=emp.joining_date?new Date(emp.joining_date+'T00:00:00'):null;
+              const startDay=joined&&emp.joining_date.slice(0,7)===month?Math.min(joined.getDate(),30):1;
+              const eligibleDays=Math.max(0,30-startDay+1);
+              const perDay=Number(globalThis.DigiKartSalaryRules?.dailySalary(emp.monthly_salary) ?? (Number(emp.monthly_salary||0)/30));
+              const own=(attendance||[]).filter(x=>x.employee_id===emp.id);
+              const lop=own.filter(x=>x.approved_lop===true||x.attendance_status==='absent'&&x.approved_lop===true).length;
+              const weekOff=own.filter(x=>x.attendance_status==='week_off'&&x.weekly_off_worked===true).length;
+              const penalty=(penalties||[]).filter(x=>x.employee_id===emp.id).reduce((s,x)=>s+Number(x.amount||0),0);
+              const old=(existing||[]).find(x=>x.employee_id===emp.id);
+              const advancesAmount=old?Number(old.advances_deducted||0):(advances||[]).filter(x=>x.employee_id===emp.id&&x.recovery_month===monthStart).reduce((sum,x)=>sum+Number(x.amount||0),0);
+              const other=Number(old?.other_deductions||0);
+              const incentive=Number(old?.incentive_display_amount||0);
+              const base=perDay*Math.max(0,eligibleDays-lop);
+              const extra=perDay*weekOff;
+              const net=Math.max(0,base+extra-advancesAmount-other-penalty);
+              if(old && ['approved','paid','locked'].includes(old.status)) continue;
+              rows.push({employee_id:emp.id,salary_month:monthStart,base_salary:Number(emp.monthly_salary||0),eligible_days:eligibleDays,approved_lop_days:lop,advances_deducted:advancesAmount,other_deductions:other,incentive_display_amount:incentive,weekly_off_days:weekOff,weekly_off_extra:Number(extra.toFixed(2)),late_penalty_amount:Number(penalty.toFixed(2)),net_salary:Number(net.toFixed(2)),status:'draft'});
+            }
+            const {data:saved,error}=rows.length?await supabase.from('salary_records').upsert(rows,{onConflict:'employee_id,salary_month'}).select():{data:[],error:null};if(error)throw error;data=saved||[];
+          } else if (request.type === 'DK_SALARY_LIST') {
+            const {data:rows,error}=await supabase.from('salary_records').select('*,employee:employees(id,employee_code,full_name)').eq('salary_month',monthStart).order('created_at');if(error)throw error;data=rows||[];
+          } else if (request.type === 'DK_SALARY_APPROVE') {
+            if(!p.id)throw new Error('Salary record ఎంచుకోండి.');const {data:row,error}=await supabase.from('salary_records').update({status:'approved',approved_by:session.user.id}).eq('id',p.id).eq('status','draft').select().single();if(error)throw error;data=row;
+          } else if (request.type === 'DK_SALARY_MARK_PAID') {
+            if(!p.id)throw new Error('Salary record ఎంచుకోండి.');const {data:row,error}=await supabase.from('salary_records').update({status:'paid'}).eq('id',p.id).eq('status','approved').select().single();if(error)throw error;
+            const {error:payError}=await supabase.from('salary_payment_records').insert({salary_record_id:p.id,payment_status:'paid',payment_date:p.payment_date||new Date().toISOString().slice(0,10),recorded_by:session.user.id});if(payError)throw payError;data=row;
+          }
+          reply(true,data,null);
+        } catch(error) { reply(false,null,error.message||'Attendance & Salary operation failed'); }
+        return;
+      }
 
       // Admin-only Data Management bridge. The database RPCs perform the final
       // permission checks as well; this iframe bridge is an additional boundary.
