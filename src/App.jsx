@@ -4757,7 +4757,21 @@ export default function App() {
 
       try {
         const { data, error } = await supabase.functions.invoke("create-employee", { body: request.payload });
-        dashboardFrame.current?.contentWindow?.postMessage({ type: "DK_CREATE_EMPLOYEE_RESULT", requestId: request.requestId, success: !error && data?.success === true, data: data || null, error: error?.message || data?.error || null }, window.location.origin);
+        if (error || data?.success !== true) {
+          dashboardFrame.current?.contentWindow?.postMessage({ type: "DK_CREATE_EMPLOYEE_RESULT", requestId: request.requestId, success: false, data: data || null, error: error?.message || data?.error || "Employee creation failed" }, window.location.origin);
+          return;
+        }
+        // Save the Admin-selected hourly selfie policy after the trusted Edge Function creates the account.
+        // The SQL migration adds this Admin-only RPC and column.
+        const { data: policySaved, error: policyError } = await supabase.rpc("admin_set_employee_hourly_selfie_tracking", {
+          p_employee_code: String(request.payload?.employeeId || "").trim().toUpperCase(),
+          p_enabled: request.payload?.hourlySelfieTracking === true
+        });
+        if (policyError || policySaved !== true) {
+          dashboardFrame.current?.contentWindow?.postMessage({ type: "DK_CREATE_EMPLOYEE_RESULT", requestId: request.requestId, success: false, data: data || null, error: "Employee account create అయింది, కానీ Hourly Selfie Setting Save కాలేదు. SQL Migration అమలు చేసి Adminతో మళ్లీ verify చేయండి. వివరాలు: " + (policyError?.message || "Employee setting update failed") }, window.location.origin);
+          return;
+        }
+        dashboardFrame.current?.contentWindow?.postMessage({ type: "DK_CREATE_EMPLOYEE_RESULT", requestId: request.requestId, success: true, data: { ...(data || {}), hourlySelfieTracking: request.payload?.hourlySelfieTracking === true }, error: null }, window.location.origin);
       } catch (error) {
         dashboardFrame.current?.contentWindow?.postMessage({ type: "DK_CREATE_EMPLOYEE_RESULT", requestId: request.requestId, success: false, error: error instanceof Error ? error.message : "Request failed" }, window.location.origin);
       }
