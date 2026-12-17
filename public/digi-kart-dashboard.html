@@ -461,6 +461,13 @@
         <div class="employee-field"><label for="empSalary">Monthly Salary (₹) *</label><input id="empSalary" type="number" min="0" required placeholder="ఉదా: 10000"></div>
         <div class="employee-field"><label for="empPassword">Login Password *</label><input id="empPassword" type="password" required minlength="8" placeholder="కనీసం 6 అక్షరాలు"></div>
         <div class="employee-field"><label for="empStatus">Status</label><select id="empStatus"><option>Active</option><option>Inactive</option></select></div>
+        <div class="employee-field" style="grid-column:1/-1;border:1px solid #cfe0f8;background:#f5f9ff;border-radius:10px;padding:12px">
+          <label class="employee-role-option" style="font-size:13px;color:#174b91">
+            <input id="empHourlySelfieTracking" type="checkbox" style="width:17px;height:17px;accent-color:#1765e8">
+            Enable Hourly Selfie Tracking
+          </label>
+          <small style="display:block;color:#66758c;line-height:1.55;margin:6px 0 0 25px">ON చేస్తే Store Duty / Field Duty రెండింటిలోనూ ప్రతి గంటకు Selfie Reminder మరియు Location Record చేయాలి. OFF అయితే Check-In / Check-Out Selfies మాత్రమే.</small>
+        </div>
       </div>
       <div class="employee-toast" id="employeePreviewMessage" role="status"></div>
       <div class="employee-form-actions">
@@ -1846,10 +1853,11 @@
       roles: roles,
       monthlySalary: Number(document.getElementById('empSalary').value),
       password: document.getElementById('empPassword').value,
-      status: document.getElementById('empStatus').value.toLowerCase()
+      status: document.getElementById('empStatus').value.toLowerCase(),
+      hourlySelfieTracking: document.getElementById('empHourlySelfieTracking').checked
     };
     if(!employeePreviewReady){
-      setEmployeeMessage('Preview: '+details.name+' ('+details.employeeId+') · '+roles.map(r=>r.charAt(0).toUpperCase()+r.slice(1)).join(' + ')+' · ₹'+details.monthlySalary.toLocaleString('en-IN')+' · '+details.status+'. సరైతే మళ్లీ క్లిక్ చేసి Create Employee & Save చేయండి.','');
+      setEmployeeMessage('Preview: '+details.name+' ('+details.employeeId+') · '+roles.map(r=>r.charAt(0).toUpperCase()+r.slice(1)).join(' + ')+' · ₹'+details.monthlySalary.toLocaleString('en-IN')+' · '+details.status+' · Hourly Selfie Tracking: '+(details.hourlySelfieTracking?'ON':'OFF')+'. సరైతే మళ్లీ క్లిక్ చేసి Create Employee & Save చేయండి.','');
       employeePreviewReady=true;
       document.getElementById('employeeSubmitButton').textContent='Create Employee & Save';
       return;
