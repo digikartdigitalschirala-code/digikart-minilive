@@ -189,7 +189,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [officialProductsLoading, setOfficialProductsLoading] = useState(false);
   const [officialProductsError, setOfficialProductsError] = useState('');
   const [employeeNotifications, setEmployeeNotifications] = useState([]);
-  const [employeeAttendanceSalary, setEmployeeAttendanceSalary] = useState({loading:false,error:'',attendance:[],salaries:[]});
+  const [employeeAttendanceSalary, setEmployeeAttendanceSalary] = useState({loading:false,error:'',employee:null,attendance:[],salaries:[]});
+  const [attendancePunchBusy, setAttendancePunchBusy] = useState(false);
+  const [attendancePunchNotice, setAttendancePunchNotice] = useState('');
+  const [attendancePunchError, setAttendancePunchError] = useState('');
+  const [attendanceSelfieFile, setAttendanceSelfieFile] = useState(null);
+  const [attendancePunchType, setAttendancePunchType] = useState('');
   useEffect(() => {
     if (active !== 'attendance_salary') return;
     let cancelled = false;
@@ -197,11 +202,64 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       setEmployeeAttendanceSalary(v => ({...v, loading:true, error:''}));
       const {data,error} = await supabase.rpc('employee_get_my_attendance_salary');
       if (cancelled) return;
-      if (error) setEmployeeAttendanceSalary({loading:false,error:error.message||'వివరాలు లోడ్ కాలేదు.',attendance:[],salaries:[]});
-      else setEmployeeAttendanceSalary({loading:false,error:'',attendance:Array.isArray(data?.attendance)?data.attendance:[],salaries:Array.isArray(data?.salaries)?data.salaries:[]});
+      if (error) setEmployeeAttendanceSalary({loading:false,error:error.message||'వివరాలు లోడ్ కాలేదు.',employee:null,attendance:[],salaries:[]});
+      else setEmployeeAttendanceSalary({loading:false,error:'',employee:data?.employee||null,attendance:Array.isArray(data?.attendance)?data.attendance:[],salaries:Array.isArray(data?.salaries)?data.salaries:[]});
     })();
     return () => { cancelled = true; };
   }, [active]);
+
+
+  const submitEmployeeAttendancePunch = async (punchType) => {
+    if (attendancePunchBusy) return;
+    setAttendancePunchError('');
+    setAttendancePunchNotice('');
+    if (!attendanceSelfieFile) {
+      setAttendancePunchError('ముందుగా Check-In / Check-Out కోసం Selfie తీసుకోండి.');
+      return;
+    }
+    if (!['image/jpeg','image/png','image/webp'].includes(attendanceSelfieFile.type) || attendanceSelfieFile.size > 5 * 1024 * 1024) {
+      setAttendancePunchError('JPG / PNG / WEBP Selfie మాత్రమే. గరిష్ట పరిమాణం 5 MB.');
+      return;
+    }
+    if (!navigator.geolocation) {
+      setAttendancePunchError('ఈ Browserలో GPS అందుబాటులో లేదు. Location అనుమతించండి.');
+      return;
+    }
+    setAttendancePunchBusy(true);
+    setAttendancePunchType(punchType);
+    try {
+      const position = await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, {enableHighAccuracy:true, timeout:20000, maximumAge:0}));
+      const {data: authData, error: authError} = await supabase.auth.getUser();
+      if (authError || !authData?.user?.id) throw new Error('Login Session దొరకలేదు. మళ్లీ Login చేయండి.');
+      const employeeId = employeeAttendanceSalary?.employee?.id;
+      if (!employeeId) throw new Error('Employee వివరాలు లోడ్ కాలేదు. Refresh నొక్కి మళ్లీ ప్రయత్నించండి.');
+      const ext = attendanceSelfieFile.type === 'image/png' ? 'png' : attendanceSelfieFile.type === 'image/webp' ? 'webp' : 'jpg';
+      const filePath = `${employeeId}/${new Date().toISOString().replace(/[:.]/g,'-')}-${punchType}.${ext}`;
+      const {error: uploadError} = await supabase.storage.from('attendance-selfies').upload(filePath, attendanceSelfieFile, {contentType:attendanceSelfieFile.type, upsert:false});
+      if (uploadError) throw uploadError;
+      const {data, error} = await supabase.rpc('employee_submit_attendance_punch', {
+        p_punch_type:punchType,
+        p_latitude:position.coords.latitude,
+        p_longitude:position.coords.longitude,
+        p_accuracy_m:position.coords.accuracy,
+        p_selfie_path:filePath
+      });
+      if (error) {
+        await supabase.storage.from('attendance-selfies').remove([filePath]);
+        throw error;
+      }
+      setAttendancePunchNotice(`${punchType==='check_in'?'Check-In':'Check-Out'} విజయవంతంగా నమోదు అయింది. GPS దూరం: ${data?.distance_meters ?? '—'} మీటర్లు.`);
+      setAttendanceSelfieFile(null);
+      const {data: refreshed, error: refreshError} = await supabase.rpc('employee_get_my_attendance_salary');
+      if (!refreshError) setEmployeeAttendanceSalary(v=>({...v,loading:false,error:'',employee:refreshed?.employee||v.employee,attendance:refreshed?.attendance||[],salaries:refreshed?.salaries||[]}));
+    } catch (error) {
+      const msg = error?.code === 1 ? 'Camera / GPS Location Permission ఇవ్వండి.' : error?.code === 2 ? 'GPS Location దొరకలేదు. బయట ప్రదేశంలో మళ్లీ ప్రయత్నించండి.' : error?.code === 3 ? 'GPS సమయం ముగిసింది. మళ్లీ ప్రయత్నించండి.' : (error?.message || 'Attendance నమోదు కాలేదు.');
+      setAttendancePunchError(msg);
+    } finally {
+      setAttendancePunchBusy(false);
+      setAttendancePunchType('');
+    }
+  };
 
 
   const [teamChatMessages, setTeamChatMessages] = useState([]);
@@ -3509,12 +3567,39 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       {active==='attendance_salary' && <section style={{...panel,padding:18}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
           <div><h3 style={{margin:'0 0 5px'}}>నా Attendance & Salary</h3><p style={{margin:0,fontSize:12,color:'#667085'}}>మీ Employee IDకి సంబంధించిన వివరాలు మాత్రమే కనిపిస్తాయి.</p></div>
-          <button type="button" onClick={async()=>{setEmployeeAttendanceSalary(v=>({...v,loading:true,error:''}));const {data,error}=await supabase.rpc('employee_get_my_attendance_salary');if(error)setEmployeeAttendanceSalary({loading:false,error:error.message,attendance:[],salaries:[]});else setEmployeeAttendanceSalary({loading:false,error:'',attendance:data?.attendance||[],salaries:data?.salaries||[]});}} style={btn}>Refresh</button>
+          <button type="button" onClick={async()=>{setEmployeeAttendanceSalary(v=>({...v,loading:true,error:''}));const {data,error}=await supabase.rpc('employee_get_my_attendance_salary');if(error)setEmployeeAttendanceSalary({loading:false,error:error.message,attendance:[],salaries:[]});else setEmployeeAttendanceSalary({loading:false,error:'',employee:data?.employee||employeeAttendanceSalary.employee,attendance:data?.attendance||[],salaries:data?.salaries||[]});}} style={btn}>Refresh</button>
         </div>
         <div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'14px 0'}}>
           <button type="button" onClick={()=>setEmployeeAttendanceSalary(v=>({...v,tab:'attendance'}))} style={{...btn,background:employeeAttendanceSalary.tab!=='salary'?'#1769d2':'#667085'}}>Attendance</button>
           <button type="button" onClick={()=>setEmployeeAttendanceSalary(v=>({...v,tab:'salary'}))} style={{...btn,background:employeeAttendanceSalary.tab==='salary'?'#1769d2':'#667085'}}>Salary</button>
         </div>
+        {employeeAttendanceSalary.tab!=='salary' && !employeeAttendanceSalary.error && (()=>{
+          const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
+          const todayRow = employeeAttendanceSalary.attendance.find(x=>x.attendance_date===today);
+          const checkedIn = !!todayRow?.check_in_at;
+          const checkedOut = !!todayRow?.check_out_at;
+          return <div style={{border:'1px solid #d8e5f5',borderRadius:13,padding:15,margin:'10px 0 16px',background:'#f8fbff'}}>
+            <h3 style={{margin:'0 0 5px',fontSize:16,color:'#17366f'}}>రోజువారీ Attendance Punch</h3>
+            <p style={{margin:'0 0 12px',fontSize:12,color:'#667085'}}>Check-In / Check-Out కోసం ప్రతి సారి తాజా Selfie మరియు GPS Location అవసరం. App Login దీనికి బదులు కాదు.</p>
+            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:9,marginBottom:12}}>
+              <div style={{padding:11,borderRadius:10,background:'#fff',border:'1px solid #e4eaf3'}}><small style={{color:'#667085'}}>Today Check-In</small><b style={{display:'block',marginTop:4,color:checkedIn?'#16803c':'#667085'}}>{checkedIn?new Date(todayRow.check_in_at).toLocaleTimeString('en-IN'):'Not Yet'}</b></div>
+              <div style={{padding:11,borderRadius:10,background:'#fff',border:'1px solid #e4eaf3'}}><small style={{color:'#667085'}}>Today Check-Out</small><b style={{display:'block',marginTop:4,color:checkedOut?'#16803c':'#667085'}}>{checkedOut?new Date(todayRow.check_out_at).toLocaleTimeString('en-IN'):'Not Yet'}</b></div>
+              <div style={{padding:11,borderRadius:10,background:'#fff',border:'1px solid #e4eaf3'}}><small style={{color:'#667085'}}>Hourly Selfie Tracking</small><b style={{display:'block',marginTop:4,color:employeeAttendanceSalary.employee?.hourly_selfie_tracking?'#16803c':'#667085'}}>{employeeAttendanceSalary.employee?.hourly_selfie_tracking?'ON':'OFF'}</b></div>
+            </div>
+            {!checkedOut && <>
+              <label style={{display:'block',fontSize:12,fontWeight:750,marginBottom:7}}>Selfie Capture (JPG / PNG / WEBP · Max 5 MB)</label>
+              <input type="file" accept="image/jpeg,image/png,image/webp" capture="user" onChange={e=>{setAttendanceSelfieFile(e.target.files?.[0]||null);setAttendancePunchError('');}} style={{display:'block',width:'100%',padding:10,border:'1px solid #d5dfed',borderRadius:9,background:'#fff',marginBottom:10}} />
+              {attendanceSelfieFile&&<small style={{display:'block',color:'#16803c',marginBottom:9}}>Selfie Selected: {attendanceSelfieFile.name}</small>}
+              <div style={{display:'flex',gap:9,flexWrap:'wrap'}}>
+                {!checkedIn && <button type="button" disabled={attendancePunchBusy||!attendanceSelfieFile} onClick={()=>submitEmployeeAttendancePunch('check_in')} style={{...btn,background:'#16803c',opacity:(attendancePunchBusy||!attendanceSelfieFile)?0.5:1}}>{attendancePunchBusy&&attendancePunchType==='check_in'?'Submitting…':'📍 Check-In'}</button>}
+                {checkedIn && <button type="button" disabled={attendancePunchBusy||!attendanceSelfieFile} onClick={()=>submitEmployeeAttendancePunch('check_out')} style={{...btn,background:'#1769d2',opacity:(attendancePunchBusy||!attendanceSelfieFile)?0.5:1}}>{attendancePunchBusy&&attendancePunchType==='check_out'?'Submitting…':'📍 Check-Out'}</button>}
+              </div>
+            </>}
+            {checkedOut&&<p style={{margin:'8px 0 0',color:'#16803c',fontWeight:750,fontSize:13}}>ఈరోజు Check-In & Check-Out రెండూ పూర్తయ్యాయి.</p>}
+            {attendancePunchError&&<p role="alert" style={{margin:'10px 0 0',padding:10,borderRadius:8,background:'#fff0f0',color:'#a12626',fontSize:12}}>{attendancePunchError}</p>}
+            {attendancePunchNotice&&<p role="status" style={{margin:'10px 0 0',padding:10,borderRadius:8,background:'#e9f9ef',color:'#176b43',fontSize:12}}>{attendancePunchNotice}</p>}
+          </div>;
+        })()}
         {employeeAttendanceSalary.loading?<p>వివరాలు లోడ్ అవుతున్నాయి...</p>:employeeAttendanceSalary.error?<p role="alert" style={{color:'#b42318',background:'#fff1f0',padding:12,borderRadius:9}}>వివరాలు లోడ్ కాలేదు: {employeeAttendanceSalary.error}. Admin ఇచ్చిన Employee Access SQL Migration అమలైందో తనిఖీ చేయండి.</p>:employeeAttendanceSalary.tab==='salary'?<div style={{overflowX:'auto'}}>
           <table style={{width:'100%',borderCollapse:'collapse',fontSize:13}}>
             <thead><tr style={{background:'#edf3fb',textAlign:'left'}}>{['Month','Monthly Salary','LOP','Weekly Off Extra','Deductions','Incentive','Net Salary','Status'].map(x=><th key={x} style={{padding:9}}>{x}</th>)}</tr></thead>
