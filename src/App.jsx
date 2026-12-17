@@ -334,7 +334,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [teamChatNotice, setTeamChatNotice] = useState('');
   const [querySubject, setQuerySubject] = useState('');
   const [queryMessage, setQueryMessage] = useState('');
-  const [leadForm, setLeadForm] = useState({name:'', mobile:'', address:'', category:'TV', product_master_id:'', brand:'', details:'', source:'field_visit', expected:'', expectedTime:'', budget:'', priority:'medium', remarks:''});
+  const [leadForm, setLeadForm] = useState({name:'', mobile:'', alternate:'', address:'', category:'TV', product_master_id:'', brand:'', details:'', source:'field_visit', expected:'', expectedTime:'', budget:'', priority:'medium', remarks:''});
   const [myLeadSearch, setMyLeadSearch] = useState('');
   const [myLeadCategory, setMyLeadCategory] = useState('all');
   const [myLeadFromDate, setMyLeadFromDate] = useState('');
@@ -1341,7 +1341,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         full_name: historyData.customer_name || row?.full_name || '',
         mobile_number: historyData.mobile_number || row?.mobile_number || mobile,
         address: historyData.address || row?.address || '',
-        photo_path: row?.photo_path || ''
+        photo_path: historyData.photo_path || row?.photo_path || ''
       } : null;
 
       setLeadCustomerMatch(match);
@@ -1520,6 +1520,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       setNotice('ఎంచుకున్న Product Category సరిపోలడం లేదు. Category మరియు Product‌ను మళ్లీ ఎంచుకోండి.'); return;
     }
     if (leadForm.expected && !leadForm.expectedTime) { setNotice('Expected Purchase Date ఇచ్చినప్పుడు Time కూడా తప్పనిసరిగా ఎంచుకోండి.'); return; }
+    if (leadForm.name.trim().split(/\s+/).length < 2) { setNotice('Customer పూర్తి పేరు (పేరు + ఇంటిపేరు) నమోదు చేయండి.'); return; }
+    const alternateDigits = phoneDigits(leadForm.alternate).slice(-10);
+    if (leadForm.alternate && alternateDigits.length !== 10) { setNotice('Alternate Mobile Number 10 అంకెలు ఉండాలి.'); return; }
     setBusy(true); setNotice('');
     try {
       const { data, error } = await supabase.rpc('dk_create_lead', {
@@ -1537,6 +1540,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       });
       if (error) throw error;
       const rpcResult = Array.isArray(data) ? (data[0] || {}) : (data || {});
+      let alternateSaveMessage = '';
+      if (alternateDigits && rpcResult.customer_id) {
+        const { data: alternateSaved, error: alternateError } = await supabase.rpc('dk_set_customer_alternate_number', { p_customer_id: rpcResult.customer_id, p_alternate_number: alternateDigits });
+        if (alternateError) alternateSaveMessage = `Lead Save అయింది, కానీ Alternate Number Save కాలేదు: ${alternateError.message}`;
+        else if (!alternateSaved?.success) alternateSaveMessage = 'Lead Save అయింది, కానీ Alternate Number నిర్ధారించబడలేదు. Admin‌ను సంప్రదించండి.';
+      }
       let autoFollowupMessage = '';
       let productLinkMessage = '';
       let createdLeadId = rpcResult.lead_id || rpcResult.id || rpcResult.lead?.id || null;
@@ -1595,8 +1604,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           autoFollowupMessage = ' Lead Save అయింది, కానీ Lead ID దొరకలేదు. Follow-up సృష్టించలేదు.';
         }
       }
-      autoFollowupMessage = [productLinkMessage, autoFollowupMessage].filter(Boolean).join(' ');
-      setLeadForm({name:'',mobile:'',address:'',category:officialProductCategories[0] || '',product_master_id:'',brand:'',details:'',source:'field_visit',expected:'',expectedTime:'',budget:'',priority:'medium',remarks:''});
+      autoFollowupMessage = [alternateSaveMessage, productLinkMessage, autoFollowupMessage].filter(Boolean).join(' ');
+      setLeadForm({name:'',mobile:'',alternate:'',address:'',category:officialProductCategories[0] || '',product_master_id:'',brand:'',details:'',source:'field_visit',expected:'',expectedTime:'',budget:'',priority:'medium',remarks:''});
       setLeadMobileChecked(false); setLeadCustomerMatch(null); setLeadCustomerHistory(null); closeCustomer360(); setCustomerPhotoFile(null); setCustomerPhotoPreview('');
       setNotice('');
       setLeadSuccess({
@@ -2893,6 +2902,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <fieldset disabled={!leadMobileChecked || busy} style={{border:0,padding:0,margin:0,minWidth:0,opacity:leadMobileChecked?1:.55}}><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>
           <div>{label('Customer Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm({...leadForm,name:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
           <div>{label('Mobile Number')}<input value={leadForm.mobile} readOnly style={field}/></div>
+          <div>{label('Alternate Mobile Number (Optional)')}<input inputMode="numeric" maxLength={10} value={leadForm.alternate||''} onChange={e=>setLeadForm(v=>({...v,alternate:e.target.value.replace(/\D/g,'').slice(0,10)}))} style={field} placeholder="10 అంకెల Alternate Number"/></div>
           <div>{label('Address / Area')}<input value={leadForm.address} onChange={e=>setLeadForm({...leadForm,address:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
           <div>{label('Product Category *')}<select required value={leadForm.category} disabled={officialProductsLoading || !officialProductCategories.length} onChange={e=>setLeadForm(v=>({...v,category:e.target.value,product_master_id:'',brand:''}))} style={field}><option value=''>{officialProductsLoading?'Loading Admin Products…':'Select Admin Product Category'}</option>{officialProductCategories.map(x=><option key={x} value={x}>{x}</option>)}</select></div>
           <div>{label('Product Master Selection *')}<select required value={leadForm.product_master_id||''} disabled={officialProductsLoading || !officialProducts.some(p=>String(p.product_category||'').trim().toLowerCase()===String(leadForm.category||'').trim().toLowerCase())} onChange={e=>{const p=officialProducts.find(x=>x.id===e.target.value);setLeadForm(v=>({...v,product_master_id:p?.id||'',brand:p?[p.product_name,p.brand,p.model].filter(Boolean).join(' · '):''}));}} style={field}><option value=''>Select Product from Admin Master</option>{officialProducts.filter(p=>String(p.product_category||'').trim().toLowerCase()===String(leadForm.category||'').trim().toLowerCase()).map(p=><option key={p.id} value={p.id}>{p.product_name}{p.brand?' · '+p.brand:''}{p.model?' · '+p.model:''}</option>)}</select></div>
