@@ -196,6 +196,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [attendanceSelfieFile, setAttendanceSelfieFile] = useState(null);
   const [attendanceSelfiePreview, setAttendanceSelfiePreview] = useState('');
   const [attendancePunchType, setAttendancePunchType] = useState('');
+  const [attendanceCameraActive, setAttendanceCameraActive] = useState(false);
+  const [attendanceCameraError, setAttendanceCameraError] = useState('');
+  const attendanceVideoRef = useRef(null);
+  const attendanceCameraStreamRef = useRef(null);
+  useEffect(() => () => { const stream=attendanceCameraStreamRef.current; if(stream) stream.getTracks().forEach(track=>track.stop()); }, []);
   useEffect(() => {
     if (active !== 'attendance_salary') return;
     let cancelled = false;
@@ -208,6 +213,60 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     })();
     return () => { cancelled = true; };
   }, [active]);
+
+
+  const stopAttendanceCamera = () => {
+    const stream = attendanceCameraStreamRef.current;
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    attendanceCameraStreamRef.current = null;
+    setAttendanceCameraActive(false);
+  };
+
+  useEffect(() => {
+    if (attendanceCameraActive && attendanceVideoRef.current && attendanceCameraStreamRef.current) {
+      attendanceVideoRef.current.srcObject = attendanceCameraStreamRef.current;
+    }
+  }, [attendanceCameraActive]);
+
+  const startAttendanceCamera = async () => {
+    setAttendanceCameraError('');
+    setAttendancePunchError('');
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setAttendanceCameraError('ఈ Browserలో Live Camera అందుబాటులో లేదు. HTTPSలో App తెరిచి Camera Permission ఇవ్వండి.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:1280}},audio:false});
+      attendanceCameraStreamRef.current = stream;
+      if (attendanceVideoRef.current) attendanceVideoRef.current.srcObject = stream;
+      setAttendanceCameraActive(true);
+    } catch (err) {
+      setAttendanceCameraError('Live Camera ప్రారంభం కాలేదు. Browser Camera Permission అనుమతించి మళ్లీ ప్రయత్నించండి.');
+    }
+  };
+
+  const captureAttendanceLiveSelfie = async () => {
+    const video = attendanceVideoRef.current;
+    if (!video || !video.videoWidth) {
+      setAttendanceCameraError('Camera Preview సిద్ధంగా లేదు. కొన్ని క్షణాలు వేచి మళ్లీ ప్రయత్నించండి.');
+      return;
+    }
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.translate(canvas.width, 0); ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      ctx.setTransform(1,0,0,1,0,0);
+      const file = await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(new File([blob],`live-selfie-${Date.now()}.jpg`,{type:'image/jpeg'})):reject(new Error('Selfie తయారు కాలేదు.')),'image/jpeg',0.9));
+      setAttendanceSelfieFile(file);
+      setAttendanceSelfiePreview(URL.createObjectURL(file));
+      setAttendanceCameraError('');
+      stopAttendanceCamera();
+    } catch (err) {
+      setAttendanceCameraError(err.message || 'Live Selfie Capture కాలేదు.');
+    }
+  };
 
 
   const submitEmployeeAttendancePunch = async (punchType) => {
@@ -3593,11 +3652,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <div style={{padding:11,borderRadius:10,background:'#fff',border:'1px solid #e4eaf3'}}><small style={{color:'#667085'}}>Hourly Selfie Tracking</small><b style={{display:'block',marginTop:4,color:employeeAttendanceSalary.employee?.hourly_selfie_tracking?'#16803c':'#667085'}}>{employeeAttendanceSalary.employee?.hourly_selfie_tracking?'ON':'OFF'}</b></div>
             </div>
             {!checkedOut && <>
-              <label htmlFor="dkAttendanceSelfieInput" style={{display:'block',fontSize:13,fontWeight:800,marginBottom:7}}>1. ముందుగా మీ Selfie తీసుకోండి</label>
-              <p style={{fontSize:11,color:'#667085',lineHeight:1.55,margin:'0 0 8px'}}>కెమెరాలో ఫోటో తీసిన తర్వాత ✓ / Save / Done నొక్కి తిరిగి ఈ పేజీకి రండి. Preview కనిపించిన తర్వాత మాత్రమే Check-In చేయండి. కెమెరా Preview ఇవ్వకపోతే Gallery నుంచి తీసిన JPG ఫోటో ఎంచుకోవచ్చు.</p>
-              <input id="dkAttendanceSelfieInput" type="file" accept="image/jpeg,image/png,image/webp" capture="user" onChange={e=>{const file=e.currentTarget.files?.[0]||null;setAttendancePunchError('');setAttendancePunchNotice('');if(!file){setAttendanceSelfieFile(null);setAttendanceSelfiePreview('');return;}setAttendanceSelfieFile(file);try{const previewUrl=URL.createObjectURL(file);setAttendanceSelfiePreview(previewUrl);}catch(previewError){setAttendanceSelfiePreview('');setAttendancePunchError('ఫోటో Preview చూపించలేకపోయాము. Gallery నుంచి JPG ఫోటో ఎంచుకుని ప్రయత్నించండి.');}}} style={{display:'block',width:'100%',padding:10,border:'1px solid #d5dfed',borderRadius:9,background:'#fff',marginBottom:10}} />
-              {attendanceSelfieFile&&<div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',padding:10,border:'1px solid #b8e2c8',borderRadius:10,background:'#f0fff5',marginBottom:10}}>{attendanceSelfiePreview&&<img src={attendanceSelfiePreview} alt="Selected attendance selfie preview" style={{width:88,height:88,objectFit:'cover',borderRadius:9,border:'1px solid #cbd5e1'}}/>}<div style={{flex:'1 1 150px',minWidth:0}}><b style={{display:'block',color:'#16803c',fontSize:12}}>Selfie ఎంపిక అయింది ✓</b><small style={{display:'block',color:'#475467',overflowWrap:'anywhere',marginTop:4}}>{attendanceSelfieFile.name} · {(attendanceSelfieFile.size/1024/1024).toFixed(2)} MB</small><button type="button" onClick={()=>{setAttendanceSelfieFile(null);setAttendanceSelfiePreview('');const el=document.getElementById('dkAttendanceSelfieInput');if(el)el.value='';}} style={{...btn,background:'#e8eef7',color:'#344054',padding:'6px 10px',marginTop:7}}>మళ్లీ Selfie తీసుకోండి</button></div></div>}
-              {!attendanceSelfieFile&&<p style={{fontSize:11,color:'#b54708',margin:'0 0 10px'}}>ఇంకా ఫోటో ఎంపిక కాలేదు. కెమెరాలో ఫోటో తీసిన తర్వాత ✓ / Use Photo నొక్కి తిరిగి ఈ పేజీకి రండి.</p>}
+              <label style={{display:'block',fontSize:13,fontWeight:800,marginBottom:7}}>1. Digi Kart App Camera ద్వారా Live Selfie తీసుకోండి</label>
+              <p style={{fontSize:11,color:'#667085',lineHeight:1.55,margin:'0 0 8px'}}>Gallery Upload పూర్తిగా నిలిపివేయబడింది. ఈ App Cameraలో ఇప్పుడే తీసిన Selfie మాత్రమే అంగీకరించబడుతుంది.</p>
+              {attendanceCameraActive ? <div style={{marginBottom:10}}><video ref={attendanceVideoRef} autoPlay playsInline muted style={{width:'100%',maxWidth:360,aspectRatio:'1/1',objectFit:'cover',borderRadius:12,background:'#111',transform:'scaleX(-1)'}}/><div style={{display:'flex',gap:8,marginTop:8,flexWrap:'wrap'}}><button type="button" onClick={captureAttendanceLiveSelfie} style={{...btn,background:'#16803c'}}>📸 Capture Selfie</button><button type="button" onClick={stopAttendanceCamera} style={{...btn,background:'#667085'}}>Camera Close</button></div></div> : <button type="button" onClick={startAttendanceCamera} style={{...btn,background:'#1769d2',marginBottom:10}}>📷 Open Live Camera</button>}
+              {attendanceCameraError&&<p role="alert" style={{color:'#b42318',fontSize:12,margin:'0 0 10px'}}>{attendanceCameraError}</p>}
+              {attendanceSelfieFile&&<div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',padding:10,border:'1px solid #b8e2c8',borderRadius:10,background:'#f0fff5',marginBottom:10}}>{attendanceSelfiePreview&&<img src={attendanceSelfiePreview} alt="Selected attendance selfie preview" style={{width:88,height:88,objectFit:'cover',borderRadius:9,border:'1px solid #cbd5e1'}}/>}<div style={{flex:'1 1 150px',minWidth:0}}><b style={{display:'block',color:'#16803c',fontSize:12}}>Selfie ఎంపిక అయింది ✓</b><small style={{display:'block',color:'#475467',overflowWrap:'anywhere',marginTop:4}}>{attendanceSelfieFile.name} · {(attendanceSelfieFile.size/1024/1024).toFixed(2)} MB</small><button type="button" onClick={()=>{setAttendanceSelfieFile(null);setAttendanceSelfiePreview('');}} style={{...btn,background:'#e8eef7',color:'#344054',padding:'6px 10px',marginTop:7}}>మళ్లీ Selfie తీసుకోండి</button></div></div>}
+              {!attendanceSelfieFile&&<p style={{fontSize:11,color:'#b54708',margin:'0 0 10px'}}>ఇంకా Live Selfie Capture చేయలేదు. Open Live Camera నొక్కి ఫోటో తీయండి.</p>}
               <div style={{display:'flex',gap:9,flexWrap:'wrap'}}>
                 {!checkedIn && <button type="button" disabled={attendancePunchBusy||!attendanceSelfieFile} onClick={()=>submitEmployeeAttendancePunch('check_in')} style={{...btn,background:'#16803c',opacity:(attendancePunchBusy||!attendanceSelfieFile)?0.5:1}}>{attendancePunchBusy&&attendancePunchType==='check_in'?'Selfie & GPS Save అవుతున్నాయి…':'2. 📍 Check-In నమోదు చేయండి'}</button>}
                 {checkedIn && <button type="button" disabled={attendancePunchBusy||!attendanceSelfieFile} onClick={()=>submitEmployeeAttendancePunch('check_out')} style={{...btn,background:'#1769d2',opacity:(attendancePunchBusy||!attendanceSelfieFile)?0.5:1}}>{attendancePunchBusy&&attendancePunchType==='check_out'?'Selfie & GPS Save అవుతున్నాయి…':'2. 📍 Check-Out నమోదు చేయండి'}</button>}
