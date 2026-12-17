@@ -194,6 +194,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [attendancePunchNotice, setAttendancePunchNotice] = useState('');
   const [attendancePunchError, setAttendancePunchError] = useState('');
   const [attendanceSelfieFile, setAttendanceSelfieFile] = useState(null);
+  const [attendanceSelfiePreview, setAttendanceSelfiePreview] = useState('');
   const [attendancePunchType, setAttendancePunchType] = useState('');
   useEffect(() => {
     if (active !== 'attendance_salary') return;
@@ -250,6 +251,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       }
       setAttendancePunchNotice(`${punchType==='check_in'?'Check-In':'Check-Out'} విజయవంతంగా నమోదు అయింది. GPS దూరం: ${data?.distance_meters ?? '—'} మీటర్లు.`);
       setAttendanceSelfieFile(null);
+      setAttendanceSelfiePreview('');
       const {data: refreshed, error: refreshError} = await supabase.rpc('employee_get_my_attendance_salary');
       if (!refreshError) setEmployeeAttendanceSalary(v=>({...v,loading:false,error:'',employee:refreshed?.employee||v.employee,attendance:refreshed?.attendance||[],salaries:refreshed?.salaries||[]}));
     } catch (error) {
@@ -3587,12 +3589,14 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <div style={{padding:11,borderRadius:10,background:'#fff',border:'1px solid #e4eaf3'}}><small style={{color:'#667085'}}>Hourly Selfie Tracking</small><b style={{display:'block',marginTop:4,color:employeeAttendanceSalary.employee?.hourly_selfie_tracking?'#16803c':'#667085'}}>{employeeAttendanceSalary.employee?.hourly_selfie_tracking?'ON':'OFF'}</b></div>
             </div>
             {!checkedOut && <>
-              <label style={{display:'block',fontSize:12,fontWeight:750,marginBottom:7}}>Selfie Capture (JPG / PNG / WEBP · Max 5 MB)</label>
-              <input type="file" accept="image/jpeg,image/png,image/webp" capture="user" onChange={e=>{setAttendanceSelfieFile(e.target.files?.[0]||null);setAttendancePunchError('');}} style={{display:'block',width:'100%',padding:10,border:'1px solid #d5dfed',borderRadius:9,background:'#fff',marginBottom:10}} />
-              {attendanceSelfieFile&&<small style={{display:'block',color:'#16803c',marginBottom:9}}>Selfie Selected: {attendanceSelfieFile.name}</small>}
+              <label htmlFor="dkAttendanceSelfieInput" style={{display:'block',fontSize:13,fontWeight:800,marginBottom:7}}>1. ముందుగా మీ Selfie తీసుకోండి</label>
+              <p style={{fontSize:11,color:'#667085',lineHeight:1.55,margin:'0 0 8px'}}>కెమెరా ఓపెన్ అయిన తర్వాత ఫోటో తీసి, కెమెరా స్క్రీన్‌లో కనిపించే ✓ / Use Photo / Done నొక్కండి. అప్పుడు ఫోటో ఇక్కడ Previewగా కనిపిస్తుంది.</p>
+              <input id="dkAttendanceSelfieInput" type="file" accept="image/*" capture="user" onChange={e=>{const file=e.target.files?.[0]||null;setAttendanceSelfieFile(file);setAttendancePunchError('');setAttendancePunchNotice('');if(file){const reader=new FileReader();reader.onload=()=>setAttendanceSelfiePreview(String(reader.result||''));reader.onerror=()=>{setAttendanceSelfiePreview('');setAttendancePunchError('ఫోటో Preview చదవలేకపోయాము. మళ్లీ Selfie తీసుకోండి.');};reader.readAsDataURL(file);}else setAttendanceSelfiePreview('');}} style={{display:'block',width:'100%',padding:10,border:'1px solid #d5dfed',borderRadius:9,background:'#fff',marginBottom:10}} />
+              {attendanceSelfieFile&&<div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',padding:10,border:'1px solid #b8e2c8',borderRadius:10,background:'#f0fff5',marginBottom:10}}>{attendanceSelfiePreview&&<img src={attendanceSelfiePreview} alt="Selected attendance selfie preview" style={{width:88,height:88,objectFit:'cover',borderRadius:9,border:'1px solid #cbd5e1'}}/>}<div style={{flex:'1 1 150px',minWidth:0}}><b style={{display:'block',color:'#16803c',fontSize:12}}>Selfie ఎంపిక అయింది ✓</b><small style={{display:'block',color:'#475467',overflowWrap:'anywhere',marginTop:4}}>{attendanceSelfieFile.name} · {(attendanceSelfieFile.size/1024/1024).toFixed(2)} MB</small><button type="button" onClick={()=>{setAttendanceSelfieFile(null);setAttendanceSelfiePreview('');const el=document.getElementById('dkAttendanceSelfieInput');if(el)el.value='';}} style={{...btn,background:'#e8eef7',color:'#344054',padding:'6px 10px',marginTop:7}}>మళ్లీ Selfie తీసుకోండి</button></div></div>}
+              {!attendanceSelfieFile&&<p style={{fontSize:11,color:'#b54708',margin:'0 0 10px'}}>ఇంకా ఫోటో ఎంపిక కాలేదు. కెమెరాలో ఫోటో తీసిన తర్వాత ✓ / Use Photo నొక్కి తిరిగి ఈ పేజీకి రండి.</p>}
               <div style={{display:'flex',gap:9,flexWrap:'wrap'}}>
-                {!checkedIn && <button type="button" disabled={attendancePunchBusy||!attendanceSelfieFile} onClick={()=>submitEmployeeAttendancePunch('check_in')} style={{...btn,background:'#16803c',opacity:(attendancePunchBusy||!attendanceSelfieFile)?0.5:1}}>{attendancePunchBusy&&attendancePunchType==='check_in'?'Submitting…':'📍 Check-In'}</button>}
-                {checkedIn && <button type="button" disabled={attendancePunchBusy||!attendanceSelfieFile} onClick={()=>submitEmployeeAttendancePunch('check_out')} style={{...btn,background:'#1769d2',opacity:(attendancePunchBusy||!attendanceSelfieFile)?0.5:1}}>{attendancePunchBusy&&attendancePunchType==='check_out'?'Submitting…':'📍 Check-Out'}</button>}
+                {!checkedIn && <button type="button" disabled={attendancePunchBusy||!attendanceSelfieFile} onClick={()=>submitEmployeeAttendancePunch('check_in')} style={{...btn,background:'#16803c',opacity:(attendancePunchBusy||!attendanceSelfieFile)?0.5:1}}>{attendancePunchBusy&&attendancePunchType==='check_in'?'Selfie & GPS Save అవుతున్నాయి…':'2. 📍 Check-In నమోదు చేయండి'}</button>}
+                {checkedIn && <button type="button" disabled={attendancePunchBusy||!attendanceSelfieFile} onClick={()=>submitEmployeeAttendancePunch('check_out')} style={{...btn,background:'#1769d2',opacity:(attendancePunchBusy||!attendanceSelfieFile)?0.5:1}}>{attendancePunchBusy&&attendancePunchType==='check_out'?'Selfie & GPS Save అవుతున్నాయి…':'2. 📍 Check-Out నమోదు చేయండి'}</button>}
               </div>
             </>}
             {checkedOut&&<p style={{margin:'8px 0 0',color:'#16803c',fontWeight:750,fontSize:13}}>ఈరోజు Check-In & Check-Out రెండూ పూర్తయ్యాయి.</p>}
