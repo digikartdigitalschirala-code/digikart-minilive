@@ -218,8 +218,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       setAttendancePunchError('ముందుగా Check-In / Check-Out కోసం Selfie తీసుకోండి.');
       return;
     }
-    if (!['image/jpeg','image/png','image/webp'].includes(attendanceSelfieFile.type) || attendanceSelfieFile.size > 5 * 1024 * 1024) {
-      setAttendancePunchError('JPG / PNG / WEBP Selfie మాత్రమే. గరిష్ట పరిమాణం 5 MB.');
+    const selfieMime = attendanceSelfieFile.type || 'image/jpeg';
+    const selfieName = String(attendanceSelfieFile.name || '').toLowerCase();
+    const selfieAllowed = ['image/jpeg','image/jpg','image/png','image/webp'].includes(selfieMime) || (!selfieMime && /\.(jpe?g|png|webp)$/.test(selfieName));
+    if (!selfieAllowed || attendanceSelfieFile.size > 5 * 1024 * 1024) {
+      setAttendancePunchError('JPG / PNG / WEBP Selfie మాత్రమే ఉపయోగించండి. గరిష్ట పరిమాణం 5 MB.');
       return;
     }
     if (!navigator.geolocation) {
@@ -234,9 +237,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       if (authError || !authData?.user?.id) throw new Error('Login Session దొరకలేదు. మళ్లీ Login చేయండి.');
       const employeeId = employeeAttendanceSalary?.employee?.id;
       if (!employeeId) throw new Error('Employee వివరాలు లోడ్ కాలేదు. Refresh నొక్కి మళ్లీ ప్రయత్నించండి.');
-      const ext = attendanceSelfieFile.type === 'image/png' ? 'png' : attendanceSelfieFile.type === 'image/webp' ? 'webp' : 'jpg';
+      const uploadMime = selfieMime === 'image/jpg' ? 'image/jpeg' : selfieMime;
+      const ext = uploadMime === 'image/png' ? 'png' : uploadMime === 'image/webp' ? 'webp' : 'jpg';
       const filePath = `${employeeId}/${new Date().toISOString().replace(/[:.]/g,'-')}-${punchType}.${ext}`;
-      const {error: uploadError} = await supabase.storage.from('attendance-selfies').upload(filePath, attendanceSelfieFile, {contentType:attendanceSelfieFile.type, upsert:false});
+      const {error: uploadError} = await supabase.storage.from('attendance-selfies').upload(filePath, attendanceSelfieFile, {contentType:uploadMime, upsert:false});
       if (uploadError) throw uploadError;
       const {data, error} = await supabase.rpc('employee_submit_attendance_punch', {
         p_punch_type:punchType,
@@ -3590,8 +3594,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             </div>
             {!checkedOut && <>
               <label htmlFor="dkAttendanceSelfieInput" style={{display:'block',fontSize:13,fontWeight:800,marginBottom:7}}>1. ముందుగా మీ Selfie తీసుకోండి</label>
-              <p style={{fontSize:11,color:'#667085',lineHeight:1.55,margin:'0 0 8px'}}>కెమెరా ఓపెన్ అయిన తర్వాత ఫోటో తీసి, కెమెరా స్క్రీన్‌లో కనిపించే ✓ / Use Photo / Done నొక్కండి. అప్పుడు ఫోటో ఇక్కడ Previewగా కనిపిస్తుంది.</p>
-              <input id="dkAttendanceSelfieInput" type="file" accept="image/*" capture="user" onChange={e=>{const file=e.target.files?.[0]||null;setAttendanceSelfieFile(file);setAttendancePunchError('');setAttendancePunchNotice('');if(file){const reader=new FileReader();reader.onload=()=>setAttendanceSelfiePreview(String(reader.result||''));reader.onerror=()=>{setAttendanceSelfiePreview('');setAttendancePunchError('ఫోటో Preview చదవలేకపోయాము. మళ్లీ Selfie తీసుకోండి.');};reader.readAsDataURL(file);}else setAttendanceSelfiePreview('');}} style={{display:'block',width:'100%',padding:10,border:'1px solid #d5dfed',borderRadius:9,background:'#fff',marginBottom:10}} />
+              <p style={{fontSize:11,color:'#667085',lineHeight:1.55,margin:'0 0 8px'}}>కెమెరాలో ఫోటో తీసిన తర్వాత ✓ / Save / Done నొక్కి తిరిగి ఈ పేజీకి రండి. Preview కనిపించిన తర్వాత మాత్రమే Check-In చేయండి. కెమెరా Preview ఇవ్వకపోతే Gallery నుంచి తీసిన JPG ఫోటో ఎంచుకోవచ్చు.</p>
+              <input id="dkAttendanceSelfieInput" type="file" accept="image/jpeg,image/png,image/webp" capture="user" onChange={e=>{const file=e.currentTarget.files?.[0]||null;setAttendancePunchError('');setAttendancePunchNotice('');if(!file){setAttendanceSelfieFile(null);setAttendanceSelfiePreview('');return;}setAttendanceSelfieFile(file);try{const previewUrl=URL.createObjectURL(file);setAttendanceSelfiePreview(previewUrl);}catch(previewError){setAttendanceSelfiePreview('');setAttendancePunchError('ఫోటో Preview చూపించలేకపోయాము. Gallery నుంచి JPG ఫోటో ఎంచుకుని ప్రయత్నించండి.');}}} style={{display:'block',width:'100%',padding:10,border:'1px solid #d5dfed',borderRadius:9,background:'#fff',marginBottom:10}} />
               {attendanceSelfieFile&&<div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',padding:10,border:'1px solid #b8e2c8',borderRadius:10,background:'#f0fff5',marginBottom:10}}>{attendanceSelfiePreview&&<img src={attendanceSelfiePreview} alt="Selected attendance selfie preview" style={{width:88,height:88,objectFit:'cover',borderRadius:9,border:'1px solid #cbd5e1'}}/>}<div style={{flex:'1 1 150px',minWidth:0}}><b style={{display:'block',color:'#16803c',fontSize:12}}>Selfie ఎంపిక అయింది ✓</b><small style={{display:'block',color:'#475467',overflowWrap:'anywhere',marginTop:4}}>{attendanceSelfieFile.name} · {(attendanceSelfieFile.size/1024/1024).toFixed(2)} MB</small><button type="button" onClick={()=>{setAttendanceSelfieFile(null);setAttendanceSelfiePreview('');const el=document.getElementById('dkAttendanceSelfieInput');if(el)el.value='';}} style={{...btn,background:'#e8eef7',color:'#344054',padding:'6px 10px',marginTop:7}}>మళ్లీ Selfie తీసుకోండి</button></div></div>}
               {!attendanceSelfieFile&&<p style={{fontSize:11,color:'#b54708',margin:'0 0 10px'}}>ఇంకా ఫోటో ఎంపిక కాలేదు. కెమెరాలో ఫోటో తీసిన తర్వాత ✓ / Use Photo నొక్కి తిరిగి ఈ పేజీకి రండి.</p>}
               <div style={{display:'flex',gap:9,flexWrap:'wrap'}}>
