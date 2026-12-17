@@ -982,13 +982,23 @@
       meta.textContent=(item.employee_code || 'No Employee ID')+' · Role: '+(item.role || 'Not assigned');
       const status=document.createElement('span'); status.className='employee-status'+(String(item.status||'').toLowerCase()!=='active'?' inactive':'');
       status.textContent=item.status || 'Status not set';
+      const selfieBox=document.createElement('label');
+      selfieBox.style.cssText='display:flex;align-items:center;gap:9px;margin-top:11px;padding:10px;border:1px solid #d7e4f5;border-radius:9px;background:#f6f9ff;font-size:12px;font-weight:700;color:#174b91;';
+      const selfieToggle=document.createElement('input'); selfieToggle.type='checkbox'; selfieToggle.checked=item.hourly_selfie_tracking===true; selfieToggle.style.cssText='width:17px;height:17px;accent-color:#1765e8;';
+      const selfieText=document.createElement('span'); selfieText.textContent='Hourly Selfie Tracking';
+      selfieBox.append(selfieToggle,selfieText);
+      const saveSelfie=document.createElement('button'); saveSelfie.type='button'; saveSelfie.className='employee-btn'; saveSelfie.textContent='Save Selfie Setting'; saveSelfie.style.cssText='margin-top:7px;width:100%;font-size:11px;padding:8px;';
+      saveSelfie.addEventListener('click',function(){
+        saveSelfie.disabled=true; saveSelfie.textContent='Saving…';
+        sendToApp('DK_UPDATE_EMPLOYEE_SELFIE_SETTING',{employeeCode:item.employee_code,enabled:selfieToggle.checked});
+      });
       const actions=document.createElement('div'); actions.className='employee-card-actions';
       const editRole=document.createElement('button'); editRole.type='button'; editRole.className='employee-btn secondary'; editRole.textContent='✎ Edit Role & Permissions';
       editRole.addEventListener('click',function(){ sendToApp('DK_OPEN_EMPLOYEE_PERMISSIONS',{employeeId:item.id}); });
       const reset=document.createElement('button'); reset.type='button'; reset.className='employee-btn secondary'; reset.textContent='🔐 Reset Password';
       reset.addEventListener('click',function(){ openPasswordReset(item); });
       actions.append(editRole,reset);
-      card.append(name,meta,status,actions); employeeList.append(card);
+      card.append(name,meta,status,selfieBox,saveSelfie,actions); employeeList.append(card);
     });
   }
   if(employeeSearch) employeeSearch.addEventListener('input', function(){ renderEmployees(employeeRecords); });
@@ -1221,6 +1231,18 @@
     if(msg.type==='DK_DELETE_SERVICE_CENTER_RESULT'){
       if(msg.success){serviceCenterMessage.textContent='✓ Service Center Delete అయింది.';resetServiceCenterForm();loadServiceCenters();}
       else serviceCenterMessage.textContent='Delete కాలేదు: '+(msg.error||'Unknown error');
+    }
+    if(msg.type==='DK_UPDATE_EMPLOYEE_SELFIE_SETTING_RESULT'){
+      const saveButtons=employeeList.querySelectorAll('.employee-record button');
+      saveButtons.forEach(function(button){if(button.textContent==='Saving…'){button.disabled=false;button.textContent='Save Selfie Setting';}});
+      if(msg.success){
+        const employee=employeeRecords.find(function(item){return String(item.employee_code||'').toUpperCase()===String(msg.data?.employeeCode||'').toUpperCase();});
+        if(employee) employee.hourly_selfie_tracking=msg.data.enabled;
+        employeeListMessage.textContent='✓ '+msg.data.employeeCode+' · Hourly Selfie Tracking '+(msg.data.enabled?'ON':'OFF')+' గా Save అయింది.';
+        renderEmployees(employeeRecords);
+      } else {
+        employeeListMessage.textContent='Setting Save కాలేదు: '+(msg.error||'Unknown error');
+      }
     }
     if(msg.type==='DK_LIST_EMPLOYEES_RESULT'){
       if(msg.success){
