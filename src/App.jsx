@@ -4708,7 +4708,7 @@ export default function App() {
         try {
           const { data, error } = await supabase
             .from('employees')
-            .select('id,employee_code,full_name,role,status,hourly_selfie_tracking')
+            .select('id,employee_code,full_name,role,status,hourly_selfie_tracking,default_duty_type,duty_type_override,duty_type_override_date')
             .order('full_name', { ascending: true });
           if (error) throw error;
           dashboardFrame.current?.contentWindow?.postMessage({
@@ -4725,6 +4725,25 @@ export default function App() {
             error: error.message || 'Employee list load failed'
           }, window.location.origin);
         }
+        return;
+      }
+
+      if (request.type === 'DK_UPDATE_EMPLOYEE_DUTY_TYPE') {
+        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_UPDATE_EMPLOYEE_DUTY_TYPE_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
+        if (!session || !profileState.admin) { reply(false,null,'Admin అనుమతి అవసరం.'); return; }
+        try {
+          const employeeCode=String(request.payload?.employeeCode||'').trim().toUpperCase();
+          const dutyType=String(request.payload?.dutyType||'').trim().toLowerCase();
+          const overrideDate=request.payload?.overrideDate || null;
+          if (!employeeCode) throw new Error('Employee ID అవసరం.');
+          if (!['store','field'].includes(dutyType)) throw new Error('Duty Type Store లేదా Field మాత్రమే ఉండాలి.');
+          const {data,error}=await supabase.rpc('admin_set_employee_duty_type',{
+            p_employee_code:employeeCode,p_duty_type:dutyType,p_override_date:overrideDate
+          });
+          if(error) throw error;
+          if(data!==true) throw new Error('Duty Type Update కాలేదు. SQL Migration అమలు చేశారా తనిఖీ చేయండి.');
+          reply(true,{employeeCode,dutyType,overrideDate},null);
+        } catch(error) { reply(false,null,error.message||'Duty Type Update కాలేదు.'); }
         return;
       }
 
