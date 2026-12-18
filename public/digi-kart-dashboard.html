@@ -992,13 +992,28 @@
         saveSelfie.disabled=true; saveSelfie.textContent='Saving…';
         sendToApp('DK_UPDATE_EMPLOYEE_SELFIE_SETTING',{employeeCode:item.employee_code,enabled:selfieToggle.checked});
       });
+      const dutyBox=document.createElement('div');
+      dutyBox.style.cssText='margin-top:10px;padding:11px;border:1px solid #d8e5d8;border-radius:9px;background:#f6fbf6;';
+      const dutyTitle=document.createElement('div'); dutyTitle.textContent='Employee Duty Type'; dutyTitle.style.cssText='font-size:12px;font-weight:800;color:#17623a;margin-bottom:7px;';
+      const dutySelect=document.createElement('select'); dutySelect.style.cssText='width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:7px;margin-bottom:7px;';
+      [['store','Store Duty (GPS only)'],['field','Field Duty (GPS + Hourly Selfie)']].forEach(function(opt){const o=document.createElement('option');o.value=opt[0];o.textContent=opt[1];dutySelect.append(o);});
+      dutySelect.value=item.default_duty_type==='field'?'field':'store';
+      const overrideLabel=document.createElement('label'); overrideLabel.textContent='ఈ రోజు మాత్రమే మార్చాలంటే తేదీ ఎంచుకోండి'; overrideLabel.style.cssText='display:block;font-size:11px;color:#475467;margin:3px 0 5px;';
+      const overrideDate=document.createElement('input'); overrideDate.type='date'; overrideDate.value=item.duty_type_override_date||new Date().toISOString().slice(0,10); overrideDate.style.cssText='width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:7px;margin-bottom:7px;box-sizing:border-box;';
+      const dutyButtons=document.createElement('div'); dutyButtons.style.cssText='display:flex;gap:7px;';
+      const saveDefault=document.createElement('button'); saveDefault.type='button'; saveDefault.className='employee-btn'; saveDefault.textContent='Save Default Duty'; saveDefault.style.cssText='flex:1;font-size:11px;padding:8px;';
+      saveDefault.addEventListener('click',function(){saveDefault.disabled=true;saveDefault.textContent='Saving…';sendToApp('DK_UPDATE_EMPLOYEE_DUTY_TYPE',{employeeCode:item.employee_code,dutyType:dutySelect.value,overrideDate:null});});
+      const saveDay=document.createElement('button'); saveDay.type='button'; saveDay.className='employee-btn secondary'; saveDay.textContent='Save Date Override'; saveDay.style.cssText='flex:1;font-size:11px;padding:8px;';
+      saveDay.addEventListener('click',function(){if(!overrideDate.value){alert('తేదీ ఎంచుకోండి');return;}saveDay.disabled=true;saveDay.textContent='Saving…';sendToApp('DK_UPDATE_EMPLOYEE_DUTY_TYPE',{employeeCode:item.employee_code,dutyType:dutySelect.value,overrideDate:overrideDate.value});});
+      dutyButtons.append(saveDefault,saveDay);
+      dutyBox.append(dutyTitle,dutySelect,overrideLabel,overrideDate,dutyButtons);
       const actions=document.createElement('div'); actions.className='employee-card-actions';
       const editRole=document.createElement('button'); editRole.type='button'; editRole.className='employee-btn secondary'; editRole.textContent='✎ Edit Role & Permissions';
       editRole.addEventListener('click',function(){ sendToApp('DK_OPEN_EMPLOYEE_PERMISSIONS',{employeeId:item.id}); });
       const reset=document.createElement('button'); reset.type='button'; reset.className='employee-btn secondary'; reset.textContent='🔐 Reset Password';
       reset.addEventListener('click',function(){ openPasswordReset(item); });
       actions.append(editRole,reset);
-      card.append(name,meta,status,selfieBox,saveSelfie,actions); employeeList.append(card);
+      card.append(name,meta,status,selfieBox,saveSelfie,dutyBox,actions); employeeList.append(card);
     });
   }
   if(employeeSearch) employeeSearch.addEventListener('input', function(){ renderEmployees(employeeRecords); });
@@ -1243,6 +1258,18 @@
       } else {
         employeeListMessage.textContent='Setting Save కాలేదు: '+(msg.error||'Unknown error');
       }
+    }
+    if(msg.type==='DK_UPDATE_EMPLOYEE_DUTY_TYPE_RESULT'){
+      employeeList.querySelectorAll('.employee-record button').forEach(function(button){if(button.textContent==='Saving…'){button.disabled=false;button.textContent=button.classList.contains('secondary')?'Save Date Override':'Save Default Duty';}});
+      if(msg.success){
+        const employee=employeeRecords.find(function(item){return String(item.employee_code||'').toUpperCase()===String(msg.data?.employeeCode||'').toUpperCase();});
+        if(employee){
+          if(msg.data.overrideDate){employee.duty_type_override=msg.data.dutyType;employee.duty_type_override_date=msg.data.overrideDate;}
+          else {employee.default_duty_type=msg.data.dutyType;employee.duty_type_override=null;employee.duty_type_override_date=null;}
+        }
+        employeeListMessage.textContent='✓ '+msg.data.employeeCode+' · Duty Type '+msg.data.dutyType.toUpperCase()+(msg.data.overrideDate?' · '+msg.data.overrideDate+' రోజుకు':' · Default')+' గా Save అయింది.';
+        renderEmployees(employeeRecords);
+      } else employeeListMessage.textContent='Duty Type Save కాలేదు: '+(msg.error||'Unknown error');
     }
     if(msg.type==='DK_LIST_EMPLOYEES_RESULT'){
       if(msg.success){
