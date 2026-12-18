@@ -158,6 +158,25 @@
 
 /* Attendance & Salary Admin */
 .attendance-salary-view{display:none;padding:26px 28px 90px}.attendance-salary-view.show{display:block}.as-toolbar{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:14px 0}.as-toolbar label{display:grid;gap:5px;font-size:12px;font-weight:750}.as-toolbar input,.as-toolbar select,.as-form input,.as-form select,.as-form textarea{padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;min-width:130px}.as-btn{border:0;border-radius:9px;padding:10px 14px;background:#1765e8;color:#fff;font-weight:800;cursor:pointer}.as-btn.secondary{background:#edf3ff;color:#174b91}.as-btn.warn{background:#fff0f0;color:#a12626}.as-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.as-table-wrap{overflow:auto}.as-table{width:100%;border-collapse:collapse;font-size:12px}.as-table th,.as-table td{padding:9px;border-bottom:1px solid #edf1f6;text-align:left;white-space:nowrap}.as-table th{background:#f6f8fc;color:#53627b}.as-status{padding:10px;border-radius:9px;background:#eef5ff;color:#174b83;margin:9px 0;font-size:12px}.as-status.error{background:#fff0f0;color:#a12626}.as-setting{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.as-form{display:grid;gap:7px}.as-form label{font-size:12px;font-weight:750}.as-form button{justify-self:start}@media(max-width:800px){.attendance-salary-view{padding:18px 12px 90px}.as-grid{grid-template-columns:1fr}}
+
+/* Employee Management refresh */
+.employee-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0 18px}
+.employee-summary-card{background:linear-gradient(145deg,#fff,#f7faff);border:1px solid #e1eaf5;border-radius:14px;padding:14px;box-shadow:0 5px 18px #17365c0a}
+.employee-summary-card .sum-label{font-size:11px;color:#718096;font-weight:700}
+.employee-summary-card .sum-value{font-size:25px;line-height:1.25;font-weight:800;color:#183b70;margin-top:5px}
+.employee-summary-card .sum-note{font-size:10px;color:#8290a4;margin-top:3px}
+.employee-record{position:relative;padding:16px;border-radius:15px;box-shadow:0 5px 18px #18365c0d}
+.employee-record .employee-record-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.employee-record .employee-duty-pill{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border-radius:20px;font-size:10px;font-weight:800;white-space:nowrap;background:#eaf2ff;color:#2456a0}
+.employee-record .employee-duty-pill.field{background:#e9f8ef;color:#187044}
+.employee-record .employee-status{margin-top:8px}
+.employee-record .employee-section-label{font-size:10px;letter-spacing:.04em;text-transform:uppercase;font-weight:800;color:#75849a;margin:13px 0 6px}
+.employee-record .employee-control-panel{background:#f8fafd;border:1px solid #e5ebf3;border-radius:11px;padding:11px;margin-top:12px}
+.employee-record .employee-control-row{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px;color:#34445c;margin:6px 0}
+.employee-record .employee-control-state{font-weight:800;color:#16804c}
+.employee-record .employee-control-state.off{color:#9b5b17}
+@media(max-width:850px){.employee-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.employee-summary-card{padding:11px}.employee-summary-card .sum-value{font-size:21px}}
 </style>
 </head>
 <body><div class="app">
@@ -967,6 +986,23 @@
       return [item.employee_code,item.full_name,item.role,item.status].some(function(v){ return String(v||'').toLowerCase().includes(q); });
     });
     employeeList.innerHTML = '';
+    let summary=document.getElementById('employeeDutySummary');
+    if(!summary){
+      summary=document.createElement('div');
+      summary.id='employeeDutySummary';
+      summary.className='employee-summary';
+      employeeList.parentNode.insertBefore(summary,employeeList);
+    }
+    const activeEmployees=employeeRecords.filter(function(x){return String(x.status||'active').toLowerCase()==='active';});
+    const fieldCount=activeEmployees.filter(function(x){return (x.duty_type_override && x.duty_type_override_date===new Date().toISOString().slice(0,10) ? x.duty_type_override : x.default_duty_type)==='field';}).length;
+    const selfieCount=activeEmployees.filter(function(x){return x.hourly_selfie_tracking===true;}).length;
+    const storeCount=Math.max(0,activeEmployees.length-fieldCount);
+    summary.innerHTML=[
+      ['Total Employees',activeEmployees.length,'Active employee accounts'],
+      ['Field Duty Today',fieldCount,'Based on saved duty type'],
+      ['Store Duty Today',storeCount,'Based on saved duty type'],
+      ['Hourly Selfie ON',selfieCount,'Admin-enabled settings']
+    ].map(function(x){return '<div class="employee-summary-card"><div class="sum-label">'+x[0]+'</div><div class="sum-value">'+x[1]+'</div><div class="sum-note">'+x[2]+'</div></div>';}).join('');
     if(!filtered.length){
       employeeList.className = 'employee-empty';
       employeeList.innerHTML = employeeRecords.length
@@ -977,11 +1013,29 @@
     employeeList.className = 'employee-list';
     filtered.forEach(function(item){
       const card=document.createElement('article'); card.className='employee-record';
+      const head=document.createElement('div'); head.className='employee-record-head';
+      const identity=document.createElement('div');
       const name=document.createElement('strong'); name.textContent=item.full_name || 'Name not set';
       const meta=document.createElement('div'); meta.className='employee-meta';
       meta.textContent=(item.employee_code || 'No Employee ID')+' · Role: '+(item.role || 'Not assigned');
+      identity.append(name,meta);
+      const todayKey=new Date().toISOString().slice(0,10);
+      const todayDuty=(item.duty_type_override && item.duty_type_override_date===todayKey)?item.duty_type_override:(item.default_duty_type||'store');
+      const dutyPill=document.createElement('span'); dutyPill.className='employee-duty-pill'+(todayDuty==='field'?' field':''); dutyPill.textContent=todayDuty==='field'?'FIELD DUTY':'STORE DUTY';
+      head.append(identity,dutyPill);
       const status=document.createElement('span'); status.className='employee-status'+(String(item.status||'').toLowerCase()!=='active'?' inactive':'');
       status.textContent=item.status || 'Status not set';
+      const controlPanel=document.createElement('div'); controlPanel.className='employee-control-panel';
+      const controlLabel=document.createElement('div'); controlLabel.className='employee-section-label'; controlLabel.textContent='Today’s Tracking Controls';
+      const gpsRow=document.createElement('div'); gpsRow.className='employee-control-row';
+      const gpsName=document.createElement('span'); gpsName.textContent='GPS route tracking';
+      const gpsState=document.createElement('span'); gpsState.className='employee-control-state off'; gpsState.textContent=todayDuty==='field'?'Field GPS · Integration pending':'Store location · Integration pending';
+      gpsRow.append(gpsName,gpsState);
+      const selfieRow=document.createElement('div'); selfieRow.className='employee-control-row';
+      const selfieName=document.createElement('span'); selfieName.textContent='Hourly Selfie';
+      const selfieState=document.createElement('span'); selfieState.className='employee-control-state'+(item.hourly_selfie_tracking===true?'':' off'); selfieState.textContent=item.hourly_selfie_tracking===true?'ON':'OFF';
+      selfieRow.append(selfieName,selfieState);
+      controlPanel.append(controlLabel,gpsRow,selfieRow);
       const selfieBox=document.createElement('label');
       selfieBox.style.cssText='display:flex;align-items:center;gap:9px;margin-top:11px;padding:10px;border:1px solid #d7e4f5;border-radius:9px;background:#f6f9ff;font-size:12px;font-weight:700;color:#174b91;';
       const selfieToggle=document.createElement('input'); selfieToggle.type='checkbox'; selfieToggle.checked=item.hourly_selfie_tracking===true; selfieToggle.style.cssText='width:17px;height:17px;accent-color:#1765e8;';
@@ -994,7 +1048,7 @@
       });
       const dutyBox=document.createElement('div');
       dutyBox.style.cssText='margin-top:10px;padding:11px;border:1px solid #d8e5d8;border-radius:9px;background:#f6fbf6;';
-      const dutyTitle=document.createElement('div'); dutyTitle.textContent='Employee Duty Type'; dutyTitle.style.cssText='font-size:12px;font-weight:800;color:#17623a;margin-bottom:7px;';
+      const dutyTitle=document.createElement('div'); dutyTitle.textContent='Duty Type Settings'; dutyTitle.style.cssText='font-size:12px;font-weight:800;color:#17623a;margin-bottom:7px;';
       const dutySelect=document.createElement('select'); dutySelect.style.cssText='width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:7px;margin-bottom:7px;';
       [['store','Store Duty (GPS only)'],['field','Field Duty (GPS + Hourly Selfie)']].forEach(function(opt){const o=document.createElement('option');o.value=opt[0];o.textContent=opt[1];dutySelect.append(o);});
       dutySelect.value=item.default_duty_type==='field'?'field':'store';
@@ -1013,7 +1067,7 @@
       const reset=document.createElement('button'); reset.type='button'; reset.className='employee-btn secondary'; reset.textContent='🔐 Reset Password';
       reset.addEventListener('click',function(){ openPasswordReset(item); });
       actions.append(editRole,reset);
-      card.append(name,meta,status,selfieBox,saveSelfie,dutyBox,actions); employeeList.append(card);
+      card.append(head,status,controlPanel,selfieBox,saveSelfie,dutyBox,actions); employeeList.append(card);
     });
   }
   if(employeeSearch) employeeSearch.addEventListener('input', function(){ renderEmployees(employeeRecords); });
