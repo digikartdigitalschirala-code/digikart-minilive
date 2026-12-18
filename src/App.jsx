@@ -4141,7 +4141,7 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY'];
       if (!supported.includes(request.type)) return;
 
 
@@ -4916,6 +4916,21 @@ export default function App() {
           reply(true, { employeeCode, enabled: request.payload?.enabled === true }, null);
         } catch (error) { reply(false, null, error.message || 'Hourly Selfie Setting Update కాలేదు.'); }
         return;
+      }
+
+      if (['DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE'].includes(request.type)) {
+        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:request.type==='DK_HR_LIST_STORES'?'DK_HR_LIST_STORES_RESULT':'DK_HR_STORE_MUTATION_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
+        if(!session||!profileState.admin){reply(false,null,'Admin అనుమతి అవసరం.');return;}
+        try {
+          if(request.type==='DK_HR_LIST_STORES'){const {data,error}=await supabase.from('dk_store_locations').select('*').order('is_default',{ascending:false}).order('store_name');if(error)throw error;reply(true,data||[],null);return;}
+          if(request.type==='DK_HR_DEACTIVATE_STORE'){const {error}=await supabase.from('dk_store_locations').update({is_active:false,updated_at:new Date().toISOString()}).eq('id',request.payload?.id);if(error)throw error;reply(true,{id:request.payload?.id},null);return;}
+          const p=request.payload||{};if(!p.storeName||!p.googleMapsUrl)throw new Error('Store Name మరియు Google Maps Link తప్పనిసరి.');
+          if(!Number.isFinite(Number(p.latitude))||Math.abs(Number(p.latitude))>90||!Number.isFinite(Number(p.longitude))||Math.abs(Number(p.longitude))>180)throw new Error('Latitude / Longitude సరైనవి కావు.');
+          if(!Number.isInteger(Number(p.radiusMeters))||Number(p.radiusMeters)<20||Number(p.radiusMeters)>1000)throw new Error('GPS Radius 20–1000 మీటర్ల మధ్య ఉండాలి.');
+          if(p.isDefault){const {error:clearError}=await supabase.from('dk_store_locations').update({is_default:false,updated_at:new Date().toISOString()}).neq('id',p.id||'00000000-0000-0000-0000-000000000000');if(clearError)throw clearError;}
+          const row={store_name:String(p.storeName).trim(),google_maps_url:String(p.googleMapsUrl).trim(),latitude:Number(p.latitude),longitude:Number(p.longitude),radius_meters:Number(p.radiusMeters),is_default:p.isDefault===true,is_active:p.isActive===true,updated_at:new Date().toISOString()};
+          const q=p.id?supabase.from('dk_store_locations').update(row).eq('id',p.id):supabase.from('dk_store_locations').insert(row);const {data,error}=await q.select().single();if(error)throw error;reply(true,data,null);
+        } catch(error){reply(false,null,error.message||'Store Location operation failed.');}return;
       }
 
       if (request.type !== 'DK_CREATE_EMPLOYEE') return;
