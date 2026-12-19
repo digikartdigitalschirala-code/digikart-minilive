@@ -156,6 +156,11 @@
 }
 
 
+/* Unified HR workspace tabs */
+.hr-unified-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:10px 0 16px;margin-bottom:14px;border-bottom:1px solid #e5eaf2}
+.hr-unified-tab{border:1px solid #d6dfec;background:#f4f7fb;color:#29415f;border-radius:9px;padding:10px 14px;font-weight:700;cursor:pointer}
+.hr-unified-tab.active{background:#1765e8;border-color:#1765e8;color:#fff}
+#employeeView.hr-tab-content-hidden{display:none!important}
 /* Attendance & Salary Admin */
 .attendance-salary-view{display:none;padding:26px 28px 90px}.attendance-salary-view.show{display:block}.as-toolbar{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:14px 0}.as-toolbar label{display:grid;gap:5px;font-size:12px;font-weight:750}.as-toolbar input,.as-toolbar select,.as-form input,.as-form select,.as-form textarea{padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;min-width:130px}.as-btn{border:0;border-radius:9px;padding:10px 14px;background:#1765e8;color:#fff;font-weight:800;cursor:pointer}.as-btn.secondary{background:#edf3ff;color:#174b91}.as-btn.warn{background:#fff0f0;color:#a12626}.as-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.as-table-wrap{overflow:auto}.as-table{width:100%;border-collapse:collapse;font-size:12px}.as-table th,.as-table td{padding:9px;border-bottom:1px solid #edf1f6;text-align:left;white-space:nowrap}.as-table th{background:#f6f8fc;color:#53627b}.as-status{padding:10px;border-radius:9px;background:#eef5ff;color:#174b83;margin:9px 0;font-size:12px}.as-status.error{background:#fff0f0;color:#a12626}.as-setting{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.as-form{display:grid;gap:7px}.as-form label{font-size:12px;font-weight:750}.as-form button{justify-self:start}@media(max-width:800px){.attendance-salary-view{padding:18px 12px 90px}.as-grid{grid-template-columns:1fr}}
 
@@ -509,6 +514,11 @@
 </section>
 
 <section class="employee-view" id="employeeView" aria-label="Employee Management">
+ <div class="hr-unified-tabs" role="tablist" aria-label="HR Management Sections">
+  <button type="button" class="hr-unified-tab" data-hr-tab="employees">👥 Employee Management</button>
+  <button type="button" class="hr-unified-tab" data-hr-tab="attendance">🗓 Attendance &amp; Salary</button>
+  <button type="button" class="hr-unified-tab" data-hr-tab="gps">📍 GPS &amp; Selfie History</button>
+</div>
   <div class="employee-head">
     <div>
       <h2>♟ Employee Management</h2>
@@ -612,6 +622,11 @@
 
 <!-- Admin standalone pages are kept inside .main to share the same topbar and content origin. -->
 <section class="attendance-salary-view" id="attendanceSalaryView" aria-label="Attendance and Salary">
+ <div class="hr-unified-tabs" role="tablist" aria-label="HR Management Sections">
+  <button type="button" class="hr-unified-tab" data-hr-tab="employees">👥 Employee Management</button>
+  <button type="button" class="hr-unified-tab" data-hr-tab="attendance">🗓 Attendance &amp; Salary</button>
+  <button type="button" class="hr-unified-tab" data-hr-tab="gps">📍 GPS &amp; Selfie History</button>
+</div>
  <div class="employee-head"><div><h2>Attendance & Salary</h2><p>Employee-wise attendance, monthly payroll, penalties and payment approvals</p></div><button class="as-btn secondary" id="asRefresh">↻ Refresh Data</button></div>
  <div class="as-toolbar"><label>Payroll Month<input type="month" id="asMonth"></label><button class="as-btn" id="asLoad">Load Attendance</button><button class="as-btn" id="asGenerate">Generate Salary Sheet</button><button class="as-btn secondary" id="asLoadSalary">Load Salary Records</button></div>
  <div class="employee-panel" style="margin-top:12px"><h3>Select Employee</h3><p class="sub">Active Employee List నుంచి ఉద్యోగిని ఎంచుకోండి. ఎంపిక చేసిన ఉద్యోగి Attendance, Salary, Penalty వివరాలు మాత్రమే క్రింద కనిపిస్తాయి.</p><div class="as-setting"><label style="flex:1;min-width:260px">Employee Name / ID<select id="asEmployeeSelect" aria-label="Select employee"><option value="">ముందుగా Employee List Load చేయండి</option></select></label><button class="as-btn secondary" type="button" id="asClearEmployeeSelect">Clear Selection</button></div><div class="admin-status" id="asEmployeeFilterStatus">Employee‌ను ఎంచుకున్న తర్వాత మాత్రమే అతని రికార్డులు కనిపిస్తాయి.</div></div>
@@ -951,7 +966,8 @@
   function showPage(page){
     if(!dashboard || !employees || !reopens || !serviceCenterView || !productAdminView || !notificationAdminView || !teamChatAdminView || !menuSettingsView || !dataManagementView || !offersAdminView || !offerCatalogAdminView || !auctionAdminView || !attendanceSalaryView || !leadHistoryView || !incentiveApprovalView) return;
     dashboard.style.display = page === 'dashboard' ? '' : 'none';
-    employees.classList.toggle('show', page === 'employees');
+    employees.classList.toggle('show', page === 'employees' || page === 'attendance');
+    employees.classList.toggle('hr-tab-content-hidden', page === 'attendance');
     reopens.classList.toggle('show', page === 'reopens');
     serviceCenterView.classList.toggle('show', page === 'service-centers');
     productAdminView.classList.toggle('show', page === 'products');
@@ -973,6 +989,7 @@
     // Remember the current Admin section for this browser tab.
     // A fresh tab/session defaults to Dashboard after the parent app login.
     try { sessionStorage.setItem('dk_admin_dashboard_last_page', page); } catch (e) {}
+    refreshHrUnifiedTabs();
     if(page !== 'dashboard') window.scrollTo(0,0);
     if(page === 'reopens') loadReopens();
     if(page === 'service-centers') loadServiceCenters();
@@ -991,6 +1008,22 @@
     if(page === 'incentives') requestPerformance();
   }
 
+  document.querySelectorAll('[data-hr-tab]').forEach(function(tab){
+    tab.addEventListener('click',function(){
+      const target=tab.getAttribute('data-hr-tab');
+      if(target==='employees') showPage('employees');
+      else if(target==='attendance') showPage('attendance');
+      else if(target==='gps') { showPage('employees'); const history=document.getElementById('hrSelfieHistoryList'); if(history) history.scrollIntoView({behavior:'smooth',block:'start'}); }
+    });
+  });
+  function refreshHrUnifiedTabs(){
+    const current=sessionStorage.getItem('dk_admin_dashboard_last_page')||'employees';
+    document.querySelectorAll('[data-hr-tab]').forEach(tab=>{
+      const target=tab.getAttribute('data-hr-tab');
+      tab.classList.toggle('active',(target==='employees'&&current==='employees')||(target==='attendance'&&current==='attendance')||(target==='gps'&&current==='employees'));
+      tab.setAttribute('aria-selected',String(tab.classList.contains('active')));
+    });
+  }
   function openMobileAdminMenu(){
     const sidebar=document.querySelector('.sidebar');
     const backdrop=document.getElementById('mobileMenuBackdrop');
