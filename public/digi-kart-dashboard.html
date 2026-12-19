@@ -1255,13 +1255,25 @@
       saveDay.addEventListener('click',function(){if(!overrideDate.value){alert('తేదీ ఎంచుకోండి');return;}saveDay.disabled=true;saveDay.textContent='Saving…';sendToApp('DK_UPDATE_EMPLOYEE_DUTY_TYPE',{employeeCode:item.employee_code,dutyType:dutySelect.value,overrideDate:overrideDate.value});});
       dutyButtons.append(saveDefault,saveDay);
       dutyBox.append(dutyTitle,dutySelect,overrideLabel,overrideDate,dutyButtons);
+      const hrPayBox=document.createElement('div');hrPayBox.className='employee-control-box';hrPayBox.style.cssText='margin-top:9px;padding:10px;border:1px solid #dbe5f0;border-radius:10px;background:#f8fbff;';
+      const hrPayTitle=node('strong','','⏰ Duty Timings & Monthly Salary');hrPayTitle.style.cssText='display:block;margin-bottom:8px;font-size:12px;color:#27415f;';
+      const hrPayGrid=document.createElement('div');hrPayGrid.style.cssText='display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;';
+      function makeHrInput(labelText,type,value){const wrap=document.createElement('label');wrap.style.cssText='display:flex;flex-direction:column;gap:4px;font-size:10px;color:#53657b;';wrap.textContent=labelText;const input=document.createElement('input');input.type=type;input.value=value;input.style.cssText='width:100%;min-width:0;box-sizing:border-box;padding:7px;border:1px solid #cbd5e1;border-radius:7px;font-size:12px;';wrap.append(input);return input;}
+      const dutyStartInput=makeHrInput('Duty Start','time',String(item.duty_start_time||'09:00').slice(0,5));
+      const dutyEndInput=makeHrInput('Duty End','time',String(item.duty_end_time||'18:00').slice(0,5));
+      const monthlySalaryInput=makeHrInput('Monthly Salary (₹)','number',String(item.monthly_salary??0));monthlySalaryInput.min='0';monthlySalaryInput.step='1';
+      hrPayGrid.append(dutyStartInput,dutyEndInput,monthlySalaryInput);
+      const saveHrPay=document.createElement('button');saveHrPay.type='button';saveHrPay.className='employee-btn';saveHrPay.textContent='Save Duty Timing & Salary';saveHrPay.style.cssText='width:100%;margin-top:8px;font-size:11px;';
+      saveHrPay.addEventListener('click',function(){if(!dutyStartInput.value||!dutyEndInput.value||monthlySalaryInput.value===''){alert('Duty Start, Duty End, Monthly Salary వివరాలు నమోదు చేయండి.');return;}saveHrPay.disabled=true;saveHrPay.textContent='Saving…';sendToApp('DK_UPDATE_EMPLOYEE_HR_SETTINGS',{employeeCode:item.employee_code,dutyStartTime:dutyStartInput.value,dutyEndTime:dutyEndInput.value,monthlySalary:monthlySalaryInput.value});});
+      const hrPayStatus=document.createElement('div');hrPayStatus.className='employee-note';hrPayStatus.style.cssText='margin-top:6px;font-size:10px;';
+      hrPayBox.append(hrPayTitle,hrPayGrid,saveHrPay,hrPayStatus);
       const actions=document.createElement('div'); actions.className='employee-card-actions';
       const editRole=document.createElement('button'); editRole.type='button'; editRole.className='employee-btn secondary'; editRole.textContent='✎ Edit Role & Permissions';
       editRole.addEventListener('click',function(){ sendToApp('DK_OPEN_EMPLOYEE_PERMISSIONS',{employeeId:item.id}); });
       const reset=document.createElement('button'); reset.type='button'; reset.className='employee-btn secondary'; reset.textContent='🔐 Reset Password';
       reset.addEventListener('click',function(){ openPasswordReset(item); });
       actions.append(editRole,reset);
-      card.append(head,status,controlPanel,selfieBox,saveSelfie,dutyBox,actions); employeeList.append(card);
+      card.append(head,status,controlPanel,selfieBox,saveSelfie,dutyBox,hrPayBox,actions); employeeList.append(card);
     });
   }
   if(employeeSearch) employeeSearch.addEventListener('input', function(){ renderEmployees(employeeRecords); });
@@ -1507,6 +1519,7 @@
         employeeListMessage.textContent='Setting Save కాలేదు: '+(msg.error||'Unknown error');
       }
     }
+    if(msg.type==='DK_UPDATE_EMPLOYEE_HR_SETTINGS_RESULT'){const saving=Array.from(employeeList.querySelectorAll('button')).find(b=>b.textContent==='Saving…');if(saving){saving.disabled=false;saving.textContent='Save Duty Timing & Salary';}if(msg.success){employeeListMessage.textContent='✓ Duty Timing & Monthly Salary Save అయ్యాయి.';loadEmployees();}else{employeeListMessage.textContent='HR Settings Save కాలేదు: '+(msg.error||'Unknown error');}} 
     if(msg.type==='DK_UPDATE_EMPLOYEE_DUTY_TYPE_RESULT'){
       employeeList.querySelectorAll('.employee-record button').forEach(function(button){if(button.textContent==='Saving…'){button.disabled=false;button.textContent=button.classList.contains('secondary')?'Save Date Override':'Save Default Duty';}});
       if(msg.success){
