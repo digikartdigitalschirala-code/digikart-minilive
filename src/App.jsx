@@ -203,6 +203,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [hourlySelfieRequestMessage, setHourlySelfieRequestMessage] = useState('');
   const attendanceVideoRef = useRef(null);
   const attendanceCameraStreamRef = useRef(null);
+  const gpsRouteCaptureInFlightRef = useRef(false);
+  const gpsRouteLastCaptureRef = useRef(0);
   useEffect(() => () => { const stream=attendanceCameraStreamRef.current; if(stream) stream.getTracks().forEach(track=>track.stop()); }, []);
   useEffect(() => {
     if (active !== 'attendance_salary') return;
@@ -216,6 +218,41 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     })();
     return () => { cancelled = true; };
   }, [active]);
+
+  // Field-duty GPS route tracking: one point every 5 minutes while an attendance session is open.
+  // Browser background execution is best-effort; the server validates the active punch and duty type.
+  useEffect(() => {
+    const employee = employeeAttendanceSalary?.employee;
+    const rows = employeeAttendanceSalary?.attendance || [];
+    if (!employee?.id) return;
+    const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
+    const openPunch = rows.find(r => String(r.attendance_date)===today && r.check_in_at && !r.check_out_at);
+    if (!openPunch) return;
+    let stopped = false;
+    const capture = async () => {
+      if (stopped || gpsRouteCaptureInFlightRef.current || !navigator.geolocation) return;
+      const now = Date.now();
+      if (now - gpsRouteLastCaptureRef.current < 4 * 60 * 1000) return;
+      gpsRouteCaptureInFlightRef.current = true;
+      try {
+        const position = await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:25000,maximumAge:0}));
+        if (stopped) return;
+        const {error} = await supabase.rpc('employee_record_gps_route_point',{
+          p_latitude:position.coords.latitude,
+          p_longitude:position.coords.longitude,
+          p_accuracy_m:position.coords.accuracy,
+          p_captured_at:new Date(position.timestamp||Date.now()).toISOString()
+        });
+        if (!error) gpsRouteLastCaptureRef.current = Date.now();
+      } catch (err) {
+        // GPS gaps are intentionally not converted into attendance absence or LOP.
+      } finally { gpsRouteCaptureInFlightRef.current = false; }
+    };
+    const timer = window.setInterval(capture,5*60*1000);
+    const onVisible = () => { if (document.visibilityState==='visible') capture(); };
+    document.addEventListener('visibilitychange',onVisible);
+    return () => { stopped=true; window.clearInterval(timer); document.removeEventListener('visibilitychange',onVisible); };
+  }, [employeeAttendanceSalary?.employee?.id, employeeAttendanceSalary?.attendance]);
 
   const loadHourlySelfieRequests = async () => {
     if (!employeeAttendanceSalary?.employee?.id) return;
@@ -355,6 +392,14 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       const filePath = `${employeeId}/${new Date().toISOString().replace(/[:.]/g,'-')}-${punchType}.${ext}`;
       const {error: uploadError} = await supabase.storage.from('attendance-selfies').upload(filePath, attendanceSelfieFile, {contentType:uploadMime, upsert:false});
       if (uploadError) throw uploadError;
+      // Save the boundary GPS point as the route start/end as well as the attendance punch.
+      if (punchType === 'check_out') {
+        const {error:routeEndError} = await supabase.rpc('employee_record_gps_route_point',{
+          p_latitude:position.coords.latitude,p_longitude:position.coords.longitude,
+          p_accuracy_m:position.coords.accuracy,p_captured_at:new Date(position.timestamp||Date.now()).toISOString()
+        });
+        if (routeEndError) console.warn('Final GPS route point was not saved:',routeEndError.message);
+      }
       const {data, error} = await supabase.rpc('employee_submit_attendance_punch', {
         p_punch_type:punchType,
         p_latitude:position.coords.latitude,
@@ -365,6 +410,14 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       if (error) {
         await supabase.storage.from('attendance-selfies').remove([filePath]);
         throw error;
+      }
+      if (punchType === 'check_in') {
+        const {error:routeStartError} = await supabase.rpc('employee_record_gps_route_point',{
+          p_latitude:position.coords.latitude,p_longitude:position.coords.longitude,
+          p_accuracy_m:position.coords.accuracy,p_captured_at:new Date(position.timestamp||Date.now()).toISOString()
+        });
+        if (routeStartError) console.warn('Initial GPS route point was not saved:',routeStartError.message);
+        gpsRouteLastCaptureRef.current = Date.now();
       }
       setAttendancePunchNotice(`${punchType==='check_in'?'Check-In':'Check-Out'} విజయవంతంగా నమోదు అయింది. GPS దూరం: ${data?.distance_meters ?? '—'} మీటర్లు.`);
       setAttendanceSelfieFile(null);
@@ -4207,7 +4260,7 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_HR_SELFIE_HISTORY','DK_HR_CREATE_SELFIE_REQUEST','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_HR_SELFIE_HISTORY','DK_HR_CREATE_SELFIE_REQUEST','DK_HR_GPS_ROUTE_HISTORY','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY'];
       if (!supported.includes(request.type)) return;
 
 
@@ -5022,6 +5075,22 @@ export default function App() {
           if (data !== true) throw new Error('Setting Update కాలేదు. Employee ID మరియు SQL Migration తనిఖీ చేయండి.');
           reply(true, { employeeCode, enabled: request.payload?.enabled === true }, null);
         } catch (error) { reply(false, null, error.message || 'Hourly Selfie Setting Update కాలేదు.'); }
+        return;
+      }
+
+      if (request.type === 'DK_HR_GPS_ROUTE_HISTORY') {
+        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_HR_GPS_ROUTE_HISTORY_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
+        if(!session||!profileState.admin){reply(false,null,'Admin permission required');return;}
+        try {
+          const p=request.payload||{};
+          const {data,error}=await supabase.rpc('admin_get_employee_gps_route_history',{
+            p_employee_id:p.employeeId||null,
+            p_from_date:p.fromDate||null,
+            p_to_date:p.toDate||null
+          });
+          if(error)throw error;
+          reply(true,Array.isArray(data)?data:(Array.isArray(data?.points)?data.points:[]),null);
+        } catch(error){reply(false,null,error.message||'GPS Route History లోడ్ కాలేదు.');}
         return;
       }
 
