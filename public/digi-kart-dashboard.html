@@ -220,6 +220,27 @@
 .attendance-salary-view #asBack{margin-top:16px}
 @media(max-width:900px){.attendance-salary-view{padding:18px 14px 80px}.attendance-salary-view .as-grid{grid-template-columns:1fr}}
 @media(max-width:560px){.attendance-salary-view{padding:14px 10px 72px}.attendance-salary-view .employee-head h2{font-size:21px}.attendance-salary-view .as-toolbar>*{width:100%}.attendance-salary-view .as-toolbar label input{width:100%}.attendance-salary-view .as-form{grid-template-columns:1fr}.attendance-salary-view .as-form button{grid-column:auto}.attendance-salary-view .employee-panel{padding:14px}.attendance-salary-view .as-setting label{width:100%}.attendance-salary-view #asEmployeeSearch{width:100%;min-width:0}}
+
+/* Premium employee selector control */
+.attendance-salary-view #asEmployeeSelect{
+  display:block;width:100%;min-width:0;min-height:54px;padding:0 52px 0 17px;
+  border:1px solid #cbd8e8;border-radius:12px;background-color:#fff;
+  color:#183657;font-size:15px;font-weight:700;letter-spacing:.1px;
+  box-shadow:0 2px 7px rgba(25,55,90,.06);cursor:pointer;
+  appearance:none;-webkit-appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,#315b88 50%),linear-gradient(135deg,#315b88 50%,transparent 50%),linear-gradient(to right,#e5edf7,#e5edf7);
+  background-position:calc(100% - 22px) 23px,calc(100% - 16px) 23px,calc(100% - 43px) 50%;
+  background-size:6px 6px,6px 6px,1px 26px;background-repeat:no-repeat;
+  transition:border-color .15s,box-shadow .15s;
+}
+.attendance-salary-view #asEmployeeSelect:hover{border-color:#8eadd2;box-shadow:0 3px 10px rgba(25,75,130,.10)}
+.attendance-salary-view #asEmployeeSelect:focus{outline:none;border-color:#2472d5;box-shadow:0 0 0 4px rgba(36,114,213,.14)}
+.attendance-salary-view #asEmployeeSelect option{padding:12px;font-size:14px;font-weight:600;color:#183657}
+.attendance-salary-view #asClearEmployeeSelect{min-height:48px;padding:0 18px;border-radius:11px;white-space:nowrap}
+.attendance-salary-view .as-setting:has(#asEmployeeSelect){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end}
+.attendance-salary-view .as-setting:has(#asEmployeeSelect)>label{display:grid;gap:8px;font-size:12px;font-weight:800;color:#526780}
+.attendance-salary-view #asEmployeeFilterStatus{border:1px solid #e1eaf5;background:#f5f9ff;color:#45617f;border-radius:10px;padding:11px 14px;font-size:12px}
+@media(max-width:560px){.attendance-salary-view .as-setting:has(#asEmployeeSelect){grid-template-columns:1fr}.attendance-salary-view #asClearEmployeeSelect{width:100%}}
 </style>
 </head>
 <body><div class="app">
