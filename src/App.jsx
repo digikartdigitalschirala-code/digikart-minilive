@@ -4277,14 +4277,34 @@ export default function App() {
         try {
           let data = null;
           if (request.type === 'DK_ATTENDANCE_LOAD') {
-            const [emp, att, setting, penalties] = await Promise.all([
-              supabase.from('employees').select('id,employee_code,full_name,joining_date,monthly_salary,status').eq('status','active').order('full_name'),
-              supabase.from('attendance_records').select('id,employee_id,attendance_date,attendance_status,late_minutes,approved_lop,weekly_off_worked,remarks,check_in_at,check_out_at,check_in_selfie_path,check_out_selfie_path,check_in_verified,check_out_verified').gte('attendance_date',monthStart).lte('attendance_date',monthEnd).order('attendance_date'),
+            // Load employee options independently so a missing optional attendance/photo column
+            // cannot leave the Employee selector empty.
+            const {data:employeeRows,error:employeeError} = await supabase
+              .from('employees')
+              .select('id,employee_code,full_name,joining_date,monthly_salary,status')
+              .eq('status','active')
+              .order('full_name');
+            if (employeeError) throw employeeError;
+
+            let attendanceRowsRaw = [];
+            let attendanceWarning = null;
+            let attendanceResult = await supabase.from('attendance_records')
+              .select('id,employee_id,attendance_date,attendance_status,late_minutes,approved_lop,weekly_off_worked,remarks,check_in_at,check_out_at,check_in_selfie_path,check_out_selfie_path,check_in_verified,check_out_verified')
+              .gte('attendance_date',monthStart).lte('attendance_date',monthEnd).order('attendance_date');
+            if (attendanceResult.error) {
+              attendanceWarning = attendanceResult.error.message || 'Attendance details could not be loaded';
+              attendanceResult = await supabase.from('attendance_records')
+                .select('id,employee_id,attendance_date,attendance_status,late_minutes,approved_lop,weekly_off_worked,remarks,check_in_at,check_out_at')
+                .gte('attendance_date',monthStart).lte('attendance_date',monthEnd).order('attendance_date');
+            }
+            if (attendanceResult.error) attendanceWarning = attendanceResult.error.message || attendanceWarning;
+            else attendanceRowsRaw = attendanceResult.data || [];
+
+            const [setting, penalties] = await Promise.all([
               supabase.from('dk_salary_settings').select('id,late_penalty_enabled,late_penalty_amount').eq('id',1).maybeSingle(),
               supabase.from('late_penalty_records').select('id,employee_id,attendance_date,amount,reason,created_at').gte('attendance_date',monthStart).lte('attendance_date',monthEnd).order('created_at',{ascending:false})
             ]);
-            for (const x of [emp,att,setting,penalties]) if (x.error) throw x.error;
-            const attendanceRows = await Promise.all((att.data||[]).map(async row => {
+            const signedAttendanceRows = await Promise.all(attendanceRowsRaw.map(async row => {
               const signed = {};
               for (const [pathKey,urlKey] of [['check_in_selfie_path','check_in_selfie_url'],['check_out_selfie_path','check_out_selfie_url']]) {
                 const path = row[pathKey];
@@ -4295,7 +4315,13 @@ export default function App() {
               }
               return {...row,...signed};
             }));
-            data = {employees:emp.data||[],attendance:attendanceRows,settings:setting.data||{id:1,late_penalty_enabled:false,late_penalty_amount:0},penalties:penalties.data||[]};
+            data = {
+              employees: employeeRows || [],
+              attendance: signedAttendanceRows,
+              settings: setting.data || {id:1,late_penalty_enabled:false,late_penalty_amount:0},
+              penalties: penalties.data || [],
+              warnings: [attendanceWarning, setting.error?.message, penalties.error?.message].filter(Boolean)
+            };
           } else if (request.type === 'DK_ATTENDANCE_SAVE') {
             if (!p.employee_id || !p.attendance_date) throw new Error('Employee మరియు Date తప్పనిసరి.');
             const status = ['present','half_day','absent','week_off'].includes(p.attendance_status) ? p.attendance_status : 'present';
