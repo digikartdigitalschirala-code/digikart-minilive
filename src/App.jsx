@@ -198,6 +198,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [attendancePunchType, setAttendancePunchType] = useState('');
   const [attendanceCameraActive, setAttendanceCameraActive] = useState(false);
   const [attendanceCameraError, setAttendanceCameraError] = useState('');
+  const [hourlySelfieRequests, setHourlySelfieRequests] = useState([]);
+  const [hourlySelfieRequestBusy, setHourlySelfieRequestBusy] = useState(false);
+  const [hourlySelfieRequestMessage, setHourlySelfieRequestMessage] = useState('');
   const attendanceVideoRef = useRef(null);
   const attendanceCameraStreamRef = useRef(null);
   useEffect(() => () => { const stream=attendanceCameraStreamRef.current; if(stream) stream.getTracks().forEach(track=>track.stop()); }, []);
@@ -214,6 +217,57 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     return () => { cancelled = true; };
   }, [active]);
 
+  const loadHourlySelfieRequests = async () => {
+    if (!employeeAttendanceSalary?.employee?.id) return;
+    const { data, error } = await supabase.rpc('employee_get_my_selfie_requests');
+    if (error) { setHourlySelfieRequestMessage(error.message || 'Selfie Requests లోడ్ కాలేదు.'); return; }
+    setHourlySelfieRequests(Array.isArray(data) ? data : []);
+    setHourlySelfieRequestMessage('');
+  };
+  useEffect(() => {
+    if (active !== 'attendance_salary' || !employeeAttendanceSalary?.employee?.id) return;
+    let cancelled = false;
+    const refresh = async () => {
+      const { data, error } = await supabase.rpc('employee_get_my_selfie_requests');
+      if (cancelled) return;
+      if (error) setHourlySelfieRequestMessage(error.message || 'Selfie Requests లోడ్ కాలేదు.');
+      else { setHourlySelfieRequests(Array.isArray(data) ? data : []); setHourlySelfieRequestMessage(''); }
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [active, employeeAttendanceSalary?.employee?.id]);
+
+  const submitHourlySelfieRequest = async (request) => {
+    if (hourlySelfieRequestBusy) return;
+    if (!attendanceSelfieFile) { setHourlySelfieRequestMessage('ముందుగా Live Camera ద్వారా Selfie తీసుకోండి.'); return; }
+    setHourlySelfieRequestBusy(true); setHourlySelfieRequestMessage('GPS మరియు Selfie Save అవుతున్నాయి…');
+    let uploadedPath = null;
+    try {
+      if (!navigator.geolocation) throw new Error('ఈ Browserలో GPS అందుబాటులో లేదు.');
+      const position = await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:20000,maximumAge:0}));
+      if (position.coords.accuracy > 100) throw new Error('GPS Accuracy 100 మీటర్ల కంటే ఎక్కువగా ఉంది. మళ్లీ ప్రయత్నించండి.');
+      const employeeId = employeeAttendanceSalary?.employee?.id;
+      if (!employeeId) throw new Error('Employee వివరాలు లోడ్ కాలేదు.');
+      const filePath = `${employeeId}/hourly-${request.id}-${Date.now()}.jpg`;
+      const { error: uploadError } = await supabase.storage.from('attendance-selfies').upload(filePath, attendanceSelfieFile, {contentType:'image/jpeg',upsert:false});
+      if (uploadError) throw uploadError;
+      uploadedPath = filePath;
+      const { error } = await supabase.rpc('employee_submit_selfie_request', {
+        p_request_id: request.id, p_selfie_path: filePath,
+        p_latitude: position.coords.latitude, p_longitude: position.coords.longitude,
+        p_accuracy_m: position.coords.accuracy, p_captured_at: new Date().toISOString(),
+        p_address_text: null
+      });
+      if (error) throw error;
+      setAttendanceSelfieFile(null); setAttendanceSelfiePreview('');
+      setHourlySelfieRequestMessage('✓ Selfie + GPS Adminకు విజయవంతంగా Submit అయింది.');
+      await loadHourlySelfieRequests();
+    } catch (error) {
+      if (uploadedPath) await supabase.storage.from('attendance-selfies').remove([uploadedPath]);
+      setHourlySelfieRequestMessage(error?.code===1?'Camera / GPS Permission ఇవ్వండి.':error?.message||'Selfie Submit కాలేదు.');
+    } finally { setHourlySelfieRequestBusy(false); }
+  };
 
   const stopAttendanceCamera = () => {
     const stream = attendanceCameraStreamRef.current;
@@ -3648,6 +3702,18 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <button type="button" onClick={()=>setEmployeeAttendanceSalary(v=>({...v,tab:'attendance'}))} style={{...btn,background:employeeAttendanceSalary.tab!=='salary'?'#1769d2':'#667085'}}>Attendance</button>
           <button type="button" onClick={()=>setEmployeeAttendanceSalary(v=>({...v,tab:'salary'}))} style={{...btn,background:employeeAttendanceSalary.tab==='salary'?'#1769d2':'#667085'}}>Salary</button>
         </div>
+        {employeeAttendanceSalary.tab!=='salary' && !employeeAttendanceSalary.error && <div style={{border:'1px solid #f0d59a',borderRadius:12,padding:14,margin:'12px 0',background:'#fffbeb'}}>
+          <div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center',flexWrap:'wrap'}}><b style={{color:'#92400e'}}>📸 Admin Hourly Selfie Requests</b><button type="button" onClick={loadHourlySelfieRequests} style={{...btn,background:'#b7791f'}}>Refresh Requests</button></div>
+          <p style={{fontSize:12,color:'#78521a',margin:'7px 0'}}>Admin పంపిన Request వచ్చినప్పుడు ఇక్కడ కనిపిస్తుంది. Due Time లోపు Live Camera Selfie + GPS Submit చేయండి.</p>
+          {hourlySelfieRequests.filter(r=>r.status==='pending').map(r=><div key={r.id} style={{background:'#fff',border:'1px solid #f2d49a',borderRadius:10,padding:12,marginTop:9}}>
+            <b>Selfie Request · {r.request_type==='hourly'?'Hourly':'Admin Manual'}</b><div style={{fontSize:12,color:'#667085',marginTop:5}}>Requested: {new Date(r.requested_at).toLocaleString('en-IN')} · Due: {new Date(r.due_at).toLocaleString('en-IN')}</div>
+            {attendanceCameraActive ? <div style={{marginTop:9}}><video ref={attendanceVideoRef} autoPlay playsInline muted style={{width:'100%',maxWidth:300,aspectRatio:'1/1',objectFit:'cover',borderRadius:10,background:'#111',transform:'scaleX(-1)'}}/><div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:8}}><button type="button" onClick={captureAttendanceLiveSelfie} style={{...btn,background:'#16803c'}}>Capture Selfie</button><button type="button" onClick={stopAttendanceCamera} style={{...btn,background:'#667085'}}>Close Camera</button></div></div> : <button type="button" onClick={startAttendanceCamera} style={{...btn,marginTop:9}}>📷 Open Live Camera</button>}
+            {attendanceSelfieFile&&<div style={{marginTop:8,fontSize:12,color:'#16803c'}}>Live Selfie Captured ✓</div>}
+            <button type="button" disabled={!attendanceSelfieFile||hourlySelfieRequestBusy} onClick={()=>submitHourlySelfieRequest(r)} style={{...btn,background:'#16803c',marginTop:9,opacity:(!attendanceSelfieFile||hourlySelfieRequestBusy)?0.5:1}}>{hourlySelfieRequestBusy?'Submitting…':'Submit Selfie + GPS'}</button>
+          </div>)}
+          {!hourlySelfieRequests.some(r=>r.status==='pending')&&<p style={{fontSize:12,color:'#667085',marginBottom:0}}>ప్రస్తుతం Pending Selfie Requests లేవు.</p>}
+          {hourlySelfieRequestMessage&&<p role="status" style={{fontSize:12,marginBottom:0,color:hourlySelfieRequestMessage.startsWith('✓')?'#16803c':'#b54708'}}>{hourlySelfieRequestMessage}</p>}
+        </div>}
         {employeeAttendanceSalary.tab!=='salary' && !employeeAttendanceSalary.error && (()=>{
           const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
           const todayRow = employeeAttendanceSalary.attendance.find(x=>x.attendance_date===today);
@@ -4141,7 +4207,7 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_HR_SELFIE_HISTORY','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_HR_SELFIE_HISTORY','DK_HR_CREATE_SELFIE_REQUEST','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY'];
       if (!supported.includes(request.type)) return;
 
 
@@ -4898,6 +4964,19 @@ export default function App() {
         } catch (error) {
           reply(false, error.message || 'Password reset failed');
         }
+        return;
+      }
+
+      if (request.type === 'DK_HR_CREATE_SELFIE_REQUEST') {
+        const reply = (success, data, error) => dashboardFrame.current?.contentWindow?.postMessage({type:'DK_HR_CREATE_SELFIE_REQUEST_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
+        if (!session || !profileState.admin) { reply(false,null,'Admin అనుమతి అవసరం.'); return; }
+        try {
+          const employeeIds = Array.isArray(request.payload?.employeeIds) ? request.payload.employeeIds.filter(Boolean) : [];
+          if (!employeeIds.length) throw new Error('Employee ఎంపిక కాలేదు.');
+          const {data,error} = await supabase.rpc('admin_create_selfie_requests',{p_employee_ids:employeeIds,p_request_type:request.payload?.requestType==='hourly'?'hourly':'manual'});
+          if (error) throw error;
+          reply(true,{created:Number(data||0)},null);
+        } catch(error) { reply(false,null,error.message||'Selfie Request పంపలేకపోయాం.'); }
         return;
       }
 
