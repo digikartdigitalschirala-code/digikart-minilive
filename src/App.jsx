@@ -4043,7 +4043,7 @@ function AdminPermissionManager({ onClose, initialEmployeeId = '' }) {
     setLoading(true); setError(''); setMessage('');
     try {
       const [empRes, permRes, roleRes, rolePermRes] = await Promise.all([
-        supabase.from('employees').select('id,employee_code,full_name,role,status,hourly_selfie_tracking,default_duty_type,duty_type_override,duty_type_override_date').order('full_name'),
+        supabase.from('employees').select('id,employee_code,full_name,role,status,hourly_selfie_tracking,default_duty_type,duty_type_override,duty_type_override_date,monthly_salary,duty_start_time,duty_end_time').order('full_name'),
         supabase.from('permissions').select('id,permission_code').order('permission_code'),
         supabase.from('roles').select('id,role_code,role_name,is_system_role').order('role_name'),
         supabase.from('role_permissions').select('role_id,permission_id')
@@ -4260,7 +4260,7 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_HR_SELFIE_HISTORY','DK_HR_CREATE_SELFIE_REQUEST','DK_HR_GPS_ROUTE_HISTORY','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_HR_SELFIE_HISTORY','DK_HR_CREATE_SELFIE_REQUEST','DK_HR_GPS_ROUTE_HISTORY','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_UPDATE_EMPLOYEE_HR_SETTINGS','DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY'];
       if (!supported.includes(request.type)) return;
 
 
@@ -4851,6 +4851,39 @@ export default function App() {
           reply(true, { employeeCode, dutyType, overrideDate }, null);
         } catch (error) {
           reply(false, null, error?.message || 'Duty Type Save కాలేదు.');
+        }
+        return;
+      }
+
+      if (request.type === 'DK_UPDATE_EMPLOYEE_HR_SETTINGS') {
+        const reply = (success, data, error) => dashboardFrame.current?.contentWindow?.postMessage({
+          type: 'DK_UPDATE_EMPLOYEE_HR_SETTINGS_RESULT',
+          requestId: request.requestId,
+          success,
+          data: data || null,
+          error: error || null
+        }, window.location.origin);
+        if (!session || !profileState.admin) { reply(false, null, 'Admin అనుమతి అవసరం.'); return; }
+        try {
+          const p = request.payload || {};
+          const employeeCode = String(p.employeeCode || '').trim().toUpperCase();
+          const dutyStartTime = String(p.dutyStartTime || '');
+          const dutyEndTime = String(p.dutyEndTime || '');
+          const monthlySalary = Number(p.monthlySalary);
+          if (!employeeCode) throw new Error('Employee ID కనిపించలేదు.');
+          if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(dutyStartTime) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(dutyEndTime)) throw new Error('Duty Start / End Time సరైన విధంగా ఎంచుకోండి.');
+          if (!Number.isFinite(monthlySalary) || monthlySalary < 0) throw new Error('Monthly Salary 0 లేదా అంతకంటే ఎక్కువ ఉండాలి.');
+          const { data, error } = await supabase.rpc('admin_update_employee_hr_settings', {
+            p_employee_code: employeeCode,
+            p_duty_start_time: dutyStartTime,
+            p_duty_end_time: dutyEndTime,
+            p_monthly_salary: monthlySalary
+          });
+          if (error) throw error;
+          if (data !== true) throw new Error('HR Settings Save కాలేదు.');
+          reply(true, { employeeCode, dutyStartTime, dutyEndTime, monthlySalary }, null);
+        } catch (error) {
+          reply(false, null, error?.message || 'HR Settings Save కాలేదు.');
         }
         return;
       }
