@@ -4901,7 +4901,7 @@ export default function App() {
         try {
           const { data, error } = await supabase
             .from('employees')
-            .select('id,employee_code,full_name,role,status,hourly_selfie_tracking,default_duty_type,duty_type_override,duty_type_override_date')
+            .select('id,employee_code,full_name,role,status,hourly_selfie_tracking,default_duty_type,duty_type_override,duty_type_override_date,monthly_salary,duty_start_time,duty_end_time')
             .order('full_name', { ascending: true });
           if (error) throw error;
           dashboardFrame.current?.contentWindow?.postMessage({
