@@ -1140,6 +1140,11 @@
       const selfieState=document.createElement('span'); selfieState.className='employee-control-state'+(item.hourly_selfie_tracking===true?'':' off'); selfieState.textContent=item.hourly_selfie_tracking===true?'ON':'OFF';
       selfieRow.append(selfieName,selfieState);
       controlPanel.append(controlLabel,gpsRow,selfieRow);
+      if(todayDuty==='field' && item.hourly_selfie_tracking===true && String(item.status||'active').toLowerCase()==='active'){
+        const requestBtn=document.createElement('button');requestBtn.type='button';requestBtn.className='employee-btn';requestBtn.textContent='📸 Send Selfie Request';requestBtn.style.cssText='width:100%;margin-top:8px;background:#b7791f;font-size:11px;padding:8px;';
+        requestBtn.addEventListener('click',function(){if(!confirm((item.full_name||item.employee_code)+' కు 15 నిమిషాల Selfie Request పంపాలా?'))return;requestBtn.disabled=true;requestBtn.textContent='Sending…';sendToApp('DK_HR_CREATE_SELFIE_REQUEST',{employeeIds:[item.id],requestType:'manual'});});
+        controlPanel.appendChild(requestBtn);
+      }
       const selfieBox=document.createElement('label');
       selfieBox.style.cssText='display:flex;align-items:center;gap:9px;margin-top:11px;padding:10px;border:1px solid #d7e4f5;border-radius:9px;background:#f6f9ff;font-size:12px;font-weight:700;color:#174b91;';
       const selfieToggle=document.createElement('input'); selfieToggle.type='checkbox'; selfieToggle.checked=item.hourly_selfie_tracking===true; selfieToggle.style.cssText='width:17px;height:17px;accent-color:#1765e8;';
@@ -1430,6 +1435,7 @@
       } else employeeListMessage.textContent='Duty Type Save కాలేదు: '+(msg.error||'Unknown error');
     }
     if(msg.type==='DK_HR_SELFIE_HISTORY_RESULT'){if(msg.success){window.dkHrSelfieRows=msg.data||[];populateHrSelfieEmployeeFilter();renderHrSelfieHistory(window.dkHrSelfieRows);}else document.getElementById('hrSelfieHistoryMessage').textContent='Selfie History Load కాలేదు: '+(msg.error||'Unknown error');}
+    if(msg.type==='DK_HR_CREATE_SELFIE_REQUEST_RESULT'){if(msg.success){document.getElementById('hrSelfieHistoryMessage').textContent='✓ '+(msg.data?.created||0)+' Selfie Request(s) పంపబడ్డాయి. Employee App తెరిచి Refresh చేయండి.';loadHrSelfieHistory();}else{document.getElementById('hrSelfieHistoryMessage').textContent='Request పంపలేకపోయాం: '+(msg.error||'Unknown error');}}
     if(msg.type==='DK_HR_LIST_STORES_RESULT'){if(msg.success){window.dkHrStoreRows=msg.data||[];document.getElementById('hrStoreMessage').textContent='మొత్తం Store Locations: '+window.dkHrStoreRows.length;renderHrStores(window.dkHrStoreRows);}else document.getElementById('hrStoreMessage').textContent='Store Locations Load కాలేదు: '+(msg.error||'Unknown error');}
     if(msg.type==='DK_HR_STORE_MUTATION_RESULT'){document.getElementById('hrStoreMessage').textContent=msg.success?'✓ Store Location Save అయింది.':'Save కాలేదు: '+(msg.error||'Unknown error');if(msg.success){resetHrStoreForm();loadHrStores();}}
     if(msg.type==='DK_LIST_EMPLOYEES_RESULT'){
