@@ -156,6 +156,11 @@
 }
 
 
+/* Employee GPS route history */
+#employeeGpsRouteHistory .gps-route-card{border:1px solid #e3eaf3;border-radius:12px;padding:12px;margin:10px 0;background:#fff}
+#employeeGpsRouteHistory .gps-route-points{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:10px}
+#employeeGpsRouteHistory .gps-route-point{background:#f7f9fc;border:1px solid #e7edf5;border-radius:8px;padding:9px;font-size:12px}
+#employeeGpsRouteHistory a{display:inline-block;margin:6px 10px 0 0}
 /* Unified HR workspace tabs */
 .hr-unified-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:10px 0 16px;margin-bottom:14px;border-bottom:1px solid #e5eaf2}
 .hr-unified-tab{border:1px solid #d6dfec;background:#f4f7fb;color:#29415f;border-radius:9px;padding:10px 14px;font-weight:700;cursor:pointer}
@@ -562,6 +567,18 @@
     </div>
     <div id="hrSelfieHistoryMessage" class="employee-note" role="status" aria-live="polite">Load Selfie History క్లిక్ చేయండి.</div>
     <div id="hrSelfieHistoryList" class="employee-list"></div>
+    <div class="employee-panel" id="employeeGpsRouteHistory" style="margin-top:16px">
+      <div class="employee-head"><div><h3>📍 Employee GPS Route Tracking History</h3><p class="sub">Field Duty · Check-In నుంచి Check-Out వరకు ప్రతి 5 నిమిషాలకు GPS Points</p></div><span class="badge">5-Minute Tracking</span></div>
+      <div class="as-toolbar">
+        <label>Employee<select id="gpsRouteEmployee"><option value="">All Field Employees</option></select></label>
+        <label>From Date<input type="date" id="gpsRouteFrom"></label>
+        <label>To Date<input type="date" id="gpsRouteTo"></label>
+        <button class="as-btn" type="button" id="loadGpsRouteHistory">Load GPS History</button>
+      </div>
+      <div class="admin-status" id="gpsRouteStatus">GPS Route History చూడటానికి తేదీలు ఎంచుకుని Load నొక్కండి.</div>
+      <div id="gpsRouteSummary" class="admin-list"></div>
+      <div id="gpsRoutePoints" class="admin-list"></div>
+    </div>
   </div>
 </section>
 <div class="employee-modal" id="employeeModal" role="dialog" aria-modal="true" aria-labelledby="employeeDialogTitle">
@@ -892,6 +909,35 @@
   function loadHrStores(){document.getElementById('hrStoreMessage').textContent='Store Locations లోడ్ అవుతున్నాయి…';sendToApp('DK_HR_LIST_STORES',{});}
   function loadHrSelfieHistory(){document.getElementById('hrSelfieHistoryMessage').textContent='Hourly Selfie History లోడ్ అవుతోంది…';sendToApp('DK_HR_SELFIE_HISTORY',{});}
   function populateHrSelfieEmployeeFilter(){const select=document.getElementById('hrSelfieEmployeeFilter');if(!select)return;const keep=select.value;select.innerHTML='<option value="">All Employees</option>';(employeeRecords||[]).forEach(function(e){const o=document.createElement('option');o.value=e.id;o.textContent=(e.employee_code||'')+' · '+(e.full_name||'');select.append(o);});select.value=keep;}
+  let gpsRouteRows=[];
+  function loadGpsRouteHistory(){
+    const from=document.getElementById('gpsRouteFrom').value;
+    const to=document.getElementById('gpsRouteTo').value;
+    if(from&&to&&from>to){document.getElementById('gpsRouteStatus').textContent='From Date, To Date కంటే ముందు ఉండాలి.';return;}
+    document.getElementById('gpsRouteStatus').textContent='GPS Route History లోడ్ అవుతోంది…';
+    document.getElementById('gpsRoutePoints').innerHTML='';
+    sendToApp('DK_HR_GPS_ROUTE_HISTORY',{employeeId:document.getElementById('gpsRouteEmployee').value||null,fromDate:from||null,toDate:to||null});
+  }
+  function renderGpsRouteHistory(rows){
+    const root=document.getElementById('gpsRoutePoints');root.innerHTML='';
+    const groups=new Map();(rows||[]).forEach(r=>{const key=(r.employee_id||'')+'|'+(r.attendance_date||'');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);});
+    document.getElementById('gpsRouteStatus').textContent='మొత్తం '+(rows||[]).length+' GPS Points · '+groups.size+' Employee-Day route(s).';
+    if(!groups.size){root.textContent='ఈ తేదీలకు GPS Route History లేదు. Field Employee Check-In చేసి App తెరిచి ఉంచినప్పుడు Points సేకరించబడతాయి.';return;}
+    groups.forEach(points=>{
+      points.sort((a,b)=>new Date(a.captured_at)-new Date(b.captured_at));
+      const first=points[0],last=points[points.length-1];
+      const card=document.createElement('article');card.className='gps-route-card';
+      const title=document.createElement('strong');title.textContent=(first.employee_code||'Employee')+' · '+(first.full_name||'')+' · '+first.attendance_date;
+      const meta=document.createElement('div');meta.className='employee-meta';let distanceMeters=0,gaps=0;for(let i=1;i<points.length;i++){const p1=points[i-1],p2=points[i];const dt=(new Date(p2.captured_at)-new Date(p1.captured_at))/60000;if(dt>7)gaps++;const rad=x=>x*Math.PI/180;const dLat=rad(Number(p2.latitude)-Number(p1.latitude)),dLon=rad(Number(p2.longitude)-Number(p1.longitude));const aa=Math.sin(dLat/2)**2+Math.cos(rad(Number(p1.latitude)))*Math.cos(rad(Number(p2.latitude)))*Math.sin(dLon/2)**2;distanceMeters+=6371000*2*Math.atan2(Math.sqrt(aa),Math.sqrt(1-aa));}meta.textContent=points.length+' GPS points · '+new Date(first.captured_at).toLocaleTimeString('en-IN')+' – '+new Date(last.captured_at).toLocaleTimeString('en-IN')+' · Approx. path '+(distanceMeters/1000).toFixed(2)+' km · GPS gaps (>7 min): '+gaps;card.append(title,meta);
+      const valid=points.filter(p=>Number.isFinite(Number(p.latitude))&&Number.isFinite(Number(p.longitude)));
+      if(valid.length){const origin=valid[0].latitude+','+valid[0].longitude;const destination=valid[valid.length-1].latitude+','+valid[valid.length-1].longitude;const waypoints=valid.slice(1,-1).filter((p,i)=>i%Math.max(1,Math.ceil((valid.length-2)/8))===0).slice(0,8).map(p=>p.latitude+','+p.longitude).join('|');const map=document.createElement('a');map.href='https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(origin)+'&destination='+encodeURIComponent(destination)+(waypoints?'&waypoints='+encodeURIComponent(waypoints):'')+'&travelmode=driving';map.target='_blank';map.rel='noopener noreferrer';map.textContent='🗺 Open Route in Google Maps';card.append(map);}
+      const list=document.createElement('div');list.className='gps-route-points';
+      points.forEach((p,i)=>{const item=document.createElement('div');item.className='gps-route-point';const t=document.createElement('b');t.textContent=(i+1)+'. '+new Date(p.captured_at).toLocaleTimeString('en-IN');const d=document.createElement('div');d.textContent='GPS: '+p.latitude+', '+p.longitude+' · ±'+p.accuracy_m+'m';const link=document.createElement('a');link.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.latitude+','+p.longitude);link.target='_blank';link.rel='noopener noreferrer';link.textContent='View Point';item.append(t,d,link);list.append(item);});
+      card.append(list);root.append(card);
+    });
+  }
+  document.getElementById('loadGpsRouteHistory')?.addEventListener('click',loadGpsRouteHistory);
+  document.getElementById('gpsRouteEmployee')?.addEventListener('change',()=>{if(gpsRouteRows.length)renderGpsRouteHistory(gpsRouteRows);});
   function renderHrSelfieHistory(rows){const root=document.getElementById('hrSelfieHistoryList');if(!root)return;root.innerHTML='';const employeeId=document.getElementById('hrSelfieEmployeeFilter').value;const status=document.getElementById('hrSelfieStatusFilter').value;const from=document.getElementById('hrSelfieFromDate').value;const to=document.getElementById('hrSelfieToDate').value;const filtered=(rows||[]).filter(function(r){const date=String(r.requested_at||r.created_at||'').slice(0,10);return(!employeeId||String(r.employee_id)===employeeId)&&(!status||r.status===status)&&(!from||date>=from)&&(!to||date<=to);});document.getElementById('hrSelfieHistoryMessage').textContent='మొత్తం '+filtered.length+' Selfie Requests చూపిస్తున్నాయి · '+(rows||[]).length+' records loaded.';if(!filtered.length){root.textContent='ఈ Filter‌కు Selfie History లేదు.';return;}filtered.forEach(function(r){const card=document.createElement('article');card.className='employee-record';const title=document.createElement('strong');title.textContent=(r.employee_code||'Employee')+' · '+(r.full_name||'');const meta=document.createElement('div');meta.className='employee-meta';meta.textContent='Type: '+(r.request_type||'-')+' · Status: '+(r.status||'-')+' · Requested: '+(r.requested_at?new Date(r.requested_at).toLocaleString('en-IN'):'-')+' · Due: '+(r.due_at?new Date(r.due_at).toLocaleString('en-IN'):'-');const gps=document.createElement('div');gps.className='employee-meta';gps.textContent='GPS: '+(r.latitude??'—')+', '+(r.longitude??'—')+' · Accuracy: '+(r.accuracy_m??'—')+'m · Captured: '+(r.captured_at?new Date(r.captured_at).toLocaleString('en-IN'):'—')+(r.address_text?' · '+r.address_text:'');card.append(title,meta,gps);const lat=Number(r.latitude),lon=Number(r.longitude);if(Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180){const mapLink=document.createElement('a');mapLink.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(lat+','+lon);mapLink.target='_blank';mapLink.rel='noopener noreferrer';mapLink.textContent='📍 View Employee Location in Google Maps';mapLink.style.display='inline-block';mapLink.style.marginTop='8px';mapLink.style.marginRight='14px';card.append(mapLink);}else{const noGps=document.createElement('div');noGps.className='employee-meta';noGps.textContent='GPS coordinates లేవు — Map Location అందుబాటులో లేదు.';card.append(noGps);}if(r.selfie_url){const link=document.createElement('a');link.href=r.selfie_url;link.target='_blank';link.rel='noopener';link.textContent='View Selfie (10 min secure link)';link.style.display='inline-block';link.style.marginTop='8px';card.append(link);}else if(r.selfie_path){const note=document.createElement('div');note.className='employee-meta';note.textContent='Selfie URL అందుబాటులో లేదు. Refresh చేసి మళ్లీ ప్రయత్నించండి.';card.append(note);}root.append(card);});}
   document.getElementById('hrSelfieRefresh')?.addEventListener('click',loadHrSelfieHistory);
   ['hrSelfieEmployeeFilter','hrSelfieStatusFilter','hrSelfieFromDate','hrSelfieToDate'].forEach(function(id){document.getElementById(id)?.addEventListener('change',function(){renderHrSelfieHistory(window.dkHrSelfieRows||[]);});});
@@ -967,7 +1013,7 @@
     if(!dashboard || !employees || !reopens || !serviceCenterView || !productAdminView || !notificationAdminView || !teamChatAdminView || !menuSettingsView || !dataManagementView || !offersAdminView || !offerCatalogAdminView || !auctionAdminView || !attendanceSalaryView || !leadHistoryView || !incentiveApprovalView) return;
     dashboard.style.display = page === 'dashboard' ? '' : 'none';
     employees.classList.toggle('show', page === 'employees' || page === 'attendance');
-    employees.classList.toggle('hr-tab-content-hidden', page === 'attendance');
+    employees.classList.remove('hr-tab-content-hidden');
     reopens.classList.toggle('show', page === 'reopens');
     serviceCenterView.classList.toggle('show', page === 'service-centers');
     productAdminView.classList.toggle('show', page === 'products');
@@ -978,7 +1024,7 @@
     offersAdminView.classList.toggle('show', page === 'offers');
     offerCatalogAdminView.classList.toggle('show', page === 'offer-catalog');
     auctionAdminView.classList.toggle('show', page === 'auction-zone');
-    attendanceSalaryView.classList.toggle('show', page === 'attendance');
+    attendanceSalaryView.classList.toggle('show', page === 'employees' || page === 'attendance');
     leadHistoryView.classList.toggle('show', page === 'lead-history');
     reportsView.classList.toggle('show', page === 'reports');
     incentiveApprovalView.classList.toggle('show', page === 'incentives');
@@ -1011,9 +1057,13 @@
   document.querySelectorAll('[data-hr-tab]').forEach(function(tab){
     tab.addEventListener('click',function(){
       const target=tab.getAttribute('data-hr-tab');
-      if(target==='employees') showPage('employees');
-      else if(target==='attendance') showPage('attendance');
-      else if(target==='gps') { showPage('employees'); const history=document.getElementById('hrSelfieHistoryList'); if(history) history.scrollIntoView({behavior:'smooth',block:'start'}); }
+      const section = target==='employees'
+        ? document.getElementById('employeeView')
+        : target==='attendance'
+          ? document.getElementById('attendanceSalaryView')
+          : document.getElementById('hrSelfieHistoryList');
+      if(section) section.scrollIntoView({behavior:'smooth',block:'start'});
+      document.querySelectorAll('[data-hr-tab]').forEach(t=>t.classList.toggle('active',t===tab));
     });
   });
   function refreshHrUnifiedTabs(){
@@ -1118,6 +1168,8 @@
   }
   function renderEmployees(items){
     employeeRecords = items || [];
+    const gpsSelect=document.getElementById('gpsRouteEmployee');
+    if(gpsSelect){const keep=gpsSelect.value;gpsSelect.innerHTML='<option value="">All Field Employees</option>';employeeRecords.filter(function(e){const d=(e.duty_type_override&&e.duty_type_override_date===new Date().toISOString().slice(0,10)?e.duty_type_override:e.default_duty_type)||e.employee_type;return d==='field';}).forEach(function(e){gpsSelect.add(new Option((e.full_name||'Employee')+' · '+(e.employee_code||''),e.id));});if([...gpsSelect.options].some(o=>o.value===keep))gpsSelect.value=keep;}
     const q = (employeeSearch && employeeSearch.value || '').trim().toLowerCase();
     const filtered = employeeRecords.filter(function(item){
       return [item.employee_code,item.full_name,item.role,item.status].some(function(v){ return String(v||'').toLowerCase().includes(q); });
@@ -1469,6 +1521,7 @@
     }
     if(msg.type==='DK_HR_SELFIE_HISTORY_RESULT'){if(msg.success){window.dkHrSelfieRows=msg.data||[];populateHrSelfieEmployeeFilter();renderHrSelfieHistory(window.dkHrSelfieRows);}else document.getElementById('hrSelfieHistoryMessage').textContent='Selfie History Load కాలేదు: '+(msg.error||'Unknown error');}
     if(msg.type==='DK_HR_CREATE_SELFIE_REQUEST_RESULT'){if(msg.success){document.getElementById('hrSelfieHistoryMessage').textContent='✓ '+(msg.data?.created||0)+' Selfie Request(s) పంపబడ్డాయి. Employee App తెరిచి Refresh చేయండి.';loadHrSelfieHistory();}else{document.getElementById('hrSelfieHistoryMessage').textContent='Request పంపలేకపోయాం: '+(msg.error||'Unknown error');}}
+    if(msg.type==='DK_HR_GPS_ROUTE_HISTORY_RESULT'){if(msg.success){gpsRouteRows=msg.data||[];renderGpsRouteHistory(gpsRouteRows);}else document.getElementById('gpsRouteStatus').textContent='GPS History Error: '+(msg.error||'Unknown error');}
     if(msg.type==='DK_HR_LIST_STORES_RESULT'){if(msg.success){window.dkHrStoreRows=msg.data||[];document.getElementById('hrStoreMessage').textContent='మొత్తం Store Locations: '+window.dkHrStoreRows.length;renderHrStores(window.dkHrStoreRows);}else document.getElementById('hrStoreMessage').textContent='Store Locations Load కాలేదు: '+(msg.error||'Unknown error');}
     if(msg.type==='DK_HR_STORE_MUTATION_RESULT'){document.getElementById('hrStoreMessage').textContent=msg.success?'✓ Store Location Save అయింది.':'Save కాలేదు: '+(msg.error||'Unknown error');if(msg.success){resetHrStoreForm();loadHrStores();}}
     if(msg.type==='DK_LIST_EMPLOYEES_RESULT'){
