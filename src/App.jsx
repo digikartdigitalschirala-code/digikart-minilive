@@ -4925,7 +4925,9 @@ export default function App() {
           const dutyEndTime = String(p.dutyEndTime || '');
           const monthlySalary = Number(p.monthlySalary);
           if (!employeeCode) throw new Error('Employee ID కనిపించలేదు.');
-          if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(dutyStartTime) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(dutyEndTime)) throw new Error('Duty Start / End Time సరైన విధంగా ఎంచుకోండి.');
+          if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(dutyStartTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(dutyEndTime)) {
+            throw new Error('Duty Start / End Time సరైన విధంగా ఎంచుకోండి.');
+          }
           if (!Number.isFinite(monthlySalary) || monthlySalary < 0) throw new Error('Monthly Salary 0 లేదా అంతకంటే ఎక్కువ ఉండాలి.');
           const { data, error } = await supabase.rpc('admin_update_employee_hr_settings', {
             p_employee_code: employeeCode,
