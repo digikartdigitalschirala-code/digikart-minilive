@@ -1245,7 +1245,7 @@
       const dutyTitle=document.createElement('div'); dutyTitle.textContent='Duty Type Settings'; dutyTitle.style.cssText='font-size:12px;font-weight:800;color:#17623a;margin-bottom:7px;';
       const dutySelect=document.createElement('select'); dutySelect.style.cssText='width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:7px;margin-bottom:7px;';
       [['store','Store Duty (Store GPS + Live Selfie)'],['hybrid','Hybrid Duty (Store + Field Work)']].forEach(function(opt){const o=document.createElement('option');o.value=opt[0];o.textContent=opt[1];dutySelect.append(o);});
-      dutySelect.value=item.default_duty_type==='field'?'field':'store';
+      dutySelect.value=item.default_duty_type==='hybrid'?'hybrid':'store';
       const overrideLabel=document.createElement('label'); overrideLabel.textContent='ఈ రోజు మాత్రమే మార్చాలంటే తేదీ ఎంచుకోండి'; overrideLabel.style.cssText='display:block;font-size:11px;color:#475467;margin:3px 0 5px;';
       const overrideDate=document.createElement('input'); overrideDate.type='date'; overrideDate.value=item.duty_type_override_date||new Date().toISOString().slice(0,10); overrideDate.style.cssText='width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:7px;margin-bottom:7px;box-sizing:border-box;';
       const dutyButtons=document.createElement('div'); dutyButtons.style.cssText='display:flex;gap:7px;';
