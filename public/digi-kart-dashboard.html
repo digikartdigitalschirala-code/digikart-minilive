@@ -568,9 +568,9 @@
     <div id="hrSelfieHistoryMessage" class="employee-note" role="status" aria-live="polite">Load Selfie History క్లిక్ చేయండి.</div>
     <div id="hrSelfieHistoryList" class="employee-list"></div>
     <div class="employee-panel" id="employeeGpsRouteHistory" style="margin-top:16px">
-      <div class="employee-head"><div><h3>📍 Employee GPS Route Tracking History</h3><p class="sub">Field Duty · Check-In నుంచి Check-Out వరకు ప్రతి 5 నిమిషాలకు GPS Points</p></div><span class="badge">5-Minute Tracking</span></div>
+      <div class="employee-head"><div><h3>📍 Employee GPS Route Tracking History</h3><p class="sub">Hybrid Duty · Field Work సమయంలో Check-In నుంచి Check-Out వరకు ప్రతి 5 నిమిషాలకు GPS Points</p></div><span class="badge">5-Minute Tracking</span></div>
       <div class="as-toolbar">
-        <label>Employee<select id="gpsRouteEmployee"><option value="">All Field Employees</option></select></label>
+        <label>Employee<select id="gpsRouteEmployee"><option value="">All Hybrid Employees</option></select></label>
         <label>From Date<input type="date" id="gpsRouteFrom"></label>
         <label>To Date<input type="date" id="gpsRouteTo"></label>
         <button class="as-btn" type="button" id="loadGpsRouteHistory">Load GPS History</button>
@@ -922,7 +922,7 @@
     const root=document.getElementById('gpsRoutePoints');root.innerHTML='';
     const groups=new Map();(rows||[]).forEach(r=>{const key=(r.employee_id||'')+'|'+(r.attendance_date||'');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);});
     document.getElementById('gpsRouteStatus').textContent='మొత్తం '+(rows||[]).length+' GPS Points · '+groups.size+' Employee-Day route(s).';
-    if(!groups.size){root.textContent='ఈ తేదీలకు GPS Route History లేదు. Field Employee Check-In చేసి App తెరిచి ఉంచినప్పుడు Points సేకరించబడతాయి.';return;}
+    if(!groups.size){root.textContent='ఈ తేదీలకు GPS Route History లేదు. Hybrid Employee Field Work ఎంచుకుని Check-In చేసి App తెరిచి ఉంచినప్పుడు Points సేకరించబడతాయి.';return;}
     groups.forEach(points=>{
       points.sort((a,b)=>new Date(a.captured_at)-new Date(b.captured_at));
       const first=points[0],last=points[points.length-1];
@@ -1169,7 +1169,7 @@
   function renderEmployees(items){
     employeeRecords = items || [];
     const gpsSelect=document.getElementById('gpsRouteEmployee');
-    if(gpsSelect){const keep=gpsSelect.value;gpsSelect.innerHTML='<option value="">All Field Employees</option>';employeeRecords.filter(function(e){const d=(e.duty_type_override&&e.duty_type_override_date===new Date().toISOString().slice(0,10)?e.duty_type_override:e.default_duty_type)||e.employee_type;return d==='field';}).forEach(function(e){gpsSelect.add(new Option((e.full_name||'Employee')+' · '+(e.employee_code||''),e.id));});if([...gpsSelect.options].some(o=>o.value===keep))gpsSelect.value=keep;}
+    if(gpsSelect){const keep=gpsSelect.value;gpsSelect.innerHTML='<option value="">All Hybrid Employees</option>';employeeRecords.filter(function(e){const d=(e.duty_type_override&&e.duty_type_override_date===new Date().toISOString().slice(0,10)?e.duty_type_override:e.default_duty_type)||e.employee_type;return d==='hybrid';}).forEach(function(e){gpsSelect.add(new Option((e.full_name||'Employee')+' · '+(e.employee_code||''),e.id));});if([...gpsSelect.options].some(o=>o.value===keep))gpsSelect.value=keep;}
     const q = (employeeSearch && employeeSearch.value || '').trim().toLowerCase();
     const filtered = employeeRecords.filter(function(item){
       return [item.employee_code,item.full_name,item.role,item.status].some(function(v){ return String(v||'').toLowerCase().includes(q); });
@@ -1183,12 +1183,12 @@
       employeeList.parentNode.insertBefore(summary,employeeList);
     }
     const activeEmployees=employeeRecords.filter(function(x){return String(x.status||'active').toLowerCase()==='active';});
-    const fieldCount=activeEmployees.filter(function(x){return (x.duty_type_override && x.duty_type_override_date===new Date().toISOString().slice(0,10) ? x.duty_type_override : x.default_duty_type)==='field';}).length;
+    const fieldCount=activeEmployees.filter(function(x){return (x.duty_type_override && x.duty_type_override_date===new Date().toISOString().slice(0,10) ? x.duty_type_override : x.default_duty_type)==='hybrid';}).length;
     const selfieCount=activeEmployees.filter(function(x){return x.hourly_selfie_tracking===true;}).length;
     const storeCount=Math.max(0,activeEmployees.length-fieldCount);
     summary.innerHTML=[
       ['Total Employees',activeEmployees.length,'Active employee accounts'],
-      ['Field Duty Today',fieldCount,'Based on saved duty type'],
+      ['Hybrid Duty Today',fieldCount,'Store + Field work enabled'],
       ['Store Duty Today',storeCount,'Based on saved duty type'],
       ['Hourly Selfie ON',selfieCount,'Admin-enabled settings']
     ].map(function(x){return '<div class="employee-summary-card"><div class="sum-label">'+x[0]+'</div><div class="sum-value">'+x[1]+'</div><div class="sum-note">'+x[2]+'</div></div>';}).join('');
@@ -1210,7 +1210,7 @@
       identity.append(name,meta);
       const todayKey=new Date().toISOString().slice(0,10);
       const todayDuty=(item.duty_type_override && item.duty_type_override_date===todayKey)?item.duty_type_override:(item.default_duty_type||'store');
-      const dutyPill=document.createElement('span'); dutyPill.className='employee-duty-pill'+(todayDuty==='field'?' field':''); dutyPill.textContent=todayDuty==='field'?'FIELD DUTY':'STORE DUTY';
+      const dutyPill=document.createElement('span'); dutyPill.className='employee-duty-pill'+(todayDuty==='field'?' field':''); dutyPill.textContent=todayDuty==='hybrid'?'HYBRID DUTY':'STORE DUTY';
       head.append(identity,dutyPill);
       const status=document.createElement('span'); status.className='employee-status'+(String(item.status||'').toLowerCase()!=='active'?' inactive':'');
       status.textContent=item.status || 'Status not set';
@@ -1244,7 +1244,7 @@
       dutyBox.style.cssText='margin-top:10px;padding:11px;border:1px solid #d8e5d8;border-radius:9px;background:#f6fbf6;';
       const dutyTitle=document.createElement('div'); dutyTitle.textContent='Duty Type Settings'; dutyTitle.style.cssText='font-size:12px;font-weight:800;color:#17623a;margin-bottom:7px;';
       const dutySelect=document.createElement('select'); dutySelect.style.cssText='width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:7px;margin-bottom:7px;';
-      [['store','Store Duty (GPS only)'],['field','Field Duty (GPS + Hourly Selfie)']].forEach(function(opt){const o=document.createElement('option');o.value=opt[0];o.textContent=opt[1];dutySelect.append(o);});
+      [['store','Store Duty (Store GPS + Live Selfie)'],['hybrid','Hybrid Duty (Store + Field Work)']].forEach(function(opt){const o=document.createElement('option');o.value=opt[0];o.textContent=opt[1];dutySelect.append(o);});
       dutySelect.value=item.default_duty_type==='field'?'field':'store';
       const overrideLabel=document.createElement('label'); overrideLabel.textContent='ఈ రోజు మాత్రమే మార్చాలంటే తేదీ ఎంచుకోండి'; overrideLabel.style.cssText='display:block;font-size:11px;color:#475467;margin:3px 0 5px;';
       const overrideDate=document.createElement('input'); overrideDate.type='date'; overrideDate.value=item.duty_type_override_date||new Date().toISOString().slice(0,10); overrideDate.style.cssText='width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:7px;margin-bottom:7px;box-sizing:border-box;';
@@ -2089,7 +2089,7 @@
   document.getElementById('asPenaltyForm')?.addEventListener('submit',e=>{e.preventDefault();asSend('DK_LATE_PENALTY_APPLY',{employee_id:document.getElementById('asPenaltyEmployee').value,attendance_date:document.getElementById('asPenaltyDate').value,amount:document.getElementById('asPenaltyApplyAmount').value,reason:document.getElementById('asPenaltyReason').value});asStatus('asPenaltyStatus','Penalty apply చేస్తున్నాం…');});
   document.getElementById('asBack')?.addEventListener('click',()=>showPage('dashboard'));
   document.querySelectorAll('[data-page="attendance"]').forEach(link=>link.addEventListener('click',e=>{e.preventDefault();showPage('attendance');}));
-  function handleAsMessage(msg){if(msg.type==='DK_LIST_EMPLOYEES_RESULT'){if(!msg.success){asStatus('asAttendanceStatus','Employee List Load కాలేదు: '+(msg.error||'Unknown error'),true);return;}asEmployees=msg.data||[];const opts=document.getElementById('asEmployeeSelect');const previous=opts.value;opts.innerHTML='';opts.add(new Option('Select an employee',''));asEmployees.filter(e=>!e.status||e.status==='active').forEach(e=>opts.add(new Option((e.full_name||'Employee')+' · '+(e.employee_code||''),e.id)));if(Array.from(opts.options).some(o=>String(o.value)===String(previous)))opts.value=previous;const sel=document.getElementById('asPenaltyEmployee');if(sel){const old=sel.value;sel.innerHTML='';asEmployees.filter(e=>!e.status||e.status==='active').forEach(e=>sel.add(new Option((e.full_name||'Employee')+' · '+(e.employee_code||''),e.id)));if(Array.from(sel.options).some(o=>String(o.value)===String(old)))sel.value=old;}updateAsEmployeeFilter();asStatus('asAttendanceStatus',asEmployees.length+' Employees లోడ్ అయ్యారు.');}if(msg.type==='DK_ATTENDANCE_LOAD_RESULT'){if(!msg.success){asStatus('asAttendanceStatus',msg.error||'Load failed',true);return;}asAttendance=msg.data.attendance||[];asPenalties=msg.data.penalties||[];updateAsEmployeeFilter();const warning=(msg.data.warnings||[]).join(' · ');asStatus('asAttendanceStatus',asEmployees.length+' Active Employees · Attendance records '+asAttendance.length+' · Penalties '+asPenalties.length+'. '+(warning?'గమనిక: '+warning:'Attendance వివరాలు లోడ్ అయ్యాయి.'),!!warning);}
+  function handleAsMessage(msg){if(msg.type==='DK_LIST_EMPLOYEES_RESULT'){if(!msg.success){asStatus('asAttendanceStatus','Employee List Load కాలేదు: '+(msg.error||'Unknown error'),true);return;}asEmployees=msg.data||[];const opts=document.getElementById('asEmployeeSelect');const previous=opts.value;opts.innerHTML='';opts.add(new Option('Select an employee',''));asEmployees.filter(e=>!e.status||e.status==='active').forEach(e=>opts.add(new Option((e.full_name||'Employee')+' · '+(e.employee_code||''),e.id)));if(asEmployees.some(e=>String(e.id)===String(previous)))opts.value=previous;const sel=document.getElementById('asPenaltyEmployee');if(sel){const old=sel.value;sel.innerHTML='';asEmployees.filter(e=>!e.status||e.status==='active').forEach(e=>sel.add(new Option((e.full_name||'Employee')+' · '+(e.employee_code||''),e.id)));if(Array.from(sel.options).some(o=>String(o.value)===String(old)))sel.value=old;}updateAsEmployeeFilter();asStatus('asAttendanceStatus',asEmployees.length+' Employees లోడ్ అయ్యారు.');}if(msg.type==='DK_ATTENDANCE_LOAD_RESULT'){if(!msg.success){asStatus('asAttendanceStatus',msg.error||'Load failed',true);return;}asEmployees=msg.data.employees||[];asAttendance=msg.data.attendance||[];asPenalties=msg.data.penalties||[];const opts=document.getElementById('asEmployeeSelect');const previous=opts.value;opts.innerHTML='';opts.add(new Option('Select an employee',''));asEmployees.forEach(e=>opts.add(new Option((e.full_name||'Employee')+' · '+(e.employee_code||''),e.id)));if(asEmployees.some(e=>String(e.id)===String(previous)))opts.value=previous;const sel=document.getElementById('asPenaltyEmployee');sel.innerHTML='';asEmployees.forEach(e=>sel.add(new Option((e.full_name||'Employee')+' · '+(e.employee_code||''),e.id)));updateAsEmployeeFilter();const warning=(msg.data.warnings||[]).join(' · ');asStatus('asAttendanceStatus',asEmployees.length+' Employees లోడ్ అయ్యారు. '+(warning?'గమనిక: '+warning:'Attendance & Salary వివరాలు కూడా లోడ్ అయ్యాయి.'),!!warning);}
   if(msg.type==='DK_SALARY_SETTINGS_GET_RESULT'||msg.type==='DK_SALARY_SETTINGS_SAVE_RESULT'){if(msg.success){document.getElementById('asPenaltyEnabled').checked=msg.data?.late_penalty_enabled===true;document.getElementById('asPenaltyAmount').value=msg.data?.late_penalty_amount||0;document.getElementById('asPenaltyApplyAmount').value=msg.data?.late_penalty_amount||'';asStatus('asSettingsStatus','Settings Saved / Loaded.');}else asStatus('asSettingsStatus',msg.error||'Settings failed',true);}
   if(msg.type==='DK_ATTENDANCE_SAVE_RESULT'){if(msg.success){asStatus('asAttendanceStatus','✓ Attendance Saved.');asSend('DK_ATTENDANCE_LOAD');}else asStatus('asAttendanceStatus',msg.error||'Save failed',true);}
   if(msg.type==='DK_SALARY_GENERATE_RESULT'){if(msg.success){asStatus('asSalaryStatus','✓ Salary Sheet Generated. Employee details లోడ్ అవుతున్నాయి…');asSend('DK_SALARY_LIST');}else asStatus('asSalaryStatus',msg.error||'Salary generation failed',true);}
