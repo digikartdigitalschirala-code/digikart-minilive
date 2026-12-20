@@ -4071,7 +4071,7 @@ function AdminPermissionManager({ onClose, initialEmployeeId = '' }) {
     setLoading(true); setError(''); setMessage('');
     try {
       const [empRes, permRes, roleRes, rolePermRes] = await Promise.all([
-        supabase.from('employees').select('id,employee_code,full_name,role,status,hourly_selfie_tracking,default_duty_type,duty_type_override,duty_type_override_date,monthly_salary,duty_start_time,duty_end_time').order('full_name'),
+        supabase.from('employees').select('id,employee_code,full_name,role,status,hourly_selfie_tracking,default_duty_type,duty_type_override,duty_type_override_date,monthly_salary,duty_start_time,duty_end_time,weekly_off_day,bonus_amount').order('full_name'),
         supabase.from('permissions').select('id,permission_code').order('permission_code'),
         supabase.from('roles').select('id,role_code,role_name,is_system_role').order('role_name'),
         supabase.from('role_permissions').select('role_id,permission_id')
@@ -4924,18 +4924,25 @@ export default function App() {
           const dutyStartTime = String(p.dutyStartTime || '');
           const dutyEndTime = String(p.dutyEndTime || '');
           const monthlySalary = Number(p.monthlySalary);
+          const weeklyOffDay = String(p.weeklyOffDay || 'Sunday').trim();
+          const bonusAmount = Number(p.bonusAmount ?? 0);
+          const allowedWeekDays = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
           if (!employeeCode) throw new Error('Employee ID కనిపించలేదు.');
           if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(dutyStartTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(dutyEndTime)) throw new Error('Duty Start / End Time సరైన విధంగా ఎంచుకోండి.');
           if (!Number.isFinite(monthlySalary) || monthlySalary < 0) throw new Error('Monthly Salary 0 లేదా అంతకంటే ఎక్కువ ఉండాలి.');
+          if (!allowedWeekDays.includes(weeklyOffDay)) throw new Error('సరైన Weekly Off Day ఎంచుకోండి.');
+          if (!Number.isFinite(bonusAmount) || bonusAmount < 0) throw new Error('Bonus Amount 0 లేదా అంతకంటే ఎక్కువ ఉండాలి.');
           const { data, error } = await supabase.rpc('admin_update_employee_hr_settings', {
             p_employee_code: employeeCode,
             p_duty_start_time: dutyStartTime,
             p_duty_end_time: dutyEndTime,
-            p_monthly_salary: monthlySalary
+            p_monthly_salary: monthlySalary,
+            p_weekly_off_day: weeklyOffDay,
+            p_bonus_amount: bonusAmount
           });
           if (error) throw error;
           if (data !== true) throw new Error('HR Settings Save కాలేదు.');
-          reply(true, { employeeCode, dutyStartTime, dutyEndTime, monthlySalary }, null);
+          reply(true, { employeeCode, dutyStartTime, dutyEndTime, monthlySalary, weeklyOffDay, bonusAmount }, null);
         } catch (error) {
           reply(false, null, error?.message || 'HR Settings Save కాలేదు.');
         }
