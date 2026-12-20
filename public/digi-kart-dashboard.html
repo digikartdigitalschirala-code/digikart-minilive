@@ -1241,6 +1241,7 @@
         sendToApp('DK_UPDATE_EMPLOYEE_SELFIE_SETTING',{employeeCode:item.employee_code,enabled:selfieToggle.checked});
       });
       const dutyBox=document.createElement('div');
+      dutyBox.dataset.employeeCode=String(item.employee_code||'').toUpperCase();
       dutyBox.style.cssText='margin-top:10px;padding:11px;border:1px solid #d8e5d8;border-radius:9px;background:#f6fbf6;';
       const dutyTitle=document.createElement('div'); dutyTitle.textContent='Duty Type Settings'; dutyTitle.style.cssText='font-size:12px;font-weight:800;color:#17623a;margin-bottom:7px;';
       const dutySelect=document.createElement('select'); dutySelect.style.cssText='width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:7px;margin-bottom:7px;';
@@ -1249,12 +1250,13 @@
       const overrideLabel=document.createElement('label'); overrideLabel.textContent='ఈ రోజు మాత్రమే మార్చాలంటే తేదీ ఎంచుకోండి'; overrideLabel.style.cssText='display:block;font-size:11px;color:#475467;margin:3px 0 5px;';
       const overrideDate=document.createElement('input'); overrideDate.type='date'; overrideDate.value=item.duty_type_override_date||new Date().toISOString().slice(0,10); overrideDate.style.cssText='width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:7px;margin-bottom:7px;box-sizing:border-box;';
       const dutyButtons=document.createElement('div'); dutyButtons.style.cssText='display:flex;gap:7px;';
+      const dutyStatus=document.createElement('div'); dutyStatus.className='employee-note duty-save-status'; dutyStatus.style.cssText='margin-top:7px;font-size:11px;min-height:16px;';
       const saveDefault=document.createElement('button'); saveDefault.type='button'; saveDefault.className='employee-btn'; saveDefault.textContent='Save Default Duty'; saveDefault.style.cssText='flex:1;font-size:11px;padding:8px;';
-      saveDefault.addEventListener('click',function(){saveDefault.disabled=true;saveDefault.textContent='Saving…';sendToApp('DK_UPDATE_EMPLOYEE_DUTY_TYPE',{employeeCode:item.employee_code,dutyType:dutySelect.value,overrideDate:null});});
+      saveDefault.addEventListener('click',function(){saveDefault.disabled=true;saveDay.disabled=true;saveDefault.textContent='Saving…';dutyStatus.textContent='Default Duty Supabase‌లో Save అవుతోంది…';dutyStatus.style.color='#475467';const started=Date.now();sendToApp('DK_UPDATE_EMPLOYEE_DUTY_TYPE',{employeeCode:item.employee_code,dutyType:dutySelect.value,overrideDate:null});setTimeout(function(){if(saveDefault.disabled&&Date.now()-started>=12000){saveDefault.disabled=false;saveDay.disabled=false;saveDefault.textContent='Save Default Duty';dutyStatus.textContent='Save response రాలేదు. App.jsx deploy, SQL Migration, Admin login తనిఖీ చేయండి.';dutyStatus.style.color='#b42318';}},12000);});
       const saveDay=document.createElement('button'); saveDay.type='button'; saveDay.className='employee-btn secondary'; saveDay.textContent='Save Date Override'; saveDay.style.cssText='flex:1;font-size:11px;padding:8px;';
-      saveDay.addEventListener('click',function(){if(!overrideDate.value){alert('తేదీ ఎంచుకోండి');return;}saveDay.disabled=true;saveDay.textContent='Saving…';sendToApp('DK_UPDATE_EMPLOYEE_DUTY_TYPE',{employeeCode:item.employee_code,dutyType:dutySelect.value,overrideDate:overrideDate.value});});
+      saveDay.addEventListener('click',function(){if(!overrideDate.value){alert('తేదీ ఎంచుకోండి');return;}saveDefault.disabled=true;saveDay.disabled=true;saveDay.textContent='Saving…';dutyStatus.textContent='Date Override Supabase‌లో Save అవుతోంది…';dutyStatus.style.color='#475467';const started=Date.now();sendToApp('DK_UPDATE_EMPLOYEE_DUTY_TYPE',{employeeCode:item.employee_code,dutyType:dutySelect.value,overrideDate:overrideDate.value});setTimeout(function(){if(saveDay.disabled&&Date.now()-started>=12000){saveDefault.disabled=false;saveDay.disabled=false;saveDay.textContent='Save Date Override';dutyStatus.textContent='Save response రాలేదు. App.jsx deploy, SQL Migration, Admin login తనిఖీ చేయండి.';dutyStatus.style.color='#b42318';}},12000);});
       dutyButtons.append(saveDefault,saveDay);
-      dutyBox.append(dutyTitle,dutySelect,overrideLabel,overrideDate,dutyButtons);
+      dutyBox.append(dutyTitle,dutySelect,overrideLabel,overrideDate,dutyButtons,dutyStatus);
       const hrPayBox=document.createElement('div');hrPayBox.className='employee-control-box';hrPayBox.style.cssText='margin-top:9px;padding:10px;border:1px solid #dbe5f0;border-radius:10px;background:#f8fbff;';
       const hrPayTitle=node('strong','','⏰ Duty Timings & Monthly Salary');hrPayTitle.style.cssText='display:block;margin-bottom:8px;font-size:12px;color:#27415f;';
       const hrPayGrid=document.createElement('div');hrPayGrid.style.cssText='display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;';
@@ -1521,16 +1523,24 @@
     }
     if(msg.type==='DK_UPDATE_EMPLOYEE_HR_SETTINGS_RESULT'){const card=Array.from(employeeList.querySelectorAll('.employee-record')).find(c=>c.textContent.includes(String(msg.data?.employeeCode||'') ) )||employeeList.querySelector('.employee-record');const saving=card?.querySelectorAll('button');if(saving){Array.from(saving).filter(b=>b.textContent==='Saving…').forEach(b=>{b.disabled=false;b.textContent='Save Duty Timing & Salary';});}const status=card?.querySelector('.employee-control-box .employee-note');if(msg.success){if(status){status.textContent='✓ Duty Timing & Monthly Salary Save అయ్యాయి.';status.style.color='#176b43';}employeeListMessage.textContent='✓ '+(msg.data?.employeeCode||'Employee')+' HR Settings Save అయ్యాయి.';loadEmployees();}else{const errorText='HR Settings Save కాలేదు: '+(msg.error||'Unknown error');if(status){status.textContent=errorText;status.style.color='#b42318';}employeeListMessage.textContent=errorText;}} 
     if(msg.type==='DK_UPDATE_EMPLOYEE_DUTY_TYPE_RESULT'){
+      const code=String(msg.data?.employeeCode||'').toUpperCase();
+      const dutyBox=Array.from(employeeList.querySelectorAll('.duty-save-status')).find(function(el){return String(el.parentElement?.dataset.employeeCode||'')===code;});
       employeeList.querySelectorAll('.employee-record button').forEach(function(button){if(button.textContent==='Saving…'){button.disabled=false;button.textContent=button.classList.contains('secondary')?'Save Date Override':'Save Default Duty';}});
       if(msg.success){
-        const employee=employeeRecords.find(function(item){return String(item.employee_code||'').toUpperCase()===String(msg.data?.employeeCode||'').toUpperCase();});
+        const employee=employeeRecords.find(function(item){return String(item.employee_code||'').toUpperCase()===code;});
         if(employee){
           if(msg.data.overrideDate){employee.duty_type_override=msg.data.dutyType;employee.duty_type_override_date=msg.data.overrideDate;}
           else {employee.default_duty_type=msg.data.dutyType;employee.duty_type_override=null;employee.duty_type_override_date=null;}
         }
-        employeeListMessage.textContent='✓ '+msg.data.employeeCode+' · Duty Type '+msg.data.dutyType.toUpperCase()+(msg.data.overrideDate?' · '+msg.data.overrideDate+' రోజుకు':' · Default')+' గా Save అయింది.';
+        const successText='✓ '+(msg.data.employeeCode||code)+' · Duty Type '+String(msg.data.dutyType||'').toUpperCase()+(msg.data.overrideDate?' · '+msg.data.overrideDate+' రోజుకు':' · Default')+' గా Save అయింది.';
+        employeeListMessage.textContent=successText;
+        if(dutyBox){dutyBox.textContent=successText;dutyBox.style.color='#176b43';}
         renderEmployees(employeeRecords);
-      } else employeeListMessage.textContent='Duty Type Save కాలేదు: '+(msg.error||'Unknown error');
+      } else {
+        const errorText='Duty Type Save కాలేదు: '+(msg.error||'Unknown error');
+        employeeListMessage.textContent=errorText;
+        if(dutyBox){dutyBox.textContent=errorText;dutyBox.style.color='#b42318';}
+      }
     }
     if(msg.type==='DK_HR_SELFIE_HISTORY_RESULT'){if(msg.success){window.dkHrSelfieRows=msg.data||[];populateHrSelfieEmployeeFilter();renderHrSelfieHistory(window.dkHrSelfieRows);}else document.getElementById('hrSelfieHistoryMessage').textContent='Selfie History Load కాలేదు: '+(msg.error||'Unknown error');}
     if(msg.type==='DK_HR_CREATE_SELFIE_REQUEST_RESULT'){if(msg.success){document.getElementById('hrSelfieHistoryMessage').textContent='✓ '+(msg.data?.created||0)+' Selfie Request(s) పంపబడ్డాయి. Employee App తెరిచి Refresh చేయండి.';loadHrSelfieHistory();}else{document.getElementById('hrSelfieHistoryMessage').textContent='Request పంపలేకపోయాం: '+(msg.error||'Unknown error');}}
