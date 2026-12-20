@@ -196,6 +196,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [attendanceSelfieFile, setAttendanceSelfieFile] = useState(null);
   const [attendanceSelfiePreview, setAttendanceSelfiePreview] = useState('');
   const [attendancePunchType, setAttendancePunchType] = useState('');
+  const [attendanceWorkMode, setAttendanceWorkMode] = useState('store_work');
+  const [gpsRouteStatus, setGpsRouteStatus] = useState({state:'idle',lastSavedAt:null,error:''});
   const [attendanceCameraActive, setAttendanceCameraActive] = useState(false);
   const [attendanceCameraError, setAttendanceCameraError] = useState('');
   const [hourlySelfieRequests, setHourlySelfieRequests] = useState([]);
@@ -227,8 +229,14 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     if (!employee?.id) return;
     const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
     const openPunch = rows.find(r => String(r.attendance_date)===today && r.check_in_at && !r.check_out_at);
-    if (!openPunch) return;
+    const dutyRaw = String(employee.duty_type_override || employee.default_duty_type || employee.duty_type || '').toLowerCase();
+    const isHybrid = dutyRaw === 'hybrid' || dutyRaw.includes('hybrid');
+    if (!openPunch || !isHybrid || String(openPunch.work_mode || '') !== 'field_work') {
+      setGpsRouteStatus({state:'idle',lastSavedAt:null,error:''});
+      return;
+    }
     let stopped = false;
+    setGpsRouteStatus(v=>({...v,state:'active',error:''}));
     const capture = async () => {
       if (stopped || gpsRouteCaptureInFlightRef.current || !navigator.geolocation) return;
       const now = Date.now();
@@ -243,9 +251,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           p_accuracy_m:position.coords.accuracy,
           p_captured_at:new Date(position.timestamp||Date.now()).toISOString()
         });
-        if (!error) gpsRouteLastCaptureRef.current = Date.now();
+        if (error) throw error;
+        gpsRouteLastCaptureRef.current = Date.now();
+        setGpsRouteStatus({state:'active',lastSavedAt:new Date().toISOString(),error:''});
       } catch (err) {
-        // GPS gaps are intentionally not converted into attendance absence or LOP.
+        setGpsRouteStatus(v=>({...v,state:'error',error:err?.message||'GPS point save కాలేదు.'}));
       } finally { gpsRouteCaptureInFlightRef.current = false; }
     };
     const timer = window.setInterval(capture,5*60*1000);
@@ -379,6 +389,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       setAttendancePunchError('ఈ Browserలో GPS అందుబాటులో లేదు. Location అనుమతించండి.');
       return;
     }
+    const todayKeyForPunch = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
+    const existingTodayPunch = (employeeAttendanceSalary?.attendance||[]).find(r=>String(r.attendance_date)===todayKeyForPunch);
+    const punchWorkMode = punchType==='check_out' ? (existingTodayPunch?.work_mode||attendanceWorkMode) : attendanceWorkMode;
     setAttendancePunchBusy(true);
     setAttendancePunchType(punchType);
     try {
@@ -405,7 +418,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         p_latitude:position.coords.latitude,
         p_longitude:position.coords.longitude,
         p_accuracy_m:position.coords.accuracy,
-        p_selfie_path:filePath
+        p_selfie_path:filePath,
+        p_work_mode:punchWorkMode
       });
       if (error) {
         await supabase.storage.from('attendance-selfies').remove([filePath]);
@@ -3780,7 +3794,21 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <div style={{padding:11,borderRadius:10,background:'#fff',border:'1px solid #e4eaf3'}}><small style={{color:'#667085'}}>Today Check-Out</small><b style={{display:'block',marginTop:4,color:checkedOut?'#16803c':'#667085'}}>{checkedOut?new Date(todayRow.check_out_at).toLocaleTimeString('en-IN'):'Not Yet'}</b></div>
               <div style={{padding:11,borderRadius:10,background:'#fff',border:'1px solid #e4eaf3'}}><small style={{color:'#667085'}}>Hourly Selfie Tracking</small><b style={{display:'block',marginTop:4,color:employeeAttendanceSalary.employee?.hourly_selfie_tracking?'#16803c':'#667085'}}>{employeeAttendanceSalary.employee?.hourly_selfie_tracking?'ON':'OFF'}</b></div>
             </div>
+            {String(employeeAttendanceSalary.employee?.default_duty_type||'').toLowerCase()==='hybrid' && todayRow?.work_mode==='field_work' && <div role="status" style={{padding:10,margin:'0 0 12px',borderRadius:9,border:'1px solid #d8e5f5',background:'#fff',fontSize:12}}>
+              <b>GPS Route Tracking: {gpsRouteStatus.state==='active'?'Active':gpsRouteStatus.state==='error'?'Error':'Waiting'}</b>
+              <div>Last Saved: {gpsRouteStatus.lastSavedAt?new Date(gpsRouteStatus.lastSavedAt).toLocaleTimeString('en-IN'):'Not saved yet'}</div>
+              {gpsRouteStatus.error&&<div style={{color:'#b42318'}}>Error: {gpsRouteStatus.error}</div>}
+              <small>Browser backgroundలో ఉండగా tracking తాత్కాలికంగా ఆగవచ్చు.</small>
+            </div>}
             {!checkedOut && <>
+              {String(employeeAttendanceSalary.employee?.duty_type_override||employeeAttendanceSalary.employee?.default_duty_type||'').toLowerCase()==='hybrid' && <div style={{margin:'0 0 14px',padding:12,border:'1px solid #c7d7f4',borderRadius:10,background:'#fff'}}>
+                <label style={{display:'block',fontSize:13,fontWeight:800,marginBottom:7}}>ఈ రోజు మీ Work Mode ఎంచుకోండి</label>
+                <select value={checkedIn?(todayRow?.work_mode||attendanceWorkMode):attendanceWorkMode} onChange={e=>setAttendanceWorkMode(e.target.value)} disabled={checkedIn} style={{width:'100%',padding:10,border:'1px solid #cbd5e1',borderRadius:8}}>
+                  <option value="store_work">Store Work — Store GPS Radius వర్తిస్తుంది</option>
+                  <option value="field_work">Field Work — GPS + Live Selfie తప్పనిసరి, 5 నిమిషాల Route Tracking</option>
+                </select>
+                {checkedIn&&<small style={{display:'block',marginTop:6,color:'#667085'}}>Check-In తర్వాత Work Mode మార్చలేరు.</small>}
+              </div>}
               <label style={{display:'block',fontSize:13,fontWeight:800,marginBottom:7}}>1. Digi Kart App Camera ద్వారా Live Selfie తీసుకోండి</label>
               <p style={{fontSize:11,color:'#667085',lineHeight:1.55,margin:'0 0 8px'}}>Gallery Upload పూర్తిగా నిలిపివేయబడింది. ఈ App Cameraలో ఇప్పుడే తీసిన Selfie మాత్రమే అంగీకరించబడుతుంది.</p>
               {hourlySelfieRequests.some(r=>r.status==='pending') ? (attendanceCameraActive ? <p style={{fontSize:11,color:'#667085',margin:'0 0 10px'}}>Live Camera ప్రస్తుతం పైన Admin Selfie Requestలో కనిపిస్తోంది. ఒకే Camera Preview ఉపయోగించబడుతోంది.</p> : <button type="button" onClick={startAttendanceCamera} style={{...btn,background:'#1769d2',marginBottom:10}}>📷 Open Live Camera</button>) : (attendanceCameraActive ? <div style={{marginBottom:10}}><video ref={attendanceVideoRef} autoPlay playsInline muted style={{width:'100%',maxWidth:360,aspectRatio:'1/1',objectFit:'cover',borderRadius:12,background:'#111',transform:'scaleX(-1)'}}/><div style={{display:'flex',gap:8,marginTop:8,flexWrap:'wrap'}}><button type="button" onClick={captureAttendanceLiveSelfie} style={{...btn,background:'#16803c'}}>📸 Capture Selfie</button><button type="button" onClick={stopAttendanceCamera} style={{...btn,background:'#667085'}}>Camera Close</button></div></div> : <button type="button" onClick={startAttendanceCamera} style={{...btn,background:'#1769d2',marginBottom:10}}>📷 Open Live Camera</button>)}
@@ -4338,16 +4366,14 @@ export default function App() {
             const {data:setting,error:se}=await supabase.from('dk_salary_settings').select('late_penalty_enabled').eq('id',1).maybeSingle();if(se)throw se;
             if(!setting?.late_penalty_enabled) throw new Error('Late Penalty OFFలో ఉంది. ముందుగా Admin ON చేయాలి.');
             const amount=Number(p.amount); if(!p.employee_id||!p.attendance_date||!Number.isFinite(amount)||amount<=0)throw new Error('Employee, Date, Penalty Amount నమోదు చేయండి.');
-            const penaltyReason=String(p.reason||'').trim()||'Admin-applied late penalty';
-            const penaltyMonth=`${String(p.attendance_date).slice(0,7)}-01`;
-            const {data:pen,error}=await supabase.from('late_penalty_records').insert({employee_id:p.employee_id,attendance_date:p.attendance_date,salary_month:penaltyMonth,amount,reason:penaltyReason,applied_by:session.user.id,created_by:session.user.id}).select().single();if(error)throw error;
-            const {error:ne}=await supabase.from('notifications').insert({employee_id:p.employee_id,notification_type:'late_penalty',title:'Late Penalty Applied',message:`${p.attendance_date} తేదీకి ₹${amount.toFixed(2)} Late Penalty అమలు చేశారు.${penaltyReason?' కారణం: '+penaltyReason:''}`,related_table:'late_penalty_records',related_record_id:pen.id});if(ne)throw ne;data=pen;
+            const {data:pen,error}=await supabase.from('late_penalty_records').insert({employee_id:p.employee_id,attendance_date:p.attendance_date,amount,reason:String(p.reason||'').trim()||null,created_by:session.user.id}).select().single();if(error)throw error;
+            const {error:ne}=await supabase.from('notifications').insert({employee_id:p.employee_id,notification_type:'late_penalty',title:'Late Penalty Applied',message:`${p.attendance_date} తేదీకి ₹${amount.toFixed(2)} Late Penalty అమలు చేశారు.${p.reason?' కారణం: '+p.reason:''}`,related_table:'late_penalty_records',related_record_id:pen.id});if(ne)throw ne;data=pen;
           } else if (request.type === 'DK_SALARY_GENERATE') {
             const [{data:employees,error:ee},{data:attendance,error:ae},{data:penalties,error:pe},{data:advances,error:ave}] = await Promise.all([
               supabase.from('employees').select('id,employee_code,full_name,joining_date,monthly_salary,status').eq('status','active'),
-              supabase.from('attendance_records').select('employee_id,attendance_date,attendance_status,approved_lop,weekly_off_worked').gte('attendance_date',monthStart).lte('attendance_date',monthEnd),
+              supabase.from('attendance_records').select('employee_id,attendance_date,attendance_status,approved_lop').gte('attendance_date',monthStart).lte('attendance_date',monthEnd),
               supabase.from('late_penalty_records').select('employee_id,amount').gte('attendance_date',monthStart).lte('attendance_date',monthEnd),
-              supabase.from('salary_advances').select('employee_id,amount,status,recovery_month').eq('status','approved')
+              supabase.from('salary_advances').select('employee_id,amount,status').eq('status','approved')
             ]);
             for(const e of [ee,ae,pe,ave])if(e)throw e;
             const {data:settings,error:ste}=await supabase.from('dk_salary_settings').select('late_penalty_enabled').eq('id',1).maybeSingle();if(ste)throw ste;
@@ -4867,7 +4893,7 @@ export default function App() {
           const dutyType = String(request.payload?.dutyType || '').trim().toLowerCase();
           const overrideDate = request.payload?.overrideDate || null;
           if (!employeeCode) throw new Error('Employee ID కనిపించలేదు. Refresh చేసి మళ్లీ ప్రయత్నించండి.');
-          if (!['store', 'field'].includes(dutyType)) throw new Error('Duty Type Store లేదా Field మాత్రమే ఉండాలి.');
+          if (!['store', 'hybrid'].includes(dutyType)) throw new Error('Duty Type Store లేదా Hybrid మాత్రమే ఉండాలి.');
           if (overrideDate && !/^\d{4}-\d{2}-\d{2}$/.test(String(overrideDate))) throw new Error('సరైన తేదీ ఎంచుకోండి.');
           const { data, error } = await supabase.rpc('admin_set_employee_duty_type', {
             p_employee_code: employeeCode,
@@ -4899,7 +4925,7 @@ export default function App() {
           const dutyEndTime = String(p.dutyEndTime || '');
           const monthlySalary = Number(p.monthlySalary);
           if (!employeeCode) throw new Error('Employee ID కనిపించలేదు.');
-          if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(dutyStartTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(dutyEndTime)) throw new Error('Duty Start / End Time సరైన విధంగా ఎంచుకోండి.');
+          if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(dutyStartTime) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(dutyEndTime)) throw new Error('Duty Start / End Time సరైన విధంగా ఎంచుకోండి.');
           if (!Number.isFinite(monthlySalary) || monthlySalary < 0) throw new Error('Monthly Salary 0 లేదా అంతకంటే ఎక్కువ ఉండాలి.');
           const { data, error } = await supabase.rpc('admin_update_employee_hr_settings', {
             p_employee_code: employeeCode,
@@ -4909,19 +4935,6 @@ export default function App() {
           });
           if (error) throw error;
           if (data !== true) throw new Error('HR Settings Save కాలేదు.');
-          const { data: savedEmployee, error: verifyError } = await supabase
-            .from('employees')
-            .select('employee_code,duty_start_time,duty_end_time,monthly_salary')
-            .eq('employee_code', employeeCode)
-            .maybeSingle();
-          if (verifyError) throw verifyError;
-          if (!savedEmployee) throw new Error('Employee record తిరిగి Database నుంచి కనిపించలేదు.');
-          const savedStart = String(savedEmployee.duty_start_time || '').slice(0,5);
-          const savedEnd = String(savedEmployee.duty_end_time || '').slice(0,5);
-          const savedSalary = Number(savedEmployee.monthly_salary || 0);
-          if (savedStart !== dutyStartTime || savedEnd !== dutyEndTime || savedSalary !== monthlySalary) {
-            throw new Error('Save request వెళ్లింది, కానీ Database values match కాలేదు. Supabase SQL function తనిఖీ చేయాలి.');
-          }
           reply(true, { employeeCode, dutyStartTime, dutyEndTime, monthlySalary }, null);
         } catch (error) {
           reply(false, null, error?.message || 'HR Settings Save కాలేదు.');
