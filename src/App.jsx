@@ -4071,7 +4071,7 @@ function AdminPermissionManager({ onClose, initialEmployeeId = '' }) {
     setLoading(true); setError(''); setMessage('');
     try {
       const [empRes, permRes, roleRes, rolePermRes] = await Promise.all([
-        supabase.from('employees').select('id,employee_code,full_name,role,status,hourly_selfie_tracking,default_duty_type,duty_type_override,duty_type_override_date,monthly_salary,duty_start_time,duty_end_time,weekly_off_day,weekly_off_effective_from,salary_bonus_amount').order('full_name'),
+        supabase.from('employees').select('id,employee_code,full_name,role,status,hourly_selfie_tracking,default_duty_type,duty_type_override,duty_type_override_date,monthly_salary,duty_start_time,duty_end_time').order('full_name'),
         supabase.from('permissions').select('id,permission_code').order('permission_code'),
         supabase.from('roles').select('id,role_code,role_name,is_system_role').order('role_name'),
         supabase.from('role_permissions').select('role_id,permission_id')
@@ -4370,15 +4370,15 @@ export default function App() {
             const {error:ne}=await supabase.from('notifications').insert({employee_id:p.employee_id,notification_type:'late_penalty',title:'Late Penalty Applied',message:`${p.attendance_date} తేదీకి ₹${amount.toFixed(2)} Late Penalty అమలు చేశారు.${p.reason?' కారణం: '+p.reason:''}`,related_table:'late_penalty_records',related_record_id:pen.id});if(ne)throw ne;data=pen;
           } else if (request.type === 'DK_SALARY_GENERATE') {
             const [{data:employees,error:ee},{data:attendance,error:ae},{data:penalties,error:pe},{data:advances,error:ave}] = await Promise.all([
-              supabase.from('employees').select('id,employee_code,full_name,joining_date,monthly_salary,status,salary_bonus_amount,weekly_off_day,weekly_off_effective_from').eq('status','active'),
+              supabase.from('employees').select('id,employee_code,full_name,joining_date,monthly_salary,status').eq('status','active'),
               supabase.from('attendance_records').select('employee_id,attendance_date,attendance_status,approved_lop').gte('attendance_date',monthStart).lte('attendance_date',monthEnd),
               supabase.from('late_penalty_records').select('employee_id,amount').gte('attendance_date',monthStart).lte('attendance_date',monthEnd),
-              supabase.from('salary_advances').select('employee_id,amount,status,recovery_month').eq('status','approved')
+              supabase.from('salary_advances').select('employee_id,amount,status').eq('status','approved')
             ]);
             for(const e of [ee,ae,pe,ave])if(e)throw e;
             const {data:settings,error:ste}=await supabase.from('dk_salary_settings').select('late_penalty_enabled').eq('id',1).maybeSingle();if(ste)throw ste;
             const enabled=settings?.late_penalty_enabled===true;
-            const {data:existing,error:xe}=await supabase.from('salary_records').select('employee_id,advances_deducted,other_deductions,incentive_display_amount,bonus_amount,status').eq('salary_month',monthStart);if(xe)throw xe;
+            const {data:existing,error:xe}=await supabase.from('salary_records').select('employee_id,advances_deducted,other_deductions,incentive_display_amount,status').eq('salary_month',monthStart);if(xe)throw xe;
             const rows=[];
             for(const emp of employees||[]){
               const joined=emp.joining_date?new Date(emp.joining_date+'T00:00:00'):null;
@@ -4395,13 +4395,11 @@ export default function App() {
               const incentive=Number(old?.incentive_display_amount||0);
               const base=perDay*Math.max(0,eligibleDays-lop);
               const extra=perDay*weekOff;
-              const bonus=old?Number(old.bonus_amount||0):Number(emp.salary_bonus_amount||0);
-              const net=Math.max(0,base+extra+bonus-advancesAmount-other-penalty);
+              const net=Math.max(0,base+extra-advancesAmount-other-penalty);
               if(old && ['approved','paid','locked'].includes(old.status)) continue;
-              rows.push({employee_id:emp.id,salary_month:monthStart,base_salary:Number(emp.monthly_salary||0),eligible_days:eligibleDays,approved_lop_days:lop,advances_deducted:advancesAmount,other_deductions:other,incentive_display_amount:incentive,bonus_amount:bonus,weekly_off_worked_days:weekOff,weekly_off_extra_amount:Number(extra.toFixed(2)),weekly_off_days:weekOff,weekly_off_extra:Number(extra.toFixed(2)),late_penalty_amount:Number(penalty.toFixed(2)),net_salary:Number(net.toFixed(2)),status:'draft'});
+              rows.push({employee_id:emp.id,salary_month:monthStart,base_salary:Number(emp.monthly_salary||0),eligible_days:eligibleDays,approved_lop_days:lop,advances_deducted:advancesAmount,other_deductions:other,incentive_display_amount:incentive,weekly_off_days:weekOff,weekly_off_extra:Number(extra.toFixed(2)),late_penalty_amount:Number(penalty.toFixed(2)),net_salary:Number(net.toFixed(2)),status:'draft'});
             }
             const {data:saved,error}=rows.length?await supabase.from('salary_records').upsert(rows,{onConflict:'employee_id,salary_month'}).select():{data:[],error:null};if(error)throw error;data=saved||[];
-            if(rows.length){const generatedIds=rows.map(r=>r.employee_id);const {error:bonusResetError}=await supabase.from('employees').update({salary_bonus_amount:0}).in('id',generatedIds);if(bonusResetError)throw bonusResetError;}
           } else if (request.type === 'DK_SALARY_LIST') {
             const {data:rows,error}=await supabase.from('salary_records').select('*').eq('salary_month',monthStart).order('created_at');if(error)throw error;data=rows||[];
           } else if (request.type === 'DK_SALARY_APPROVE') {
@@ -4926,24 +4924,18 @@ export default function App() {
           const dutyStartTime = String(p.dutyStartTime || '');
           const dutyEndTime = String(p.dutyEndTime || '');
           const monthlySalary = Number(p.monthlySalary);
-          const weeklyOffDay = String(p.weeklyOffDay || 'sunday').toLowerCase();
-          const bonusAmount = Number(p.bonusAmount ?? 0);
           if (!employeeCode) throw new Error('Employee ID కనిపించలేదు.');
-          if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(dutyStartTime) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(dutyEndTime)) throw new Error('Duty Start / End Time సరైన విధంగా ఎంచుకోండి.');
+          if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(dutyStartTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(dutyEndTime)) throw new Error('Duty Start / End Time సరైన విధంగా ఎంచుకోండి.');
           if (!Number.isFinite(monthlySalary) || monthlySalary < 0) throw new Error('Monthly Salary 0 లేదా అంతకంటే ఎక్కువ ఉండాలి.');
-          if (!['monday','tuesday','wednesday','thursday','friday','saturday','sunday'].includes(weeklyOffDay)) throw new Error('Weekly Off Day ఎంచుకోండి.');
-          if (!Number.isFinite(bonusAmount) || bonusAmount < 0) throw new Error('Bonus Amount 0 లేదా అంతకంటే ఎక్కువ ఉండాలి.');
           const { data, error } = await supabase.rpc('admin_update_employee_hr_settings', {
             p_employee_code: employeeCode,
             p_duty_start_time: dutyStartTime,
             p_duty_end_time: dutyEndTime,
-            p_monthly_salary: monthlySalary,
-            p_weekly_off_day: weeklyOffDay,
-            p_bonus_amount: bonusAmount
+            p_monthly_salary: monthlySalary
           });
           if (error) throw error;
           if (data !== true) throw new Error('HR Settings Save కాలేదు.');
-          reply(true, { employeeCode, dutyStartTime, dutyEndTime, monthlySalary, weeklyOffDay, bonusAmount }, null);
+          reply(true, { employeeCode, dutyStartTime, dutyEndTime, monthlySalary }, null);
         } catch (error) {
           reply(false, null, error?.message || 'HR Settings Save కాలేదు.');
         }
@@ -4963,7 +4955,7 @@ export default function App() {
         try {
           const { data, error } = await supabase
             .from('employees')
-            .select('id,employee_code,full_name,role,status,hourly_selfie_tracking,default_duty_type,duty_type_override,duty_type_override_date,monthly_salary,duty_start_time,duty_end_time,weekly_off_day,weekly_off_effective_from,salary_bonus_amount')
+            .select('id,employee_code,full_name,role,status,hourly_selfie_tracking,default_duty_type,duty_type_override,duty_type_override_date,monthly_salary,duty_start_time,duty_end_time')
             .order('full_name', { ascending: true });
           if (error) throw error;
           dashboardFrame.current?.contentWindow?.postMessage({
