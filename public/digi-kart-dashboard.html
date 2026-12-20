@@ -1225,20 +1225,30 @@
       const selfieState=document.createElement('span'); selfieState.className='employee-control-state'+(item.hourly_selfie_tracking===true?'':' off'); selfieState.textContent=item.hourly_selfie_tracking===true?'ON':'OFF';
       selfieRow.append(selfieName,selfieState);
       controlPanel.append(controlLabel,gpsRow,selfieRow);
-      if(todayDuty==='field' && item.hourly_selfie_tracking===true && String(item.status||'active').toLowerCase()==='active'){
-        const requestBtn=document.createElement('button');requestBtn.type='button';requestBtn.className='employee-btn';requestBtn.textContent='📸 Send Selfie Request';requestBtn.style.cssText='width:100%;margin-top:8px;background:#b7791f;font-size:11px;padding:8px;';
+      if(String(item.status||'active').toLowerCase()==='active'){
+        // Admin can request a one-time live selfie from any active employee, regardless of duty type or hourly tracking setting.
+        const requestBtn=document.createElement('button');requestBtn.type='button';requestBtn.className='employee-btn';requestBtn.textContent='📸 Admin Manual Selfie Request';requestBtn.title='15 నిమిషాల్లో Live Selfie + GPS సమర్పించాలి';requestBtn.style.cssText='width:100%;margin-top:8px;background:#b7791f;font-size:11px;padding:8px;';
         requestBtn.addEventListener('click',function(){if(!confirm((item.full_name||item.employee_code)+' కు 15 నిమిషాల Selfie Request పంపాలా?'))return;requestBtn.disabled=true;requestBtn.textContent='Sending…';sendToApp('DK_HR_CREATE_SELFIE_REQUEST',{employeeIds:[item.id],requestType:'manual'});});
         controlPanel.appendChild(requestBtn);
       }
       const selfieBox=document.createElement('label');
       selfieBox.style.cssText='display:flex;align-items:center;gap:9px;margin-top:11px;padding:10px;border:1px solid #d7e4f5;border-radius:9px;background:#f6f9ff;font-size:12px;font-weight:700;color:#174b91;';
       const selfieToggle=document.createElement('input'); selfieToggle.type='checkbox'; selfieToggle.checked=item.hourly_selfie_tracking===true; selfieToggle.style.cssText='width:17px;height:17px;accent-color:#1765e8;';
-      const selfieText=document.createElement('span'); selfieText.textContent='Hourly Selfie Tracking';
+      const selfieText=document.createElement('span'); selfieText.textContent='Hourly Selfie Tracking (Hybrid Dutyలో ఆటో ON)';
       selfieBox.append(selfieToggle,selfieText);
       const saveSelfie=document.createElement('button'); saveSelfie.type='button'; saveSelfie.className='employee-btn'; saveSelfie.textContent='Save Selfie Setting'; saveSelfie.style.cssText='margin-top:7px;width:100%;font-size:11px;padding:8px;';
       saveSelfie.addEventListener('click',function(){
         saveSelfie.disabled=true; saveSelfie.textContent='Saving…';
         sendToApp('DK_UPDATE_EMPLOYEE_SELFIE_SETTING',{employeeCode:item.employee_code,enabled:selfieToggle.checked});
+      });
+      dutySelect.addEventListener('change',function(){
+        if(dutySelect.value==='hybrid' && !selfieToggle.checked){
+          selfieToggle.checked=true;
+          saveSelfie.disabled=true;saveSelfie.textContent='Saving…';
+          sendToApp('DK_UPDATE_EMPLOYEE_SELFIE_SETTING',{employeeCode:item.employee_code,enabled:true});
+          const note=document.createElement('div');note.className='employee-note';note.style.cssText='font-size:10px;color:#176b43;margin-top:4px;';note.textContent='Hybrid Duty ఎంపిక చేశారు: Hourly Selfie Tracking ఆటోమేటిక్‌గా ON అవుతోంది…';
+          selfieBox.insertAdjacentElement('afterend',note);
+        }
       });
       const dutyBox=document.createElement('div');
       dutyBox.dataset.employeeCode=String(item.employee_code||'').toUpperCase();
