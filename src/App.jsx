@@ -4338,14 +4338,16 @@ export default function App() {
             const {data:setting,error:se}=await supabase.from('dk_salary_settings').select('late_penalty_enabled').eq('id',1).maybeSingle();if(se)throw se;
             if(!setting?.late_penalty_enabled) throw new Error('Late Penalty OFFలో ఉంది. ముందుగా Admin ON చేయాలి.');
             const amount=Number(p.amount); if(!p.employee_id||!p.attendance_date||!Number.isFinite(amount)||amount<=0)throw new Error('Employee, Date, Penalty Amount నమోదు చేయండి.');
-            const {data:pen,error}=await supabase.from('late_penalty_records').insert({employee_id:p.employee_id,attendance_date:p.attendance_date,amount,reason:String(p.reason||'').trim()||null,created_by:session.user.id}).select().single();if(error)throw error;
-            const {error:ne}=await supabase.from('notifications').insert({employee_id:p.employee_id,notification_type:'late_penalty',title:'Late Penalty Applied',message:`${p.attendance_date} తేదీకి ₹${amount.toFixed(2)} Late Penalty అమలు చేశారు.${p.reason?' కారణం: '+p.reason:''}`,related_table:'late_penalty_records',related_record_id:pen.id});if(ne)throw ne;data=pen;
+            const penaltyReason=String(p.reason||'').trim()||'Admin-applied late penalty';
+            const penaltyMonth=`${String(p.attendance_date).slice(0,7)}-01`;
+            const {data:pen,error}=await supabase.from('late_penalty_records').insert({employee_id:p.employee_id,attendance_date:p.attendance_date,salary_month:penaltyMonth,amount,reason:penaltyReason,applied_by:session.user.id,created_by:session.user.id}).select().single();if(error)throw error;
+            const {error:ne}=await supabase.from('notifications').insert({employee_id:p.employee_id,notification_type:'late_penalty',title:'Late Penalty Applied',message:`${p.attendance_date} తేదీకి ₹${amount.toFixed(2)} Late Penalty అమలు చేశారు.${penaltyReason?' కారణం: '+penaltyReason:''}`,related_table:'late_penalty_records',related_record_id:pen.id});if(ne)throw ne;data=pen;
           } else if (request.type === 'DK_SALARY_GENERATE') {
             const [{data:employees,error:ee},{data:attendance,error:ae},{data:penalties,error:pe},{data:advances,error:ave}] = await Promise.all([
               supabase.from('employees').select('id,employee_code,full_name,joining_date,monthly_salary,status').eq('status','active'),
-              supabase.from('attendance_records').select('employee_id,attendance_date,attendance_status,approved_lop').gte('attendance_date',monthStart).lte('attendance_date',monthEnd),
+              supabase.from('attendance_records').select('employee_id,attendance_date,attendance_status,approved_lop,weekly_off_worked').gte('attendance_date',monthStart).lte('attendance_date',monthEnd),
               supabase.from('late_penalty_records').select('employee_id,amount').gte('attendance_date',monthStart).lte('attendance_date',monthEnd),
-              supabase.from('salary_advances').select('employee_id,amount,status').eq('status','approved')
+              supabase.from('salary_advances').select('employee_id,amount,status,recovery_month').eq('status','approved')
             ]);
             for(const e of [ee,ae,pe,ave])if(e)throw e;
             const {data:settings,error:ste}=await supabase.from('dk_salary_settings').select('late_penalty_enabled').eq('id',1).maybeSingle();if(ste)throw ste;
@@ -4897,7 +4899,7 @@ export default function App() {
           const dutyEndTime = String(p.dutyEndTime || '');
           const monthlySalary = Number(p.monthlySalary);
           if (!employeeCode) throw new Error('Employee ID కనిపించలేదు.');
-          if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(dutyStartTime) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(dutyEndTime)) throw new Error('Duty Start / End Time సరైన విధంగా ఎంచుకోండి.');
+          if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(dutyStartTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(dutyEndTime)) throw new Error('Duty Start / End Time సరైన విధంగా ఎంచుకోండి.');
           if (!Number.isFinite(monthlySalary) || monthlySalary < 0) throw new Error('Monthly Salary 0 లేదా అంతకంటే ఎక్కువ ఉండాలి.');
           const { data, error } = await supabase.rpc('admin_update_employee_hr_settings', {
             p_employee_code: employeeCode,
@@ -4907,6 +4909,19 @@ export default function App() {
           });
           if (error) throw error;
           if (data !== true) throw new Error('HR Settings Save కాలేదు.');
+          const { data: savedEmployee, error: verifyError } = await supabase
+            .from('employees')
+            .select('employee_code,duty_start_time,duty_end_time,monthly_salary')
+            .eq('employee_code', employeeCode)
+            .maybeSingle();
+          if (verifyError) throw verifyError;
+          if (!savedEmployee) throw new Error('Employee record తిరిగి Database నుంచి కనిపించలేదు.');
+          const savedStart = String(savedEmployee.duty_start_time || '').slice(0,5);
+          const savedEnd = String(savedEmployee.duty_end_time || '').slice(0,5);
+          const savedSalary = Number(savedEmployee.monthly_salary || 0);
+          if (savedStart !== dutyStartTime || savedEnd !== dutyEndTime || savedSalary !== monthlySalary) {
+            throw new Error('Save request వెళ్లింది, కానీ Database values match కాలేదు. Supabase SQL function తనిఖీ చేయాలి.');
+          }
           reply(true, { employeeCode, dutyStartTime, dutyEndTime, monthlySalary }, null);
         } catch (error) {
           reply(false, null, error?.message || 'HR Settings Save కాలేదు.');
