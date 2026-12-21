@@ -1409,6 +1409,26 @@
       ['Sales Linked to This Lead',data.sales||[],r=>['Sale: '+leadHistorySafe(r.sale_code)+' · '+leadHistorySafe(r.status),'Closer: '+emp(r.sale_closer_id),'Entered by: '+emp(r.entered_by),r.remarks].filter(Boolean).join(' · '),r=>r.sale_date||r.created_at]
     ];
     groups.forEach(([title,rows,describe,date])=>{const panel=node('section','employee-panel');panel.style.marginTop='12px';panel.append(node('h3','',title+' · '+rows.length));if(!rows.length)panel.append(node('p','sub','ఈ విభాగంలో రికార్డులు లేవు.'));rows.slice().sort((a,b)=>new Date(date(b)||0)-new Date(date(a)||0)).forEach(r=>{const item=node('div','dm-record');item.append(node('h4','',date(r)?new Date(date(r)).toLocaleString('en-IN'):'Date not available'));item.append(node('p','',describe(r)));panel.append(item);});root.append(panel);});
+    const proofs=data.contactAttemptProofs||[];
+    const proofPanel=node('section','employee-panel');proofPanel.style.marginTop='12px';
+    proofPanel.append(node('h3','','📷 Call Screenshot Proofs · '+proofs.length));
+    if(!proofs.length) proofPanel.append(node('p','sub','ఈ Lead‌కు Screenshot Proofs upload కాలేదు.'));
+    proofs.forEach(p=>{
+      const attempt=(data.contactAttempts||[]).find(a=>a.id===p.contact_attempt_id)||{};
+      const card=node('div','dm-record');
+      card.append(node('h4','',(attempt.contact_method||'Contact')+' · '+(attempt.contact_result||'')+' · '+(p.uploaded_at?new Date(p.uploaded_at).toLocaleString('en-IN'):'Date unavailable')));
+      card.append(node('p','',`Employee: ${emp(p.employee_id)} · Original: ${(Number(p.original_size_bytes||0)/1024).toFixed(1)} KB · Compressed: ${(Number(p.compressed_size_bytes||0)/1024).toFixed(1)} KB · Status: ${p.admin_review_status||'pending'}`));
+      if(p.signed_url){const img=node('img','');img.src=p.signed_url;img.alt='Call screenshot proof';img.loading='lazy';img.style.cssText='display:block;max-width:min(100%,520px);max-height:420px;object-fit:contain;border:1px solid #d8e0eb;border-radius:10px;margin:8px 0;cursor:zoom-in';img.addEventListener('click',()=>window.open(p.signed_url,'_blank','noopener'));card.append(img);}
+      if(p.admin_review_reason) card.append(node('p','',`Admin Reason: ${p.admin_review_reason}`));
+      if(p.admin_review_status!=='verified' && p.admin_review_status!=='rejected'){
+        const actions=node('div','');actions.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
+        const verify=node('button','employee-btn','✓ Verify');verify.type='button';verify.addEventListener('click',()=>sendToApp('DK_REVIEW_CONTACT_ATTEMPT_PROOF',{proofId:p.id,decision:'verified'}));
+        const reject=node('button','employee-btn','Reject');reject.type='button';reject.style.background='#b42318';reject.addEventListener('click',()=>{const reason=window.prompt('Screenshot proof Reject చేయడానికి కారణం నమోదు చేయండి:');if(reason&&reason.trim())sendToApp('DK_REVIEW_CONTACT_ATTEMPT_PROOF',{proofId:p.id,decision:'rejected',reason:reason.trim()});});
+        actions.append(verify,reject);card.append(actions);
+      }
+      proofPanel.append(card);
+    });
+    root.append(proofPanel);
     const details=data.interactionDetails||[],panel=node('section','employee-panel');panel.style.marginTop='12px';panel.append(node('h3','','Full Interaction Details · '+details.length));if(!details.length)panel.append(node('p','sub','అదనపు Interaction Details లేవు.'));details.forEach((r,i)=>{const d=node('details','dm-record'),s=node('summary','', 'Interaction Detail '+(i+1)+' · '+(r.created_at?new Date(r.created_at).toLocaleString('en-IN'):'Date unavailable'));d.append(s,node('pre','dm-json',JSON.stringify(r,null,2)));panel.append(d);});root.append(panel);
   }
   document.getElementById('refreshLeadHistoryLeads').addEventListener('click',loadLeadHistoryLeads);
@@ -1575,6 +1595,7 @@
     }
     if(msg.type==='DK_LIST_LEAD_HISTORY_LEADS_RESULT'){const el=document.getElementById('leadHistoryMessage');if(msg.success){leadHistoryLeads=msg.data||[];renderLeadHistoryLeadOptions();el.textContent='మొత్తం Leads: '+leadHistoryLeads.length+' · ఒక Lead ఎంచుకుని History చూడండి.';}else el.textContent='Leads Load కాలేదు: '+(msg.error||'Unknown error');}
     if(msg.type==='DK_GET_LEAD_HISTORY_RESULT'){const el=document.getElementById('leadHistoryMessage');if(msg.success){el.textContent='✓ ఈ Lead IDకి సంబంధించిన History లోడ్ అయింది.';renderLeadHistory(msg.data||{});}else el.textContent='History Load కాలేదు: '+(msg.error||'Unknown error');}
+    if(msg.type==='DK_REVIEW_CONTACT_ATTEMPT_PROOF_RESULT'){const el=document.getElementById('leadHistoryMessage');if(msg.success){el.textContent='✓ Screenshot Proof Review Save అయింది. Latest status చూడటానికి Lead History మళ్లీ Load చేయండి.';}else{el.textContent='Proof Review Save కాలేదు: '+(msg.error||'Unknown error');}}
     if(msg.type==='DK_DECIDE_REOPEN_REQUEST_RESULT'){
       reopenMessage.textContent=msg.success?'Decision saved. Requests refresh అవుతున్నాయి…':'Decision failed: '+(msg.error||'Unknown error');
       if(msg.success) loadReopens();
