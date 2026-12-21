@@ -1334,6 +1334,14 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     const ageHours = Math.max(0, (Date.now() - new Date(lead.created_at).getTime()) / 3600000);
     const actualAttempts = leadContactAttempts(lead.id);
     const attempts = actualAttempts.length;
+    // Direct Walk-in incentive visibility mirrors the existing Supabase rule:
+    // 168 complete hours from lead creation AND 5 genuine contact-attempt rows.
+    const isDirectWalkin = String(lead.lead_source || '').trim().toLowerCase() === 'direct_walkin';
+    const incentiveHoursRemaining = Math.max(0, 168 - ageHours);
+    const incentiveHoursRemainingLabel = incentiveHoursRemaining > 0
+      ? `${Math.floor(incentiveHoursRemaining)}గం ${Math.floor((incentiveHoursRemaining % 1) * 60)}ని మిగిలి ఉంది`
+      : '168 గంటలు పూర్తయ్యాయి';
+    const incentiveEligible = isDirectWalkin && ageHours >= 168 && attempts >= 5;
     const draft = attemptDraft(lead.id);
     const resultOptions = draft.method === 'call'
       ? [['connected','Connected'],['not_answered','Not Answered'],['busy','Busy'],['switched_off','Switched Off'],['call_later','Customer Asked to Call Later'],['not_interested','Not Interested']]
@@ -1362,6 +1370,27 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <div style={{padding:11,borderRadius:12,background:'#f1f5fb'}}><div style={{fontSize:11,color:'#64748b'}}>CONTACT ATTEMPTS</div><div style={{fontSize:14,fontWeight:750,color:'#1d2939',marginTop:4}}>{attempts} completed</div></div>
       </div>
       {(lead.requirement_details || lead.employee_remarks) && <div style={{marginTop:12,padding:'10px 12px',borderLeft:'3px solid #d1a64e',background:'#fffaf0',borderRadius:8,fontSize:13,color:'#475467'}}>{lead.requirement_details && <div><b>Requirement:</b> {lead.requirement_details}</div>}{lead.employee_remarks && <div><b>Remarks:</b> {lead.employee_remarks}</div>}</div>}
+      {isDirectWalkin && <section aria-label="Direct Walk-in incentive eligibility" style={{marginTop:13,padding:'12px 13px',borderRadius:12,border:`1px solid ${incentiveEligible?'#9bd6b0':'#f0d49a'}`,background:incentiveEligible?'#effaf3':'#fffaf0'}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+          <b style={{fontSize:13,color:'#18345c'}}>🎁 Direct Walk-in Incentive Eligibility</b>
+          <span style={{fontSize:11,fontWeight:850,padding:'4px 9px',borderRadius:20,background:incentiveEligible?'#d9f5e3':'#ffedc2',color:incentiveEligible?'#17663a':'#8a5a00'}}>{incentiveEligible?'✓ ELIGIBLE':'NOT YET ELIGIBLE'}</span>
+        </div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:9,marginTop:10}}>
+          <div style={{padding:9,borderRadius:9,background:'#ffffff'}}>
+            <div style={{fontSize:11,color:'#667085'}}>168 HOURS CONDITION</div>
+            <div style={{fontSize:14,fontWeight:800,color:'#243b5a',marginTop:3}}>{Math.min(168,Math.floor(ageHours))} / 168 గంటలు</div>
+            <div style={{height:6,background:'#e8edf3',borderRadius:10,overflow:'hidden',marginTop:7}}><div style={{height:'100%',width:`${Math.min(100,Math.max(0,ageHours/168*100))}%`,background:ageHours>=168?'#26965b':'#d69b28',borderRadius:10}}/></div>
+            <div style={{fontSize:11,color:'#667085',marginTop:5}}>{incentiveHoursRemainingLabel}</div>
+          </div>
+          <div style={{padding:9,borderRadius:9,background:'#ffffff'}}>
+            <div style={{fontSize:11,color:'#667085'}}>VALID CONTACT ATTEMPTS</div>
+            <div style={{fontSize:14,fontWeight:800,color:'#243b5a',marginTop:3}}>{Math.min(5,attempts)} / 5 Completed</div>
+            <div style={{height:6,background:'#e8edf3',borderRadius:10,overflow:'hidden',marginTop:7}}><div style={{height:'100%',width:`${Math.min(100,attempts/5*100)}%`,background:attempts>=5?'#26965b':'#2878bd',borderRadius:10}}/></div>
+            <div style={{fontSize:11,color:'#667085',marginTop:5}}>{attempts>=5?'5 attempts completed':`${5-attempts} more genuine attempts required`}</div>
+          </div>
+        </div>
+        <div style={{fontSize:11,lineHeight:1.5,color:incentiveEligible?'#17663a':'#805b16',marginTop:9,fontWeight:650}}>{incentiveEligible?'రెండు షరతులు పూర్తయ్యాయి. Incentive నియమాల ప్రకారం పరిశీలనకు అర్హం.':'168 గంటలు మరియు 5 Genuine Contact Attempts — రెండు షరతులూ పూర్తయిన తర్వాత మాత్రమే Incentive Eligible అవుతుంది.'}</div>
+      </section>}
       <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginTop:14}}>
         {phone && <><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c',borderRadius:9}}>☎ Call Customer</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e',borderRadius:9}}>WhatsApp</a></>}
         {(['closed','not_interested','lost'].includes(String(lead.status||'').toLowerCase()) || isNotInterestedLead(lead)) && lead.original_lead_owner_id === employeeId && <button type="button" disabled={busy} onClick={()=>undoLeadStatus(lead)} title="Original Lead Owner మాత్రమే; Supabase same-day / India midnight rule‌ను verify చేస్తుంది" style={{...btn,background:'#0f766e',borderRadius:9}}>↶ Undo Status · Today Before 11:59 PM IST</button>}
