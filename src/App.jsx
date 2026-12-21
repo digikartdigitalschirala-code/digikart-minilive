@@ -144,6 +144,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [recordsFromDate, setRecordsFromDate] = useState('');
   const [recordsToDate, setRecordsToDate] = useState('');
   const [contactAttempts, setContactAttempts] = useState([]);
+  const [contactAttemptProofs, setContactAttemptProofs] = useState([]);
   const [interactionDetails, setInteractionDetails] = useState([]);
   const [attemptDrafts, setAttemptDrafts] = useState({});
   const [attemptValidationErrors, setAttemptValidationErrors] = useState({});
@@ -906,6 +907,18 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     setCustomersById(visibleCustomerMap);
     setFollowups(visibleFollowups);
     setContactAttempts(visibleContactAttempts);
+    try {
+      const { data: proofRows, error: proofError } = await supabase
+        .from('lead_contact_attempt_proofs')
+        .select('id,lead_id,contact_attempt_id,employee_id,storage_path,original_size_bytes,compressed_size_bytes,admin_review_status,admin_review_reason,uploaded_at')
+        .eq('employee_id', employeeId)
+        .order('uploaded_at', { ascending:false })
+        .limit(500);
+      if (proofError) throw proofError;
+      setContactAttemptProofs(proofRows || []);
+    } catch (proofLoadError) {
+      console.warn('Call proof list unavailable:', proofLoadError?.message || proofLoadError);
+    }
     setInteractionDetails(visibleInteractionDetails);
     setInstallations(visibleInstallations); // Authorized pending installation tasks remain shared/claimable.
     setServiceCenters(serviceCenterResult.data || []);
@@ -1327,6 +1340,76 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     return value.startsWith('auto-created from expected purchase date') || value.startsWith('[status') || value.startsWith('[correction') || value.startsWith('[auto-cancelled') || value.startsWith('[admin') || value.startsWith('[system');
   }
 
+
+  async function compressCallProofImage(file) {
+    if (!file || !file.type?.startsWith('image/')) throw new Error('Image screenshot మాత్రమే upload చేయండి.');
+    const bitmap = await createImageBitmap(file);
+    const maxEdge = 1600;
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext('2d', { alpha:false });
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    let quality = 0.88;
+    let blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+    while (blob && blob.size > 220 * 1024 && quality > 0.52) {
+      quality -= 0.08;
+      blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+    }
+    if (!blob) throw new Error('Screenshot compression చేయలేకపోయాం.');
+    return blob;
+  }
+
+  async function uploadContactAttemptProof(attempt, file) {
+    if (!attempt?.id || !file) return;
+    if (attempt.performed_by !== employeeId) {
+      setNotice('మీరు నమోదు చేసిన Contact Attempt screenshot మాత్రమే upload చేయగలరు.');
+      return;
+    }
+    if (proofForAttempt(attempt.id)) {
+      setNotice('ఈ Contact Attempt‌కు Screenshot Proof ఇప్పటికే ఉంది. ఒక Attempt‌కు ఒక Proof మాత్రమే అనుమతి.');
+      return;
+    }
+    setBusy(true); setNotice('');
+    try {
+      const compressed = await compressCallProofImage(file);
+      const sizeMessage = `Screenshot Upload చేయాలా?\n\nOriginal: ${(file.size/1024).toFixed(1)} KB\nCompressed: ${(compressed.size/1024).toFixed(1)} KB\n\nImage readability కోసం compression తర్వాత కూడా అవసరమైన quality ఉంచబడింది.`;
+      if (!window.confirm(sizeMessage)) return;
+      const path = `${employeeId}/${attempt.lead_id}/${attempt.id}.jpg`;
+      const { error: uploadError } = await supabase.storage
+        .from('lead-call-proofs')
+        .upload(path, compressed, { contentType:'image/jpeg', upsert:false, cacheControl:'3600' });
+      if (uploadError) throw uploadError;
+      const { error: insertError } = await supabase
+        .from('lead_contact_attempt_proofs')
+        .insert({
+          lead_id:attempt.lead_id,
+          contact_attempt_id:attempt.id,
+          employee_id:employeeId,
+          storage_path:path,
+          original_size_bytes:file.size,
+          compressed_size_bytes:compressed.size,
+          mime_type:'image/jpeg'
+        });
+      if (insertError) throw insertError;
+      setNotice(`Screenshot proof upload అయింది. Original: ${(file.size/1024).toFixed(1)} KB · Compressed: ${(compressed.size/1024).toFixed(1)} KB`);
+      const { data: proofRows } = await supabase.from('lead_contact_attempt_proofs')
+        .select('id,lead_id,contact_attempt_id,employee_id,storage_path,original_size_bytes,compressed_size_bytes,admin_review_status,admin_review_reason,uploaded_at')
+        .eq('employee_id',employeeId).order('uploaded_at',{ascending:false}).limit(500);
+      setContactAttemptProofs(proofRows || []);
+    } catch (err) {
+      setNotice('Screenshot upload కాలేదు: ' + (err?.message || 'Unknown error'));
+    } finally { setBusy(false); }
+  }
+
+  function proofForAttempt(attemptId) {
+    return contactAttemptProofs.find(row => row.contact_attempt_id === attemptId);
+  }
+
   function leadCard(lead, forceInteractionOpen = false) {
     const customer = customerFor(lead);
     const phone = customer.mobile_number || '';
@@ -1457,7 +1540,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <td style={{padding:'10px 11px',whiteSpace:'nowrap',fontWeight:750,color:a.contact_method==='call'?'#24539a':'#12805c'}}>{a.contact_method==='call'?'📞 Call':'🟢 WhatsApp'}</td>
               <td style={{padding:'10px 11px'}}><span style={{display:'inline-block',padding:'5px 9px',borderRadius:20,background:colors.bg,color:colors.color,fontWeight:850,whiteSpace:'nowrap'}}>{resultText}</span></td>
               <td style={{padding:'10px 11px',color:'#475467',maxWidth:260}}>{interactionForAttempt(a.id).customer_response ? `${interactionForAttempt(a.id).customer_response.replaceAll('_',' ')} · ${interactionForAttempt(a.id).required_product||''} · ${interactionForAttempt(a.id).next_action||''}` : (a.notes||'—')}</td>
-              <td style={{padding:'10px 11px'}}><button type='button' disabled={busy} onClick={()=>startEditContactAttempt(a)} title='Edit Record' style={{border:'1px solid #b9cdf1',background:'#edf4ff',color:'#174b91',borderRadius:9,padding:'7px 10px',fontWeight:850,cursor:'pointer'}}>✎ Edit</button></td>
+              <td style={{padding:'10px 11px',minWidth:150}}>
+                <button type='button' disabled={busy || a.performed_by!==employeeId || !!proofForAttempt(a.id)} onClick={()=>document.getElementById(`call-proof-${a.id}`)?.click()} style={{border:'1px solid #b9cdf1',background:'#edf4ff',color:'#174b91',borderRadius:9,padding:'7px 9px',fontWeight:850,cursor:'pointer'}}>📷 {'Upload Proof'}</button>
+                <input id={`call-proof-${a.id}`} type='file' accept='image/*' capture='environment' style={{display:'none'}} onChange={e=>{const file=e.target.files?.[0];if(file)uploadContactAttemptProof(a,file);e.target.value='';}}/>
+                {proofForAttempt(a.id) && <div style={{fontSize:10,marginTop:5,color:proofForAttempt(a.id).admin_review_status==='verified'?'#16803c':proofForAttempt(a.id).admin_review_status==='rejected'?'#b42318':'#8a5a00',fontWeight:800}}>{proofForAttempt(a.id).admin_review_status==='verified'?'✓ Admin Verified':proofForAttempt(a.id).admin_review_status==='rejected'?'Rejected':'Proof Uploaded · Pending'}</div>}
+              </td>
             </tr>})}</tbody>
           </table></div>
         </section>;
@@ -4317,7 +4404,7 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_GET_INCENTIVE_LEAD_HISTORY','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_HR_SELFIE_HISTORY','DK_HR_CREATE_SELFIE_REQUEST','DK_HR_GPS_ROUTE_HISTORY','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_UPDATE_EMPLOYEE_HR_SETTINGS','DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_GET_INCENTIVE_LEAD_HISTORY','DK_REVIEW_CONTACT_ATTEMPT_PROOF','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_HR_SELFIE_HISTORY','DK_HR_CREATE_SELFIE_REQUEST','DK_HR_GPS_ROUTE_HISTORY','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_UPDATE_EMPLOYEE_HR_SETTINGS','DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY'];
       if (!supported.includes(request.type)) return;
 
 
@@ -5047,8 +5134,37 @@ export default function App() {
             const {data,error}=await supabase.from('lead_contact_interaction_details').select('*').in('contact_attempt_id',attemptIds).order('created_at',{ascending:false}).limit(1000);
             if(error)throw error;interactionDetails=data||[];
           }
-          reply(true,{lead:leadResult.data,employees:employeesResult.data||[],followups:followupsResult.data||[],contactAttempts:attemptsResult.data||[],interactionDetails,statusHistory:statusResult.data||[],reopenRequests:reopenResult.data||[],sales:salesResult.data||[],incentiveId:request.payload?.incentiveId||null},null);
+          const proofRowsResult = await supabase.from('lead_contact_attempt_proofs')
+            .select('id,lead_id,contact_attempt_id,employee_id,storage_path,original_size_bytes,compressed_size_bytes,mime_type,admin_review_status,admin_review_reason,uploaded_at,admin_reviewed_at,admin_reviewed_by')
+            .eq('lead_id',leadId).order('uploaded_at',{ascending:false}).limit(1000);
+          if(proofRowsResult.error) throw proofRowsResult.error;
+          const proofRows = await Promise.all((proofRowsResult.data||[]).map(async proof => {
+            const {data: signed, error: signedError} = await supabase.storage.from('lead-call-proofs').createSignedUrl(proof.storage_path, 3600);
+            if(signedError) throw signedError;
+            return {...proof, signed_url:signed?.signedUrl||null};
+          }));
+          reply(true,{lead:leadResult.data,employees:employeesResult.data||[],followups:followupsResult.data||[],contactAttempts:attemptsResult.data||[],contactAttemptProofs:proofRows,interactionDetails,statusHistory:statusResult.data||[],reopenRequests:reopenResult.data||[],sales:salesResult.data||[],incentiveId:request.payload?.incentiveId||null},null);
         } catch(error){reply(false,null,error.message||'Lead History load failed');}
+        return;
+      }
+      if (request.type === 'DK_REVIEW_CONTACT_ATTEMPT_PROOF') {
+        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_REVIEW_CONTACT_ATTEMPT_PROOF_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
+        try {
+          if (!profileState.admin) throw new Error('Admin permission అవసరం.');
+          const proofId=request.payload?.proofId;
+          const decision=request.payload?.decision;
+          const reason=String(request.payload?.reason||'').trim();
+          if(!proofId || !['verified','rejected'].includes(decision)) throw new Error('Review details సరైనవి కావు.');
+          if(decision==='rejected' && !reason) throw new Error('Reject చేయడానికి కారణం తప్పనిసరి.');
+          const {data,error}=await supabase.from('lead_contact_attempt_proofs').update({
+            admin_review_status:decision,
+            admin_review_reason:decision==='rejected'?reason:null,
+            admin_reviewed_by:employeeId,
+            admin_reviewed_at:new Date().toISOString()
+          }).eq('id',proofId).select('id,admin_review_status,admin_review_reason,admin_reviewed_at,admin_reviewed_by').single();
+          if(error) throw error;
+          reply(true,data,null);
+        } catch(error){reply(false,null,error.message||'Proof review failed');}
         return;
       }
       if (request.type === 'DK_LIST_REOPEN_REQUESTS') {
