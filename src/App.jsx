@@ -145,6 +145,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [recordsToDate, setRecordsToDate] = useState('');
   const [contactAttempts, setContactAttempts] = useState([]);
   const [contactAttemptProofs, setContactAttemptProofs] = useState([]);
+  const [attemptProofFiles, setAttemptProofFiles] = useState({});
   const [interactionDetails, setInteractionDetails] = useState([]);
   const [attemptDrafts, setAttemptDrafts] = useState({});
   const [attemptValidationErrors, setAttemptValidationErrors] = useState({});
@@ -1409,6 +1410,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   function proofForAttempt(attemptId) {
     return contactAttemptProofs.find(row => row.contact_attempt_id === attemptId);
   }
+  function verifiedProofAttemptCount(leadId) {
+    const attemptIds = new Set(leadContactAttempts(leadId).map(row => row.id));
+    return contactAttemptProofs.filter(row => attemptIds.has(row.contact_attempt_id) && row.admin_review_status === 'verified').length;
+  }
 
   function leadCard(lead, forceInteractionOpen = false) {
     const customer = customerFor(lead);
@@ -1416,7 +1421,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     const history = leadFollowups(lead.id);
     const ageHours = Math.max(0, (Date.now() - new Date(lead.created_at).getTime()) / 3600000);
     const actualAttempts = leadContactAttempts(lead.id);
-    const attempts = actualAttempts.length;
+    const attempts = verifiedProofAttemptCount(lead.id);
+    const attemptIdSet = new Set(actualAttempts.map(row => row.id));
+    const proofedAttempts = contactAttemptProofs.filter(row => attemptIdSet.has(row.contact_attempt_id)).length;
     // Direct Walk-in incentive visibility mirrors the existing Supabase rule:
     // 168 complete hours from lead creation AND 5 genuine contact-attempt rows.
     const isDirectWalkin = String(lead.lead_source || '').trim().toLowerCase() === 'direct_walkin';
@@ -1450,7 +1457,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         <div style={{padding:11,borderRadius:12,background:'#f1f5fb'}}><div style={{fontSize:11,color:'#64748b'}}>MOBILE NUMBER</div><div style={{fontSize:14,fontWeight:750,color:'#1d2939',marginTop:4,overflowWrap:'anywhere'}}>{phone || 'Not available'}</div></div>
         <div style={{padding:11,borderRadius:12,background:'#f1f5fb'}}><div style={{fontSize:11,color:'#64748b'}}>PRODUCT</div><div style={{fontSize:14,fontWeight:750,color:'#1d2939',marginTop:4}}>{lead.product_category || '—'}{lead.product_brand_model ? ` · ${lead.product_brand_model}` : ''}</div></div>
         <div style={{padding:11,borderRadius:12,background:'#f1f5fb'}}><div style={{fontSize:11,color:'#64748b'}}>AREA</div><div style={{fontSize:14,fontWeight:750,color:'#1d2939',marginTop:4}}>{customer.address || 'Not provided'}</div></div>
-        <div style={{padding:11,borderRadius:12,background:'#f1f5fb'}}><div style={{fontSize:11,color:'#64748b'}}>CONTACT ATTEMPTS</div><div style={{fontSize:14,fontWeight:750,color:'#1d2939',marginTop:4}}>{attempts} completed</div></div>
+        <div style={{padding:11,borderRadius:12,background:'#f1f5fb'}}><div style={{fontSize:11,color:'#64748b'}}>CONTACT ATTEMPTS</div><div style={{fontSize:14,fontWeight:750,color:'#1d2939',marginTop:4}}>{actualAttempts.length} recorded · {attempts} verified</div></div>
       </div>
       {(lead.requirement_details || lead.employee_remarks) && <div style={{marginTop:12,padding:'10px 12px',borderLeft:'3px solid #d1a64e',background:'#fffaf0',borderRadius:8,fontSize:13,color:'#475467'}}>{lead.requirement_details && <div><b>Requirement:</b> {lead.requirement_details}</div>}{lead.employee_remarks && <div><b>Remarks:</b> {lead.employee_remarks}</div>}</div>}
       {isDirectWalkin && <section aria-label="Direct Walk-in incentive eligibility" style={{marginTop:13,padding:'12px 13px',borderRadius:12,border:`1px solid ${incentiveEligible?'#9bd6b0':'#f0d49a'}`,background:incentiveEligible?'#effaf3':'#fffaf0'}}>
@@ -1466,13 +1473,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <div style={{fontSize:11,color:'#667085',marginTop:5}}>{incentiveHoursRemainingLabel}</div>
           </div>
           <div style={{padding:9,borderRadius:9,background:'#ffffff'}}>
-            <div style={{fontSize:11,color:'#667085'}}>VALID CONTACT ATTEMPTS</div>
+            <div style={{fontSize:11,color:'#667085'}}>ADMIN-VERIFIED CALL PROOFS</div>
             <div style={{fontSize:14,fontWeight:800,color:'#243b5a',marginTop:3}}>{Math.min(5,attempts)} / 5 Completed</div>
             <div style={{height:6,background:'#e8edf3',borderRadius:10,overflow:'hidden',marginTop:7}}><div style={{height:'100%',width:`${Math.min(100,attempts/5*100)}%`,background:attempts>=5?'#26965b':'#2878bd',borderRadius:10}}/></div>
-            <div style={{fontSize:11,color:'#667085',marginTop:5}}>{attempts>=5?'5 attempts completed':`${5-attempts} more genuine attempts required`}</div>
+            <div style={{fontSize:11,color:'#667085',marginTop:5}}>{attempts>=5?'5 attempts completed':`${5-attempts} more Admin-verified proof(s) required`}</div>
           </div>
         </div>
-        <div style={{fontSize:11,lineHeight:1.5,color:incentiveEligible?'#17663a':'#805b16',marginTop:9,fontWeight:650}}>{incentiveEligible?'రెండు షరతులు పూర్తయ్యాయి. Incentive నియమాల ప్రకారం పరిశీలనకు అర్హం.':'168 గంటలు మరియు 5 Genuine Contact Attempts — రెండు షరతులూ పూర్తయిన తర్వాత మాత్రమే Incentive Eligible అవుతుంది.'}</div>
+        <div style={{fontSize:11,lineHeight:1.5,color:incentiveEligible?'#17663a':'#805b16',marginTop:9,fontWeight:650}}>{incentiveEligible?'రెండు షరతులు పూర్తయ్యాయి. Incentive నియమాల ప్రకారం పరిశీలనకు అర్హం.':'168 గంటలు పూర్తవ్వాలి; అలాగే 5 Call Screenshot Proofలను Admin Verify చేయాలి. అప్పుడే Incentive Eligibility వస్తుంది.'}</div>
       </section>}
       <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginTop:14}}>
         {phone && <><a href={`tel:${phoneDigits(phone)}`} style={{...btn,textDecoration:'none',background:'#16803c',borderRadius:9}}>☎ Call Customer</a><a href={whatsappHref(phone)} target="_blank" rel="noreferrer" style={{...btn,textDecoration:'none',background:'#128c7e',borderRadius:9}}>WhatsApp</a></>}
@@ -1512,6 +1519,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             {draft.next_action && draft.next_action!=='no_followup' && <div data-validation-field="next_followup_at">{label('Next Follow-up Date & Time *')}<input type='datetime-local' required value={draft.next_followup_at} aria-invalid={!!attemptFieldError(lead.id,'next_followup_at')} onChange={e=>{updateAttemptDraft(lead.id,{next_followup_at:e.target.value});clearAttemptValidationError(lead.id,'next_followup_at');}} style={attemptFieldStyle(lead.id,'next_followup_at')}/>{attemptFieldErrorText(lead.id,'next_followup_at')}</div>}
             <div>{label('Additional Remarks (Optional)')}<select value={draft.remarks} onChange={e=>updateAttemptDraft(lead.id,{remarks:e.target.value})} style={field}><option value=''>No Additional Remarks</option>{['Customer asked for best price','Asked to compare models','Family approval pending','Finance details shared','Offer details shared','Stock availability to confirm','Customer will visit store','Other – add note separately'].map(x=><option key={x}>{x}</option>)}</select></div>
           </div>
+          {isDirectWalkin && proofedAttempts < 5 && <div style={{marginTop:12,padding:12,border:'1px solid #e8c77b',borderRadius:11,background:'#fffaf0'}}>
+            <label htmlFor={`required-call-proof-${lead.id}`} style={{display:'block',fontSize:12,fontWeight:850,color:'#80520a',marginBottom:6}}>📷 Screenshot Proof తప్పనిసరి · {proofedAttempts+1} / 5</label>
+            <input id={`required-call-proof-${lead.id}`} type='file' accept='image/*' capture='environment' onChange={e=>setAttemptProofFiles(v=>({...v,[lead.id]:e.target.files?.[0]||null}))} style={{display:'block',width:'100%',fontSize:12}} />
+            <div style={{fontSize:11,color:'#80520a',marginTop:5}}>{attemptProofFiles[lead.id] ? `ఎంచుకున్న Screenshot: ${attemptProofFiles[lead.id].name} · ${(attemptProofFiles[lead.id].size/1024).toFixed(1)} KB` : 'మొదటి 5 Attemptsలో ప్రతి దానికి Call Screenshot తప్పనిసరిగా ఎంచుకోండి.'}</div>
+          </div>}
+          {isDirectWalkin && proofedAttempts >= 5 && <div style={{marginTop:10,fontSize:11,color:'#17663a'}}>✓ మొదటి 5 Attemptsకు Screenshot Proofలు ఉన్నాయి. ఇకపై Screenshot Upload Optional.</div>}
           <button className="dk-followup-save" type='button' disabled={busy} onClick={()=>createContactAttempt(lead.id)} style={{...btn,marginTop:12,background:'linear-gradient(90deg,#1557c0,#0875df)',borderRadius:10,padding:'10px 18px'}}>{busy?'Saving…':'✓ Save Interaction & Schedule'}</button>
           {attemptSaveSuccess[lead.id] && <div role='status' aria-live='polite' style={{marginTop:12,padding:'12px 14px',border:'1px solid #86d6a0',borderLeft:'5px solid #16a34a',borderRadius:10,background:'#effcf3',color:'#166534',fontSize:13,fontWeight:800,lineHeight:1.55}}>{attemptSaveSuccess[lead.id]}</div>}
         </div>
@@ -1953,34 +1966,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         ? { ...row, status: 'not_interested', closed_at: statusData?.updated_at || new Date().toISOString() }
         : row));
 
-      // Save the structured customer interaction as a separate audit record.
-      // The Lead status above remains authoritative for Reports even if this
-      // optional detail write encounters a temporary issue.
-      let interactionWarning = '';
-      try {
-        const details = {
-          customer_response:'not_interested', interest_level:null,
-          objection_reason:'not_interested', required_product:null,
-          required_brand_model:null, budget:null, purchase_timeline:null,
-          finance_required:'no', finance_provider:null,
-          exchange_product_details:null, exchange_required:'no',
-          quotation_status:'not_sent', offer_shared:false,
-          home_visit_required:false, demo_required:false,
-          next_action:'no_followup', lost_reason:'other',
-          remarks:'Marked Not Interested from Follow-up task',
-          next_followup_at:null
-        };
-        const { data, error } = await supabase.rpc('dk_save_contact_interaction', {
-          p_lead_id:lead.id, p_contact_method:'call',
-          p_contact_result:'not_interested',
-          p_notes:'Marked Not Interested from Follow-up task',
-          p_client_event_id:crypto.randomUUID(), p_details:details
-        });
-        if (error) throw error;
-        if (data?.success === false) throw new Error(data?.message || 'Interaction detail save కాలేదు.');
-      } catch (interactionError) {
-        interactionWarning = ' · Contact detail save కాలేదు: ' + (interactionError?.message || 'Unknown error');
-      }
+      // This is a Lead status action, not a recorded phone attempt.
+      // Do not create a synthetic contact_attempt here; genuine calls must be
+      // entered through the interaction form, which enforces screenshot proof
+      // for the first five Direct Walk-in attempts.
 
       setNotice('Lead Not Interested Reportలో నమోదు అయింది. Active Follow-ups నుంచి తొలగించబడింది. పొరపాటైతే ఈరోజే Undo చేయండి.' + interactionWarning);
       await loadData();
@@ -2038,9 +2027,31 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       }, 60);
       return;
     }
+    const isDirectWalkinAttempt = String(targetLead?.lead_source || '').trim().toLowerCase() === 'direct_walkin';
+    const currentLeadAttemptIds = new Set(leadContactAttempts(leadId).map(row => row.id));
+    const proofedAttemptsBeforeSave = isDirectWalkinAttempt
+      ? contactAttemptProofs.filter(row => currentLeadAttemptIds.has(row.contact_attempt_id)).length
+      : 5;
+    const screenshotRequired = isDirectWalkinAttempt && proofedAttemptsBeforeSave < 5;
+    const proofFile = attemptProofFiles[leadId] || null;
+    if (screenshotRequired && !proofFile) {
+      setNotice(`ఈ Direct Walk-in Leadలో మొదటి 5 Attemptsలో ఇది ${proofedAttemptsBeforeSave+1}వ Attempt. Save చేయడానికి ముందుగా Screenshot ఎంచుకోండి.`);
+      return;
+    }
     setBusy(true); setNotice('');
     setAttemptSaveSuccess(current => ({ ...current, [leadId]: null }));
+    let pendingProofPath = null;
+    let compressedProofSize = null;
     try {
+      if (proofFile) {
+        const compressed = await compressCallProofImage(proofFile);
+        compressedProofSize = compressed.size;
+        const confirmText = `Screenshot Proof Upload చేయాలా?\nOriginal: ${(proofFile.size/1024).toFixed(1)} KB\nCompressed: ${(compressed.size/1024).toFixed(1)} KB`;
+        if (!window.confirm(confirmText)) return;
+        pendingProofPath = `${employeeId}/${leadId}/pending-${crypto.randomUUID()}.jpg`;
+        const {error:proofUploadError} = await supabase.storage.from('lead-call-proofs').upload(pendingProofPath,compressed,{contentType:'image/jpeg',upsert:false,cacheControl:'3600'});
+        if (proofUploadError) throw proofUploadError;
+      }
       const payload = {
         customer_response:draft.customer_response, interest_level:draft.interest_level || null,
         objection_reason:draft.objection_reason || null, required_product:draft.required_product || null,
@@ -2057,6 +2068,22 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         p_notes:draft.remarks || null, p_client_event_id:crypto.randomUUID(), p_details:payload
       });
       if (error) throw error;
+      if (pendingProofPath) {
+        const attemptStartedAt = new Date(Date.now()-60000).toISOString();
+        const {data:createdAttempt,error:attemptLookupError} = await supabase.from('lead_contact_attempts')
+          .select('id,lead_id,performed_by,attempted_at')
+          .eq('lead_id',leadId).eq('performed_by',employeeId)
+          .gte('attempted_at',attemptStartedAt)
+          .order('attempted_at',{ascending:false}).limit(1).maybeSingle();
+        if (attemptLookupError) throw attemptLookupError;
+        if (!createdAttempt?.id) throw new Error('Call Attempt Save అయింది, కానీ దానికి Screenshot Proof link చేయలేకపోయాం. Adminను సంప్రదించండి.');
+        const {error:proofRowError} = await supabase.from('lead_contact_attempt_proofs').insert({
+          lead_id:leadId,contact_attempt_id:createdAttempt.id,employee_id:employeeId,storage_path:pendingProofPath,
+          original_size_bytes:proofFile.size,compressed_size_bytes:compressedProofSize,mime_type:'image/jpeg'
+        });
+        if (proofRowError) throw proofRowError;
+        setAttemptProofFiles(current=>({...current,[leadId]:null}));
+      }
       setAttemptDrafts(current => ({ ...current, [leadId]: emptyInteractionDraft() }));
       setAttemptValidationErrors(current => ({ ...current, [leadId]: {} }));
       await loadData();
@@ -2071,7 +2098,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       }));
     } catch (err) {
       setAttemptSaveSuccess(current => ({ ...current, [leadId]: null }));
-      setNotice('Interaction Save కాలేదు: ' + (err.message || 'DEMO SQL Migration అమలు చేశారా చూడండి.'));
+      setNotice('Interaction / Screenshot Saveలో సమస్య: ' + (err.message || 'DEMO SQL Migration అమలు చేశారా చూడండి.') + (pendingProofPath ? ' · Screenshot Storageలో pendingగా ఉండవచ్చు; Adminతో తనిఖీ చేయండి.' : ''));
     } finally { setBusy(false); }
   }
 
