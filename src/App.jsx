@@ -1343,7 +1343,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
 
   async function compressCallProofImage(file) {
-    if (!file || !file.type?.startsWith('image/')) throw new Error('Image screenshot మాత్రమే upload చేయండి.');
+    if (!file) throw new Error('Proof ఫైల్ ఎంచుకోండి.');
+    if (file.type === 'application/pdf') return file;
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type)) throw new Error('JPG, PNG లేదా PDF మాత్రమే upload చేయండి.');
     const bitmap = await createImageBitmap(file);
     const maxEdge = 1600;
     const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
@@ -1518,6 +1520,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <div data-validation-field="next_action">{label('Next Action *')}<select value={draft.next_action} aria-invalid={!!attemptFieldError(lead.id,'next_action')} onChange={e=>{updateAttemptDraft(lead.id,{next_action:e.target.value});clearAttemptValidationError(lead.id,'next_action');if(e.target.value==='no_followup')clearAttemptValidationError(lead.id,'next_followup_at');}} style={attemptFieldStyle(lead.id,'next_action')}><option value=''>Select Next Action</option>{[['call_again','Call Again'],['whatsapp_details','Send WhatsApp Details'],['send_quotation','Send Quotation'],['home_visit','Home Visit'],['product_demo','Product Demo'],['finance_explain','Explain Finance'],['exchange_valuation','Exchange Valuation'],['no_followup','No Further Follow-up']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>{attemptFieldErrorText(lead.id,'next_action')}</div>
             {draft.next_action && draft.next_action!=='no_followup' && <div data-validation-field="next_followup_at">{label('Next Follow-up Date & Time *')}<input type='datetime-local' required value={draft.next_followup_at} aria-invalid={!!attemptFieldError(lead.id,'next_followup_at')} onChange={e=>{updateAttemptDraft(lead.id,{next_followup_at:e.target.value});clearAttemptValidationError(lead.id,'next_followup_at');}} style={attemptFieldStyle(lead.id,'next_followup_at')}/>{attemptFieldErrorText(lead.id,'next_followup_at')}</div>}
             <div>{label('Additional Remarks (Optional)')}<select value={draft.remarks} onChange={e=>updateAttemptDraft(lead.id,{remarks:e.target.value})} style={field}><option value=''>No Additional Remarks</option>{['Customer asked for best price','Asked to compare models','Family approval pending','Finance details shared','Offer details shared','Stock availability to confirm','Customer will visit store','Other – add note separately'].map(x=><option key={x}>{x}</option>)}</select></div>
+            {!isDirectWalkin && <div style={{gridColumn:'1 / -1',padding:12,border:'1px solid #cbdaf2',borderRadius:11,background:'#f8fbff'}}>
+              <label htmlFor={`optional-call-proof-${lead.id}`} style={{display:'block',fontSize:12,fontWeight:850,color:'#174b91',marginBottom:6}}>📎 Complaint / Call Proof (Optional) · JPG / PNG / PDF</label>
+              <input id={`optional-call-proof-${lead.id}`} type='file' accept='.jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf' onChange={e=>{const file=e.target.files?.[0];if(file && file.size>5*1024*1024){setNotice('ఒక్కో Proof ఫైల్ గరిష్ఠ పరిమాణం 5 MB.');e.target.value='';return;}setAttemptProofFiles(v=>({...v,[lead.id]:file||null}));}} style={{display:'block',width:'100%',fontSize:12}} />
+              <div style={{fontSize:11,color:'#64748b',marginTop:5}}>{attemptProofFiles[lead.id] ? `ఎంచుకున్న ఫైల్: ${attemptProofFiles[lead.id].name} · ${(attemptProofFiles[lead.id].size/1024).toFixed(1)} KB` : 'ఒక Interaction‌కు ఒక Proof ఫైల్ · గరిష్ఠం 5 MB'}</div>
+            </div>}
           </div>
           {isDirectWalkin && proofedAttempts < 5 && <div style={{marginTop:12,padding:12,border:'1px solid #e8c77b',borderRadius:11,background:'#fffaf0'}}>
             <label htmlFor={`required-call-proof-${lead.id}`} style={{display:'block',fontSize:12,fontWeight:850,color:'#80520a',marginBottom:6}}>📷 Screenshot Proof తప్పనిసరి · {proofedAttempts+1} / 5</label>
@@ -1555,7 +1562,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <td style={{padding:'10px 11px',color:'#475467',maxWidth:260}}>{interactionForAttempt(a.id).customer_response ? `${interactionForAttempt(a.id).customer_response.replaceAll('_',' ')} · ${interactionForAttempt(a.id).required_product||''} · ${interactionForAttempt(a.id).next_action||''}` : (a.notes||'—')}</td>
               <td style={{padding:'10px 11px',minWidth:150}}>
                 <button type='button' disabled={busy || a.performed_by!==employeeId || !!proofForAttempt(a.id)} onClick={()=>document.getElementById(`call-proof-${a.id}`)?.click()} style={{border:'1px solid #b9cdf1',background:'#edf4ff',color:'#174b91',borderRadius:9,padding:'7px 9px',fontWeight:850,cursor:'pointer'}}>📷 {'Upload Proof'}</button>
-                <input id={`call-proof-${a.id}`} type='file' accept='image/*' capture='environment' style={{display:'none'}} onChange={e=>{const file=e.target.files?.[0];if(file)uploadContactAttemptProof(a,file);e.target.value='';}}/>
+                <input id={`call-proof-${a.id}`} type='file' accept='.jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf' style={{display:'none'}} onChange={e=>{const file=e.target.files?.[0];if(file)uploadContactAttemptProof(a,file);e.target.value='';}}/>
                 {proofForAttempt(a.id) && <div style={{fontSize:10,marginTop:5,color:proofForAttempt(a.id).admin_review_status==='verified'?'#16803c':proofForAttempt(a.id).admin_review_status==='rejected'?'#b42318':'#8a5a00',fontWeight:800}}>{proofForAttempt(a.id).admin_review_status==='verified'?'✓ Admin Verified':proofForAttempt(a.id).admin_review_status==='rejected'?'Rejected':'Proof Uploaded · Pending'}</div>}
               </td>
             </tr>})}</tbody>
@@ -2044,12 +2051,16 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     let compressedProofSize = null;
     try {
       if (proofFile) {
+        if (proofFile.size > 5 * 1024 * 1024) throw new Error('ఒక్కో Proof ఫైల్ గరిష్ఠ పరిమాణం 5 MB.');
         const compressed = await compressCallProofImage(proofFile);
         compressedProofSize = compressed.size;
-        const confirmText = `Screenshot Proof Upload చేయాలా?\nOriginal: ${(proofFile.size/1024).toFixed(1)} KB\nCompressed: ${(compressed.size/1024).toFixed(1)} KB`;
+        const proofIsPdf = proofFile.type === 'application/pdf';
+        const proofMime = proofIsPdf ? 'application/pdf' : 'image/jpeg';
+        const proofExtension = proofIsPdf ? 'pdf' : 'jpg';
+        const confirmText = `${proofIsPdf?'PDF':'Screenshot'} Proof Upload చేయాలా?\nOriginal: ${(proofFile.size/1024).toFixed(1)} KB\n${proofIsPdf?'PDF యథాతథంగా Upload అవుతుంది.':`Compressed: ${(compressed.size/1024).toFixed(1)} KB`}`;
         if (!window.confirm(confirmText)) return;
-        pendingProofPath = `${employeeId}/${leadId}/pending-${crypto.randomUUID()}.jpg`;
-        const {error:proofUploadError} = await supabase.storage.from('lead-call-proofs').upload(pendingProofPath,compressed,{contentType:'image/jpeg',upsert:false,cacheControl:'3600'});
+        pendingProofPath = `${employeeId}/${leadId}/pending-${crypto.randomUUID()}.${proofExtension}`;
+        const {error:proofUploadError} = await supabase.storage.from('lead-call-proofs').upload(pendingProofPath,compressed,{contentType:proofMime,upsert:false,cacheControl:'3600'});
         if (proofUploadError) throw proofUploadError;
       }
       const payload = {
