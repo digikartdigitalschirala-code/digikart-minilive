@@ -1082,9 +1082,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     if (number.length === 10) number = '91' + number;
     return number ? `https://wa.me/${number}` : '#';
   }
-  function leadFollowups(leadId) { return followups.filter(x => x.lead_id === leadId); }
-  function leadContactAttempts(leadId) { return contactAttempts.filter(x => x.lead_id === leadId); }
-  function interactionForAttempt(attemptId) { return interactionDetails.find(x => x.contact_attempt_id === attemptId) || {}; }
+  function leadFollowups(leadId) { return followups.filter(x => String(x.lead_id) === String(leadId)); }
+  function leadContactAttempts(leadId) { return contactAttempts.filter(x => String(x.lead_id) === String(leadId)); }
+  function interactionForAttempt(attemptId) { return interactionDetails.find(x => String(x.contact_attempt_id) === String(attemptId)) || {}; }
 
   // The latest saved customer response is the source for the Not Interested
   // classification. Keep these Leads in the overall no-sale count, but separate
@@ -3384,9 +3384,19 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <button type="button" disabled={busy||!draft} onClick={()=>rescheduleFollowup(f)} style={{...btn,background:f.status==='completed'?'#087e70':'#475569'}}>↻ Reschedule</button>
               {f.status==='completed'&&<span style={{fontSize:11,color:'#64748b'}}>పాత Follow-up Recordనే Update చేస్తుంది; Duplicate Record సృష్టించదు.</span>}
             </div>
-            {customerHistoryLeadId===f.lead_id&&(()=>{
+            {String(customerHistoryLeadId)===String(f.lead_id)&&(()=>{
+              // The quick text shown on a Follow-up card can come from lead_followups,
+              // while the detailed call form writes to lead_contact_attempts. Include
+              // both sources so the report does not incorrectly show zero history.
               const historyAttempts=leadContactAttempts(f.lead_id).slice().sort((a,b)=>new Date(a.attempted_at||0)-new Date(b.attempted_at||0));
-              const customerName=customerFor(f.lead||leads.find(x=>x.id===f.lead_id)||{}).full_name||'Customer';
+              const historyFollowups=leadFollowups(f.lead_id).filter(row =>
+                [row.customer_response,row.followup_notes].some(value=>value!==null&&value!==undefined&&String(value).trim()!=='')
+              );
+              const historyItems=[
+                ...historyAttempts.map(row=>({kind:'interaction',id:row.id,at:row.attempted_at,row})),
+                ...historyFollowups.map(row=>({kind:'followup',id:row.id,at:row.completed_at||row.created_at||row.scheduled_at,row}))
+              ].sort((a,b)=>new Date(a.at||0)-new Date(b.at||0));
+              const customerName=customerFor(f.lead||leads.find(x=>String(x.id)===String(f.lead_id))||{}).full_name||'Customer';
               const showHistoryValue=value=>String(value??'').trim().replaceAll('_',' ')||'—';
               const historyFields=[
                 ['Customer Response','customer_response'],['Interest Level','interest_level'],['Required Product','required_product'],['Brand / Model','required_brand_model'],['Approx. Budget','budget'],['Purchase Plan','purchase_timeline'],['Finance Required','finance_required'],['Finance Provider','finance_provider'],['Exchange Required','exchange_required'],['Old Product Details','exchange_product_details'],['Quotation','quotation_status'],['Offer Shared','offer_shared'],['Home Visit','home_visit_required'],['Product Demo','demo_required'],['Next Action','next_action'],['Objection / Delay','objection_reason'],['Lost Reason','lost_reason'],['Additional Remarks','remarks']
@@ -3394,23 +3404,25 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               return <div role="dialog" aria-modal="true" aria-label="Full customer interaction history" style={{position:'fixed',inset:0,zIndex:10000,background:'rgba(15,23,42,.62)',display:'grid',placeItems:'center',padding:12}} onClick={()=>setCustomerHistoryLeadId('')}>
                 <section style={{width:'min(900px,100%)',maxHeight:'90vh',overflowY:'auto',background:'#f7f9fc',borderRadius:18,boxShadow:'0 24px 70px rgba(0,0,0,.32)',padding:18}} onClick={e=>e.stopPropagation()}>
                   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
-                    <div><div style={{fontSize:10,fontWeight:900,letterSpacing:1.3,color:'#5473a6'}}>DIGI KART DIGITALS · CUSTOMER REPORT</div><h2 style={{margin:'4px 0',fontSize:21,color:'#12356f'}}>📋 {customerName} — Interaction History</h2><div style={{fontSize:12,color:'#64748b'}}>Lead ID: {f.lead_id} · మొత్తం సేవ్ చేసిన సంభాషణలు: {historyAttempts.length}</div></div>
+                    <div><div style={{fontSize:10,fontWeight:900,letterSpacing:1.3,color:'#5473a6'}}>DIGI KART DIGITALS · CUSTOMER REPORT</div><h2 style={{margin:'4px 0',fontSize:21,color:'#12356f'}}>📋 {customerName} — Interaction History</h2><div style={{fontSize:12,color:'#64748b'}}>Lead ID: {f.lead_id} · మొత్తం సేవ్ చేసిన సంభాషణ / Follow-up రికార్డులు: {historyItems.length}</div></div>
                     <button type="button" onClick={()=>setCustomerHistoryLeadId('')} style={{...btn,background:'#e2e8f0',color:'#263b5e'}}>✕ Close</button>
                   </div>
                   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:9,marginTop:14}}>
-                    <div style={{background:'#fff',border:'1px solid #dbe5f3',borderRadius:11,padding:11}}><div style={{fontSize:10,color:'#64748b',fontWeight:800}}>TOTAL INTERACTIONS</div><b style={{fontSize:22,color:'#174b91'}}>{historyAttempts.length}</b></div>
-                    <div style={{background:'#fff',border:'1px solid #dbe5f3',borderRadius:11,padding:11}}><div style={{fontSize:10,color:'#64748b',fontWeight:800}}>LATEST CONTACT</div><b style={{fontSize:13,color:'#263b5e'}}>{historyAttempts.length?new Date(historyAttempts[historyAttempts.length-1].attempted_at).toLocaleString('en-IN'):'No record'}</b></div>
+                    <div style={{background:'#fff',border:'1px solid #dbe5f3',borderRadius:11,padding:11}}><div style={{fontSize:10,color:'#64748b',fontWeight:800}}>TOTAL INTERACTIONS</div><b style={{fontSize:22,color:'#174b91'}}>{historyItems.length}</b></div>
+                    <div style={{background:'#fff',border:'1px solid #dbe5f3',borderRadius:11,padding:11}}><div style={{fontSize:10,color:'#64748b',fontWeight:800}}>LATEST CONTACT</div><b style={{fontSize:13,color:'#263b5e'}}>{historyItems.length?new Date(historyItems[historyItems.length-1].at).toLocaleString('en-IN'):'No record'}</b></div>
                   </div>
-                  {!historyAttempts.length?<div style={{marginTop:14,padding:18,textAlign:'center',background:'#fff',borderRadius:12,color:'#64748b'}}>ఈ కస్టమర్‌తో ఇప్పటివరకు Call / WhatsApp Interaction రికార్డులు సేవ్ కాలేదు.</div>:<div style={{display:'grid',gap:12,marginTop:14}}>{historyAttempts.map((attempt,index)=>{
-                    const detail=interactionForAttempt(attempt.id)||{};
-                    const proof=proofForAttempt(attempt.id);
-                    const fields=historyFields.map(([label,key])=>[label,detail[key]]).filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!=='');
-                    return <article key={attempt.id} style={{background:'#fff',border:'1px solid #dbe5f3',borderLeft:'4px solid #3975bd',borderRadius:12,padding:13}}>
-                      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><b style={{color:'#12356f'}}>Interaction {index+1} · {attempt.contact_method==='whatsapp'?'WhatsApp':'Phone Call'}</b><span style={{fontSize:11,fontWeight:800,color:'#475467',background:'#eef3fb',padding:'5px 8px',borderRadius:20}}>{attempt.attempted_at?new Date(attempt.attempted_at).toLocaleString('en-IN'):'Date not recorded'}</span></div>
+                  {!historyItems.length?<div style={{marginTop:14,padding:18,textAlign:'center',background:'#fff',borderRadius:12,color:'#64748b'}}>ఈ కస్టమర్‌తో ఇప్పటివరకు వివరాలతో కూడిన Call / WhatsApp / Follow-up రికార్డులు సేవ్ కాలేదు.</div>:<div style={{display:'grid',gap:12,marginTop:14}}>{historyItems.map((item,index)=>{
+                    const attempt=item.kind==='interaction'?item.row:null;
+                    const followup=item.kind==='followup'?item.row:null;
+                    const detail=attempt?(interactionForAttempt(attempt.id)||{}):{};
+                    const proof=attempt?proofForAttempt(attempt.id):null;
+                    const fields=attempt?historyFields.map(([label,key])=>[label,detail[key]]).filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!==''):[['Customer Response',followup?.customer_response],['Follow-up Notes',followup?.followup_notes],['Status',followup?.status],['Scheduled For',followup?.scheduled_at]].filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!=='');
+                    return <article key={`${item.kind}-${item.id}`} style={{background:'#fff',border:'1px solid #dbe5f3',borderLeft:'4px solid #3975bd',borderRadius:12,padding:13}}>
+                      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><b style={{color:'#12356f'}}>{item.kind==='interaction'?`Interaction ${index+1} · ${attempt.contact_method==='whatsapp'?'WhatsApp':'Phone Call'}`:`Follow-up Record ${index+1}`}</b><span style={{fontSize:11,fontWeight:800,color:'#475467',background:'#eef3fb',padding:'5px 8px',borderRadius:20}}>{item.at?new Date(item.at).toLocaleString('en-IN'):'Date not recorded'}</span></div>
                       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:8,marginTop:10}}>
-                        <div style={{background:'#f8fafc',borderRadius:8,padding:9}}><div style={{fontSize:10,color:'#64748b',fontWeight:800}}>CONTACT RESULT</div><b style={{fontSize:12,color:'#263b5e'}}>{showHistoryValue(attempt.contact_result)}</b></div>
+                        {attempt&&<div style={{background:'#f8fafc',borderRadius:8,padding:9}}><div style={{fontSize:10,color:'#64748b',fontWeight:800}}>CONTACT RESULT</div><b style={{fontSize:12,color:'#263b5e'}}>{showHistoryValue(attempt.contact_result)}</b></div>}
                         {fields.map(([label,value])=><div key={label} style={{background:'#f8fafc',borderRadius:8,padding:9}}><div style={{fontSize:10,color:'#64748b',fontWeight:800}}>{label.toUpperCase()}</div><div style={{fontSize:12,color:'#263b5e',fontWeight:650,marginTop:3,whiteSpace:'pre-wrap'}}>{typeof value==='boolean'?(value?'Yes':'No'):showHistoryValue(value)}</div></div>)}
-                        {attempt.notes&&<div style={{gridColumn:'1/-1',background:'#fffaf0',border:'1px solid #f3e4bd',borderRadius:8,padding:10}}><div style={{fontSize:10,color:'#946200',fontWeight:800}}>CALL NOTES / EMPLOYEE REMARKS</div><div style={{fontSize:12,color:'#5b4630',whiteSpace:'pre-wrap',marginTop:3}}>{attempt.notes}</div></div>}
+                        {attempt?.notes&&<div style={{gridColumn:'1/-1',background:'#fffaf0',border:'1px solid #f3e4bd',borderRadius:8,padding:10}}><div style={{fontSize:10,color:'#946200',fontWeight:800}}>CALL NOTES / EMPLOYEE REMARKS</div><div style={{fontSize:12,color:'#5b4630',whiteSpace:'pre-wrap',marginTop:3}}>{attempt.notes}</div></div>}
                       </div>
                       {proof&&<div style={{marginTop:9,padding:9,background:'#f0f7ff',borderRadius:8,fontSize:12}}><b>📎 Call Proof:</b> {customerHistoryProofLoading?'Loading proof…':customerHistoryProofUrls[attempt.id]?<a href={customerHistoryProofUrls[attempt.id]} target="_blank" rel="noreferrer" style={{color:'#1759a6',fontWeight:800}}>View attached screenshot</a>:'Proof attached (preview link unavailable)'} <span style={{color:'#64748b'}}>· Admin Review: {showHistoryValue(proof.admin_review_status||'pending')}</span></div>}
                     </article>;
