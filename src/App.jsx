@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { supabase } from "./supabase";
 import "./attendance-salary-rules.js";
 import "./App.css";
@@ -481,13 +482,19 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   // Lock the page behind the customer report so follow-up cards cannot scroll over it.
   useEffect(() => {
     if (!customerHistoryLeadId) return undefined;
-    const previousOverflow = document.body.style.overflow;
-    const previousOverscroll = document.body.style.overscrollBehavior;
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousBodyOverscroll = document.body.style.overscrollBehavior;
+    const previousHtmlOverflow = document.documentElement.style.overflow;
+    const previousHtmlOverscroll = document.documentElement.style.overscrollBehavior;
     document.body.style.overflow = 'hidden';
     document.body.style.overscrollBehavior = 'none';
+    document.documentElement.style.overflow = 'hidden';
+    document.documentElement.style.overscrollBehavior = 'none';
     return () => {
-      document.body.style.overflow = previousOverflow;
-      document.body.style.overscrollBehavior = previousOverscroll;
+      document.body.style.overflow = previousBodyOverflow;
+      document.body.style.overscrollBehavior = previousBodyOverscroll;
+      document.documentElement.style.overflow = previousHtmlOverflow;
+      document.documentElement.style.overscrollBehavior = previousHtmlOverscroll;
     };
   }, [customerHistoryLeadId]);
   const [expandedFollowupLead, setExpandedFollowupLead] = useState({});
@@ -3427,7 +3434,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               const historyFields=[
                 ['Customer Response','customer_response'],['Interest Level','interest_level'],['Required Product','required_product'],['Brand / Model','required_brand_model'],['Approx. Budget','budget'],['Purchase Plan','purchase_timeline'],['Finance Required','finance_required'],['Finance Provider','finance_provider'],['Exchange Required','exchange_required'],['Old Product Details','exchange_product_details'],['Quotation Status','quotation_status'],['Offer Shared','offer_shared'],['Home Visit','home_visit_required'],['Product Demo','demo_required'],['Next Action','next_action'],['Objection / Delay Reason','objection_reason'],['Lost Reason','lost_reason'],['Additional Remarks','remarks']
               ];
-              return <div role="dialog" aria-modal="true" aria-label="Full customer interaction history" style={{position:'fixed',inset:0,zIndex:2147483000,background:'rgba(15,23,42,.68)',display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',overscrollBehavior:'contain',padding:'16px 12px',isolation:'isolate'}} onClick={()=>setCustomerHistoryLeadId('')}>
+              return createPortal(<div role="dialog" aria-modal="true" aria-label="Full customer interaction history" style={{position:'fixed',inset:0,zIndex:2147483000,background:'rgba(15,23,42,.68)',display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',overscrollBehavior:'contain',padding:'16px 12px',isolation:'isolate'}} onClick={()=>setCustomerHistoryLeadId('')}>
                 <section style={{width:'min(760px,100%)',maxHeight:'calc(100dvh - 32px)',overflowY:'auto',overscrollBehavior:'contain',position:'relative',zIndex:1,background:'#f7f9fc',borderRadius:14,boxShadow:'0 20px 55px rgba(0,0,0,.28)',padding:14,margin:'auto'}} onClick={e=>e.stopPropagation()}>
                   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
                     <div><div style={{fontSize:10,fontWeight:900,letterSpacing:1.3,color:'#5473a6'}}>DIGI KART DIGITALS · CUSTOMER REPORT</div><h2 style={{margin:'4px 0',fontSize:18,color:'#12356f'}}>📋 {customerName} — Interaction History</h2><div style={{fontSize:12,color:'#64748b'}}>Lead ID: {f.lead_id} · మొత్తం సేవ్ చేసిన సంభాషణ / Follow-up రికార్డులు: {historyItems.length}</div></div>
@@ -3486,7 +3493,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                   <div style={{marginTop:14,padding:12,background:'#eaf2ff',borderRadius:10,color:'#244b7d',fontSize:12}}>తదుపరి కాల్‌కు ముందు ప్రతి Interactionలోని Customer Opinion, Interest Level, Budget, Objection మరియు Next Action పరిశీలించండి. ఈ రిపోర్ట్‌లో సేవ్ చేసిన వివరాలే చూపబడతాయి.</div>
                   <div style={{display:'flex',justifyContent:'flex-end',marginTop:14}}><button type="button" onClick={()=>setCustomerHistoryLeadId('')} style={{...btn,background:'#244f91',fontSize:11,padding:'7px 11px'}}>Close Report</button></div>
                 </section>
-              </div>;
+              </div>, document.body);
             })()}
           </article>;
         };
