@@ -478,6 +478,18 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [customerHistoryLeadId, setCustomerHistoryLeadId] = useState('');
   const [customerHistoryProofUrls, setCustomerHistoryProofUrls] = useState({});
   const [customerHistoryProofLoading, setCustomerHistoryProofLoading] = useState(false);
+  // Lock the page behind the customer report so follow-up cards cannot scroll over it.
+  useEffect(() => {
+    if (!customerHistoryLeadId) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    const previousOverscroll = document.body.style.overscrollBehavior;
+    document.body.style.overflow = 'hidden';
+    document.body.style.overscrollBehavior = 'none';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.body.style.overscrollBehavior = previousOverscroll;
+    };
+  }, [customerHistoryLeadId]);
   const [expandedFollowupLead, setExpandedFollowupLead] = useState({});
   const [offerShareLeadId, setOfferShareLeadId] = useState('');
   const [offerShareCategoryByLead, setOfferShareCategoryByLead] = useState({});
@@ -3415,8 +3427,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               const historyFields=[
                 ['Customer Response','customer_response'],['Interest Level','interest_level'],['Required Product','required_product'],['Brand / Model','required_brand_model'],['Approx. Budget','budget'],['Purchase Plan','purchase_timeline'],['Finance Required','finance_required'],['Finance Provider','finance_provider'],['Exchange Required','exchange_required'],['Old Product Details','exchange_product_details'],['Quotation Status','quotation_status'],['Offer Shared','offer_shared'],['Home Visit','home_visit_required'],['Product Demo','demo_required'],['Next Action','next_action'],['Objection / Delay Reason','objection_reason'],['Lost Reason','lost_reason'],['Additional Remarks','remarks']
               ];
-              return <div role="dialog" aria-modal="true" aria-label="Full customer interaction history" style={{position:'fixed',inset:0,zIndex:10000,background:'rgba(15,23,42,.62)',display:'flex',alignItems:'center',justifyContent:'center',overflowY:'auto',padding:'16px 12px'}} onClick={()=>setCustomerHistoryLeadId('')}>
-                <section style={{width:'min(760px,100%)',maxHeight:'calc(100dvh - 32px)',overflowY:'auto',overscrollBehavior:'contain',background:'#f7f9fc',borderRadius:14,boxShadow:'0 20px 55px rgba(0,0,0,.28)',padding:14,margin:'auto'}} onClick={e=>e.stopPropagation()}>
+              return <div role="dialog" aria-modal="true" aria-label="Full customer interaction history" style={{position:'fixed',inset:0,zIndex:2147483000,background:'rgba(15,23,42,.68)',display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',overscrollBehavior:'contain',padding:'16px 12px',isolation:'isolate'}} onClick={()=>setCustomerHistoryLeadId('')}>
+                <section style={{width:'min(760px,100%)',maxHeight:'calc(100dvh - 32px)',overflowY:'auto',overscrollBehavior:'contain',position:'relative',zIndex:1,background:'#f7f9fc',borderRadius:14,boxShadow:'0 20px 55px rgba(0,0,0,.28)',padding:14,margin:'auto'}} onClick={e=>e.stopPropagation()}>
                   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
                     <div><div style={{fontSize:10,fontWeight:900,letterSpacing:1.3,color:'#5473a6'}}>DIGI KART DIGITALS · CUSTOMER REPORT</div><h2 style={{margin:'4px 0',fontSize:18,color:'#12356f'}}>📋 {customerName} — Interaction History</h2><div style={{fontSize:12,color:'#64748b'}}>Lead ID: {f.lead_id} · మొత్తం సేవ్ చేసిన సంభాషణ / Follow-up రికార్డులు: {historyItems.length}</div></div>
                     <button type="button" onClick={()=>setCustomerHistoryLeadId('')} style={{...btn,background:'#e2e8f0',color:'#263b5e',fontSize:11,padding:'7px 10px'}}>✕ Close</button>
