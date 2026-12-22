@@ -1162,7 +1162,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     required_product:'', required_brand_model:'', budget:'', purchase_timeline:'',
     finance_required:'no', finance_provider:'', exchange_required:'no', exchange_product_details:'', quotation_status:'not_sent',
     offer_shared:'no', home_visit_required:'no', demo_required:'no',
-    next_action:'', lost_reason:'', next_followup_at:'', remarks:''
+    next_action:'', lost_reason:'', next_followup_at:'', remarks:'', conversation_note:''
   });
   function attemptDraft(leadId) { return attemptDrafts[leadId] || emptyInteractionDraft(); }
   function updateAttemptDraft(leadId, patch) { setAttemptDrafts(current => ({ ...current, [leadId]: { ...attemptDraft(leadId), ...patch } })); }
@@ -1559,6 +1559,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <div data-validation-field="next_action">{label('Next Action *')}<select value={draft.next_action} aria-invalid={!!attemptFieldError(lead.id,'next_action')} onChange={e=>{updateAttemptDraft(lead.id,{next_action:e.target.value});clearAttemptValidationError(lead.id,'next_action');if(e.target.value==='no_followup')clearAttemptValidationError(lead.id,'next_followup_at');}} style={attemptFieldStyle(lead.id,'next_action')}><option value=''>Select Next Action</option>{[['call_again','Call Again'],['whatsapp_details','Send WhatsApp Details'],['send_quotation','Send Quotation'],['home_visit','Home Visit'],['product_demo','Product Demo'],['finance_explain','Explain Finance'],['exchange_valuation','Exchange Valuation'],['no_followup','No Further Follow-up']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>{attemptFieldErrorText(lead.id,'next_action')}</div>
             {draft.next_action && draft.next_action!=='no_followup' && <div data-validation-field="next_followup_at">{label('Next Follow-up Date & Time *')}<input type='datetime-local' required value={draft.next_followup_at} aria-invalid={!!attemptFieldError(lead.id,'next_followup_at')} onChange={e=>{updateAttemptDraft(lead.id,{next_followup_at:e.target.value});clearAttemptValidationError(lead.id,'next_followup_at');}} style={attemptFieldStyle(lead.id,'next_followup_at')}/>{attemptFieldErrorText(lead.id,'next_followup_at')}</div>}
             <div>{label('Additional Remarks (Optional)')}<select value={draft.remarks} onChange={e=>updateAttemptDraft(lead.id,{remarks:e.target.value})} style={field}><option value=''>No Additional Remarks</option>{['Customer asked for best price','Asked to compare models','Family approval pending','Finance details shared','Offer details shared','Stock availability to confirm','Customer will visit store','Other – add note separately'].map(x=><option key={x}>{x}</option>)}</select></div>
+            <div style={{gridColumn:'1/-1'}}>{label('Employee Note / Conversation Details (Optional)')}<textarea rows={3} value={draft.conversation_note||''} onChange={e=>updateAttemptDraft(lead.id,{conversation_note:e.target.value})} placeholder='కస్టమర్ ఏమన్నారు? ఏ Product గురించి మాట్లాడారు? ధర / Offer / Objection / తదుపరి చేయాల్సిన పని వివరాలు ఇక్కడ రాయండి…' style={{...field,minHeight:76,resize:'vertical'}}/></div>
           </div>
           {isDirectWalkin && proofedAttempts < 5 && <div style={{marginTop:12,padding:12,border:'1px solid #e8c77b',borderRadius:11,background:'#fffaf0'}}>
             <label htmlFor={`required-call-proof-${lead.id}`} style={{display:'block',fontSize:12,fontWeight:850,color:'#80520a',marginBottom:6}}>📷 Screenshot Proof తప్పనిసరి · {proofedAttempts+1} / 5</label>
@@ -2106,7 +2107,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       };
       const { data, error } = await supabase.rpc('dk_save_contact_interaction', {
         p_lead_id:leadId, p_contact_method:draft.method, p_contact_result:draft.result,
-        p_notes:draft.remarks || null, p_client_event_id:crypto.randomUUID(), p_details:payload
+        p_notes:[draft.remarks,draft.conversation_note].map(value=>String(value||'').trim()).filter(Boolean).join('\n') || null, p_client_event_id:crypto.randomUUID(), p_details:payload
       });
       if (error) throw error;
       if (pendingProofPath) {
