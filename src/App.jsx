@@ -3398,9 +3398,22 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                 ...historyFollowups.map(row=>({kind:'followup',id:row.id,at:row.completed_at||row.created_at||row.scheduled_at,row}))
               ].sort((a,b)=>new Date(a.at||0)-new Date(b.at||0));
               const customerName=customerFor(f.lead||leads.find(x=>String(x.id)===String(f.lead_id))||{}).full_name||'Customer';
-              const showHistoryValue=value=>String(value??'').trim().replaceAll('_',' ')||'—';
+              const historyValueLabels={
+                interested:'Interested',different_product:'Different Product Required',call_later:'Call Later',need_details:'Needs Details / Price',not_interested:'Not Interested',no_response:'No Response',
+                hot:'Hot',warm:'Warm',cold:'Cold',immediate:'Immediately',within_week:'Within 1 Week',within_month:'Within 1 Month',later:'After 1 Month',undecided:'Not Decided',
+                yes:'Yes',no:'No',maybe:'Need Details',not_sent:'Not Sent',sent:'Sent',requested:'Customer Requested',
+                call_again:'Call Again',whatsapp_details:'Send WhatsApp Details',send_quotation:'Send Quotation',home_visit:'Home Visit',product_demo:'Product Demo',finance_explain:'Explain Finance',exchange_valuation:'Exchange Valuation',no_followup:'No Further Follow-up',
+                price_high:'Price High',finance_issue:'Finance Issue',family_approval:'Family Approval',competitor_price:'Other Shop Price',stock_check:'Stock Availability',purchase_postponed:'Purchase Postponed',no_requirement:'No Requirement',product_unavailable:'Product Unavailable',other:'Other',
+                connected:'Connected',not_answered:'Not Answered',busy:'Busy',switched_off:'Switched Off',whatsapp_replied:'WhatsApp Replied',no_reply:'No Reply',pending:'Pending',completed:'Completed'
+              };
+              const showHistoryValue=value=>{
+                if(value===null||value===undefined||String(value).trim()==='') return '—';
+                if(typeof value==='boolean') return value?'Yes':'No';
+                const raw=String(value).trim();
+                return historyValueLabels[raw]||raw.replaceAll('_',' ').replace(/\\b\\w/g,ch=>ch.toUpperCase());
+              };
               const historyFields=[
-                ['Customer Response','customer_response'],['Interest Level','interest_level'],['Required Product','required_product'],['Brand / Model','required_brand_model'],['Approx. Budget','budget'],['Purchase Plan','purchase_timeline'],['Finance Required','finance_required'],['Finance Provider','finance_provider'],['Exchange Required','exchange_required'],['Old Product Details','exchange_product_details'],['Quotation','quotation_status'],['Offer Shared','offer_shared'],['Home Visit','home_visit_required'],['Product Demo','demo_required'],['Next Action','next_action'],['Objection / Delay','objection_reason'],['Lost Reason','lost_reason'],['Additional Remarks','remarks']
+                ['Customer Response','customer_response'],['Interest Level','interest_level'],['Required Product','required_product'],['Brand / Model','required_brand_model'],['Approx. Budget','budget'],['Purchase Plan','purchase_timeline'],['Finance Required','finance_required'],['Finance Provider','finance_provider'],['Exchange Required','exchange_required'],['Old Product Details','exchange_product_details'],['Quotation Status','quotation_status'],['Offer Shared','offer_shared'],['Home Visit','home_visit_required'],['Product Demo','demo_required'],['Next Action','next_action'],['Objection / Delay Reason','objection_reason'],['Lost Reason','lost_reason'],['Additional Remarks','remarks']
               ];
               return <div role="dialog" aria-modal="true" aria-label="Full customer interaction history" style={{position:'fixed',inset:0,zIndex:10000,background:'rgba(15,23,42,.62)',display:'flex',alignItems:'center',justifyContent:'center',overflowY:'auto',padding:'16px 12px'}} onClick={()=>setCustomerHistoryLeadId('')}>
                 <section style={{width:'min(760px,100%)',maxHeight:'calc(100dvh - 32px)',overflowY:'auto',overscrollBehavior:'contain',background:'#f7f9fc',borderRadius:14,boxShadow:'0 20px 55px rgba(0,0,0,.28)',padding:14,margin:'auto'}} onClick={e=>e.stopPropagation()}>
@@ -3412,12 +3425,42 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                     <div style={{background:'#fff',border:'1px solid #dbe5f3',borderRadius:11,padding:11}}><div style={{fontSize:10,color:'#64748b',fontWeight:800}}>TOTAL INTERACTIONS</div><b style={{fontSize:22,color:'#174b91'}}>{historyItems.length}</b></div>
                     <div style={{background:'#fff',border:'1px solid #dbe5f3',borderRadius:11,padding:11}}><div style={{fontSize:10,color:'#64748b',fontWeight:800}}>LATEST CONTACT</div><b style={{fontSize:13,color:'#263b5e'}}>{historyItems.length?new Date(historyItems[historyItems.length-1].at).toLocaleString('en-IN'):'No record'}</b></div>
                   </div>
+                  {historyItems.length>0&&(()=>{
+                    const latestInteraction=[...historyItems].reverse().find(item=>item.kind==='interaction');
+                    const latestDetail=latestInteraction?interactionForAttempt(latestInteraction.id)||{}:{};
+                    const highlights=[
+                      ['చివరి Customer Response',latestDetail.customer_response],
+                      ['ప్రస్తుతం కావాల్సిన Product',latestDetail.required_product],
+                      ['Brand / Model',latestDetail.required_brand_model],
+                      ['Budget',latestDetail.budget],
+                      ['Purchase Plan',latestDetail.purchase_timeline],
+                      ['Next Action',latestDetail.next_action],
+                      ['Objection / Delay',latestDetail.objection_reason||latestDetail.lost_reason]
+                    ].filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!=='');
+                    return highlights.length?<section style={{marginTop:10,padding:11,background:'#eaf7f2',border:'1px solid #b9e3d3',borderRadius:11}}>
+                      <b style={{display:'block',fontSize:12,color:'#17634d',marginBottom:8}}>🧭 Latest Customer Position — తదుపరి కాల్‌కు ముందు చూడండి</b>
+                      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:6}}>
+                        {highlights.map(([label,value])=><div key={label} style={{background:'#fff',borderRadius:8,padding:8}}>
+                          <div style={{fontSize:9,fontWeight:850,color:'#648176'}}>{label}</div>
+                          <div style={{fontSize:11,fontWeight:750,color:'#174b3e',marginTop:3}}>{showHistoryValue(value)}</div>
+                        </div>)}
+                      </div>
+                    </section>:null;
+                  })()}
                   {!historyItems.length?<div style={{marginTop:14,padding:18,textAlign:'center',background:'#fff',borderRadius:12,color:'#64748b'}}>ఈ కస్టమర్‌తో ఇప్పటివరకు వివరాలతో కూడిన Call / WhatsApp / Follow-up రికార్డులు సేవ్ కాలేదు.</div>:<div style={{display:'grid',gap:9,marginTop:10}}>{historyItems.map((item,index)=>{
                     const attempt=item.kind==='interaction'?item.row:null;
                     const followup=item.kind==='followup'?item.row:null;
                     const detail=attempt?(interactionForAttempt(attempt.id)||{}):{};
                     const proof=attempt?proofForAttempt(attempt.id):null;
-                    const fields=attempt?historyFields.map(([label,key])=>[label,detail[key]]).filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!==''):[['Customer Response',followup?.customer_response],['Follow-up Notes',followup?.followup_notes],['Status',followup?.status],['Scheduled For',followup?.scheduled_at]].filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!=='');
+                    const fields=attempt?[
+                      ['Contact Type',attempt.contact_method==='whatsapp'?'WhatsApp':'Phone Call'],
+                      ['Contact Result',attempt.contact_result],
+                      ...historyFields.map(([label,key])=>[label,detail[key]])
+                    ].filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!==''):[
+                      ['Customer Response',followup?.customer_response],['Follow-up Notes',followup?.followup_notes],
+                      ['Status',followup?.status],['Scheduled For',followup?.scheduled_at],
+                      ['Next Action',followup?.next_action],['Remarks',followup?.remarks]
+                    ].filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!=='');
                     return <article key={`${item.kind}-${item.id}`} style={{background:'#fff',border:'1px solid #dbe5f3',borderLeft:'4px solid #3975bd',borderRadius:10,padding:10}}>
                       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><b style={{color:'#12356f'}}>{item.kind==='interaction'?`Interaction ${index+1} · ${attempt.contact_method==='whatsapp'?'WhatsApp':'Phone Call'}`:`Follow-up Record ${index+1}`}</b><span style={{fontSize:11,fontWeight:800,color:'#475467',background:'#eef3fb',padding:'5px 8px',borderRadius:20}}>{item.at?new Date(item.at).toLocaleString('en-IN'):'Date not recorded'}</span></div>
                       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:6,marginTop:8}}>
