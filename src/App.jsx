@@ -475,6 +475,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
   const [rescheduleDrafts, setRescheduleDrafts] = useState({});
   const [rescheduleHistoryPreview, setRescheduleHistoryPreview] = useState(null);
+  const [customerHistoryLeadId, setCustomerHistoryLeadId] = useState('');
+  const [customerHistoryProofUrls, setCustomerHistoryProofUrls] = useState({});
+  const [customerHistoryProofLoading, setCustomerHistoryProofLoading] = useState(false);
   const [expandedFollowupLead, setExpandedFollowupLead] = useState({});
   const [offerShareLeadId, setOfferShareLeadId] = useState('');
   const [offerShareCategoryByLead, setOfferShareCategoryByLead] = useState({});
@@ -1343,9 +1346,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
 
   async function compressCallProofImage(file) {
-    if (!file) throw new Error('Proof ఫైల్ ఎంచుకోండి.');
-    if (file.type === 'application/pdf') return file;
-    if (!['image/jpeg','image/png','image/webp'].includes(file.type)) throw new Error('JPG, PNG లేదా PDF మాత్రమే upload చేయండి.');
+    if (!file || !file.type?.startsWith('image/')) throw new Error('Image screenshot మాత్రమే upload చేయండి.');
     const bitmap = await createImageBitmap(file);
     const maxEdge = 1600;
     const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
@@ -1411,6 +1412,25 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 
   function proofForAttempt(attemptId) {
     return contactAttemptProofs.find(row => row.contact_attempt_id === attemptId);
+  }
+  async function openCustomerInteractionHistory(leadId) {
+    setCustomerHistoryLeadId(leadId);
+    setCustomerHistoryProofUrls({});
+    const attempts = leadContactAttempts(leadId);
+    const proofs = attempts.map(attempt => proofForAttempt(attempt.id)).filter(Boolean);
+    if (!proofs.length) return;
+    setCustomerHistoryProofLoading(true);
+    try {
+      const entries = await Promise.all(proofs.map(async proof => {
+        const { data, error } = await supabase.storage.from('lead-call-proofs').createSignedUrl(proof.storage_path, 3600);
+        return [proof.contact_attempt_id, error ? '' : (data?.signedUrl || '')];
+      }));
+      setCustomerHistoryProofUrls(Object.fromEntries(entries));
+    } catch (error) {
+      console.warn('Customer interaction proof links could not be loaded:', error);
+    } finally {
+      setCustomerHistoryProofLoading(false);
+    }
   }
   function verifiedProofAttemptCount(leadId) {
     const attemptIds = new Set(leadContactAttempts(leadId).map(row => row.id));
@@ -1520,11 +1540,6 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             <div data-validation-field="next_action">{label('Next Action *')}<select value={draft.next_action} aria-invalid={!!attemptFieldError(lead.id,'next_action')} onChange={e=>{updateAttemptDraft(lead.id,{next_action:e.target.value});clearAttemptValidationError(lead.id,'next_action');if(e.target.value==='no_followup')clearAttemptValidationError(lead.id,'next_followup_at');}} style={attemptFieldStyle(lead.id,'next_action')}><option value=''>Select Next Action</option>{[['call_again','Call Again'],['whatsapp_details','Send WhatsApp Details'],['send_quotation','Send Quotation'],['home_visit','Home Visit'],['product_demo','Product Demo'],['finance_explain','Explain Finance'],['exchange_valuation','Exchange Valuation'],['no_followup','No Further Follow-up']].map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>{attemptFieldErrorText(lead.id,'next_action')}</div>
             {draft.next_action && draft.next_action!=='no_followup' && <div data-validation-field="next_followup_at">{label('Next Follow-up Date & Time *')}<input type='datetime-local' required value={draft.next_followup_at} aria-invalid={!!attemptFieldError(lead.id,'next_followup_at')} onChange={e=>{updateAttemptDraft(lead.id,{next_followup_at:e.target.value});clearAttemptValidationError(lead.id,'next_followup_at');}} style={attemptFieldStyle(lead.id,'next_followup_at')}/>{attemptFieldErrorText(lead.id,'next_followup_at')}</div>}
             <div>{label('Additional Remarks (Optional)')}<select value={draft.remarks} onChange={e=>updateAttemptDraft(lead.id,{remarks:e.target.value})} style={field}><option value=''>No Additional Remarks</option>{['Customer asked for best price','Asked to compare models','Family approval pending','Finance details shared','Offer details shared','Stock availability to confirm','Customer will visit store','Other – add note separately'].map(x=><option key={x}>{x}</option>)}</select></div>
-            {!isDirectWalkin && <div style={{gridColumn:'1 / -1',padding:12,border:'1px solid #cbdaf2',borderRadius:11,background:'#f8fbff'}}>
-              <label htmlFor={`optional-call-proof-${lead.id}`} style={{display:'block',fontSize:12,fontWeight:850,color:'#174b91',marginBottom:6}}>📎 Complaint / Call Proof (Optional) · JPG / PNG / PDF</label>
-              <input id={`optional-call-proof-${lead.id}`} type='file' accept='.jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf' onChange={e=>{const file=e.target.files?.[0];if(file && file.size>5*1024*1024){setNotice('ఒక్కో Proof ఫైల్ గరిష్ఠ పరిమాణం 5 MB.');e.target.value='';return;}setAttemptProofFiles(v=>({...v,[lead.id]:file||null}));}} style={{display:'block',width:'100%',fontSize:12}} />
-              <div style={{fontSize:11,color:'#64748b',marginTop:5}}>{attemptProofFiles[lead.id] ? `ఎంచుకున్న ఫైల్: ${attemptProofFiles[lead.id].name} · ${(attemptProofFiles[lead.id].size/1024).toFixed(1)} KB` : 'ఒక Interaction‌కు ఒక Proof ఫైల్ · గరిష్ఠం 5 MB'}</div>
-            </div>}
           </div>
           {isDirectWalkin && proofedAttempts < 5 && <div style={{marginTop:12,padding:12,border:'1px solid #e8c77b',borderRadius:11,background:'#fffaf0'}}>
             <label htmlFor={`required-call-proof-${lead.id}`} style={{display:'block',fontSize:12,fontWeight:850,color:'#80520a',marginBottom:6}}>📷 Screenshot Proof తప్పనిసరి · {proofedAttempts+1} / 5</label>
@@ -1562,7 +1577,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <td style={{padding:'10px 11px',color:'#475467',maxWidth:260}}>{interactionForAttempt(a.id).customer_response ? `${interactionForAttempt(a.id).customer_response.replaceAll('_',' ')} · ${interactionForAttempt(a.id).required_product||''} · ${interactionForAttempt(a.id).next_action||''}` : (a.notes||'—')}</td>
               <td style={{padding:'10px 11px',minWidth:150}}>
                 <button type='button' disabled={busy || a.performed_by!==employeeId || !!proofForAttempt(a.id)} onClick={()=>document.getElementById(`call-proof-${a.id}`)?.click()} style={{border:'1px solid #b9cdf1',background:'#edf4ff',color:'#174b91',borderRadius:9,padding:'7px 9px',fontWeight:850,cursor:'pointer'}}>📷 {'Upload Proof'}</button>
-                <input id={`call-proof-${a.id}`} type='file' accept='.jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf' style={{display:'none'}} onChange={e=>{const file=e.target.files?.[0];if(file)uploadContactAttemptProof(a,file);e.target.value='';}}/>
+                <input id={`call-proof-${a.id}`} type='file' accept='image/*' capture='environment' style={{display:'none'}} onChange={e=>{const file=e.target.files?.[0];if(file)uploadContactAttemptProof(a,file);e.target.value='';}}/>
                 {proofForAttempt(a.id) && <div style={{fontSize:10,marginTop:5,color:proofForAttempt(a.id).admin_review_status==='verified'?'#16803c':proofForAttempt(a.id).admin_review_status==='rejected'?'#b42318':'#8a5a00',fontWeight:800}}>{proofForAttempt(a.id).admin_review_status==='verified'?'✓ Admin Verified':proofForAttempt(a.id).admin_review_status==='rejected'?'Rejected':'Proof Uploaded · Pending'}</div>}
               </td>
             </tr>})}</tbody>
@@ -2051,16 +2066,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     let compressedProofSize = null;
     try {
       if (proofFile) {
-        if (proofFile.size > 5 * 1024 * 1024) throw new Error('ఒక్కో Proof ఫైల్ గరిష్ఠ పరిమాణం 5 MB.');
         const compressed = await compressCallProofImage(proofFile);
         compressedProofSize = compressed.size;
-        const proofIsPdf = proofFile.type === 'application/pdf';
-        const proofMime = proofIsPdf ? 'application/pdf' : 'image/jpeg';
-        const proofExtension = proofIsPdf ? 'pdf' : 'jpg';
-        const confirmText = `${proofIsPdf?'PDF':'Screenshot'} Proof Upload చేయాలా?\nOriginal: ${(proofFile.size/1024).toFixed(1)} KB\n${proofIsPdf?'PDF యథాతథంగా Upload అవుతుంది.':`Compressed: ${(compressed.size/1024).toFixed(1)} KB`}`;
+        const confirmText = `Screenshot Proof Upload చేయాలా?\nOriginal: ${(proofFile.size/1024).toFixed(1)} KB\nCompressed: ${(compressed.size/1024).toFixed(1)} KB`;
         if (!window.confirm(confirmText)) return;
-        pendingProofPath = `${employeeId}/${leadId}/pending-${crypto.randomUUID()}.${proofExtension}`;
-        const {error:proofUploadError} = await supabase.storage.from('lead-call-proofs').upload(pendingProofPath,compressed,{contentType:proofMime,upsert:false,cacheControl:'3600'});
+        pendingProofPath = `${employeeId}/${leadId}/pending-${crypto.randomUUID()}.jpg`;
+        const {error:proofUploadError} = await supabase.storage.from('lead-call-proofs').upload(pendingProofPath,compressed,{contentType:'image/jpeg',upsert:false,cacheControl:'3600'});
         if (proofUploadError) throw proofUploadError;
       }
       const payload = {
@@ -3368,21 +3379,44 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               })()}
             </div>}
             <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:11,alignItems:'center',paddingTop:10,borderTop:'1px solid #edf0f4'}}>
-              <input type="datetime-local" value={draft} onChange={e=>{const value=e.target.value;setRescheduleDrafts(v=>({...v,[f.id]:value}));setRescheduleHistoryPreview(value?{followupId:f.id,leadId:f.lead_id,scheduledAt:value}:null);}} style={{...field,maxWidth:260}} aria-label={f.status==='completed'?'Completed follow-up ను Pendingగా మార్చడానికి కొత్త తేదీ మరియు సమయం':'Reschedule date and time'}/>
-              <button type="button" disabled={busy||!draft} onClick={()=>setRescheduleHistoryPreview({followupId:f.id,leadId:f.lead_id,scheduledAt:draft})} style={{...btn,background:f.status==='completed'?'#087e70':'#244f91'}}>View Last Conversation</button>
-              {f.status==='completed'&&<span style={{fontSize:11,color:'#64748b'}}>పాత Record IDనే Update చేస్తుంది; కొత్త Duplicate Record సృష్టించదు.</span>}
+              <button type="button" onClick={()=>openCustomerInteractionHistory(f.lead_id)} style={{...btn,background:'#244f91'}}>📋 View Full Customer History</button>
+              <input type="datetime-local" value={draft} onChange={e=>setRescheduleDrafts(v=>({...v,[f.id]:e.target.value}))} style={{...field,maxWidth:260}} aria-label="Reschedule date and time"/>
+              <button type="button" disabled={busy||!draft} onClick={()=>rescheduleFollowup(f)} style={{...btn,background:f.status==='completed'?'#087e70':'#475569'}}>↻ Reschedule</button>
+              {f.status==='completed'&&<span style={{fontSize:11,color:'#64748b'}}>పాత Follow-up Recordనే Update చేస్తుంది; Duplicate Record సృష్టించదు.</span>}
             </div>
-            {rescheduleHistoryPreview?.followupId===f.id&&(()=>{
-              const lastAttempt=leadContactAttempts(f.lead_id).slice().sort((a,b)=>new Date(b.attempted_at||0)-new Date(a.attempted_at||0))[0];
-              const detail=lastAttempt?interactionForAttempt(lastAttempt.id):{};
-              const showValue=value=>String(value??'').trim().replaceAll('_',' ')||'—';
-              const detailRows=[['Customer Response',detail.customer_response],['Interest Level',detail.interest_level],['Required Product',detail.required_product],['Brand / Model',detail.required_brand_model],['Approx. Budget',detail.budget],['Purchase Plan',detail.purchase_timeline],['Finance Required',detail.finance_required],['Finance Provider',detail.finance_provider],['Exchange Required',detail.exchange_required],['Old Product',detail.exchange_product_details],['Quotation',detail.quotation_status],['Offer Shared',detail.offer_shared?'Yes':detail.offer_shared===false?'No':''],['Home Visit',detail.home_visit_required?'Yes':detail.home_visit_required===false?'No':''],['Product Demo',detail.demo_required?'Yes':detail.demo_required===false?'No':''],['Next Action',detail.next_action],['Objection / Delay',detail.objection_reason||detail.lost_reason],['Remarks',detail.remarks||lastAttempt?.notes]].filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!=='');
-              return <div role="dialog" aria-modal="true" aria-label="Last customer conversation details" style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(15,23,42,.58)',display:'grid',placeItems:'center',padding:14}} onClick={()=>setRescheduleHistoryPreview(null)}>
-                <section style={{width:'min(620px,100%)',maxHeight:'85vh',overflowY:'auto',background:'#fff',borderRadius:16,boxShadow:'0 20px 60px rgba(0,0,0,.28)',padding:18}} onClick={e=>e.stopPropagation()}>
-                  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10}}><div><h3 style={{margin:0,color:'#12356f',fontSize:18}}>📋 Customer Last Conversation</h3><div style={{fontSize:12,color:'#64748b',marginTop:4}}>మళ్లీ కాల్ చేసే ముందు గతంలో నమోదు చేసిన వివరాలు చూడండి</div></div><button type="button" onClick={()=>setRescheduleHistoryPreview(null)} style={{...btn,background:'#e9eef5',color:'#334155'}}>✕ Close</button></div>
-                  <div style={{marginTop:12,padding:11,borderRadius:10,background:'#eff6ff',color:'#174b91',fontSize:13,fontWeight:800}}>కొత్త Follow-up సమయం: {new Date(rescheduleHistoryPreview.scheduledAt).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})}</div>
-                  {lastAttempt?<><div style={{marginTop:12,padding:11,border:'1px solid #dbe5f3',borderRadius:10}}><b style={{color:'#263b5e'}}>Last Contact: {new Date(lastAttempt.attempted_at).toLocaleString('en-IN')}</b><div style={{fontSize:12,color:'#475467',marginTop:5}}>Method: {lastAttempt.contact_method==='whatsapp'?'WhatsApp':'Phone Call'} · Result: {showValue(lastAttempt.contact_result)}</div></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:8,marginTop:10}}>{detailRows.map(([labelText,value])=><div key={labelText} style={{padding:9,borderRadius:9,background:'#f8fafc',border:'1px solid #e8edf4'}}><div style={{fontSize:10,fontWeight:850,color:'#64748b'}}>{labelText}</div><div style={{fontSize:12,fontWeight:700,color:'#263b5e',marginTop:3,whiteSpace:'pre-wrap'}}>{showValue(value)}</div></div>)}</div></>:<div style={{marginTop:12,padding:12,borderRadius:10,background:'#fff7ed',color:'#9a3412',fontSize:13}}>ఈ Customer కోసం పాత Call / WhatsApp Interaction వివరాలు నమోదు కాలేదు.</div>}
-                  <div style={{display:'flex',justifyContent:'flex-end',gap:8,flexWrap:'wrap',marginTop:16}}><button type="button" onClick={()=>setRescheduleHistoryPreview(null)} style={{...btn,background:'#64748b'}}>Close</button><button type="button" disabled={busy||!rescheduleDrafts[f.id]} onClick={()=>{setRescheduleHistoryPreview(null);rescheduleFollowup(f);}} style={{...btn,background:'#087e70'}}>✓ Details చూశాను · Confirm Reschedule</button></div>
+            {customerHistoryLeadId===f.lead_id&&(()=>{
+              const historyAttempts=leadContactAttempts(f.lead_id).slice().sort((a,b)=>new Date(a.attempted_at||0)-new Date(b.attempted_at||0));
+              const customerName=customerFor(f.lead||leads.find(x=>x.id===f.lead_id)||{}).full_name||'Customer';
+              const showHistoryValue=value=>String(value??'').trim().replaceAll('_',' ')||'—';
+              const historyFields=[
+                ['Customer Response','customer_response'],['Interest Level','interest_level'],['Required Product','required_product'],['Brand / Model','required_brand_model'],['Approx. Budget','budget'],['Purchase Plan','purchase_timeline'],['Finance Required','finance_required'],['Finance Provider','finance_provider'],['Exchange Required','exchange_required'],['Old Product Details','exchange_product_details'],['Quotation','quotation_status'],['Offer Shared','offer_shared'],['Home Visit','home_visit_required'],['Product Demo','demo_required'],['Next Action','next_action'],['Objection / Delay','objection_reason'],['Lost Reason','lost_reason'],['Additional Remarks','remarks']
+              ];
+              return <div role="dialog" aria-modal="true" aria-label="Full customer interaction history" style={{position:'fixed',inset:0,zIndex:10000,background:'rgba(15,23,42,.62)',display:'grid',placeItems:'center',padding:12}} onClick={()=>setCustomerHistoryLeadId('')}>
+                <section style={{width:'min(900px,100%)',maxHeight:'90vh',overflowY:'auto',background:'#f7f9fc',borderRadius:18,boxShadow:'0 24px 70px rgba(0,0,0,.32)',padding:18}} onClick={e=>e.stopPropagation()}>
+                  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+                    <div><div style={{fontSize:10,fontWeight:900,letterSpacing:1.3,color:'#5473a6'}}>DIGI KART DIGITALS · CUSTOMER REPORT</div><h2 style={{margin:'4px 0',fontSize:21,color:'#12356f'}}>📋 {customerName} — Interaction History</h2><div style={{fontSize:12,color:'#64748b'}}>Lead ID: {f.lead_id} · మొత్తం సేవ్ చేసిన సంభాషణలు: {historyAttempts.length}</div></div>
+                    <button type="button" onClick={()=>setCustomerHistoryLeadId('')} style={{...btn,background:'#e2e8f0',color:'#263b5e'}}>✕ Close</button>
+                  </div>
+                  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:9,marginTop:14}}>
+                    <div style={{background:'#fff',border:'1px solid #dbe5f3',borderRadius:11,padding:11}}><div style={{fontSize:10,color:'#64748b',fontWeight:800}}>TOTAL INTERACTIONS</div><b style={{fontSize:22,color:'#174b91'}}>{historyAttempts.length}</b></div>
+                    <div style={{background:'#fff',border:'1px solid #dbe5f3',borderRadius:11,padding:11}}><div style={{fontSize:10,color:'#64748b',fontWeight:800}}>LATEST CONTACT</div><b style={{fontSize:13,color:'#263b5e'}}>{historyAttempts.length?new Date(historyAttempts[historyAttempts.length-1].attempted_at).toLocaleString('en-IN'):'No record'}</b></div>
+                  </div>
+                  {!historyAttempts.length?<div style={{marginTop:14,padding:18,textAlign:'center',background:'#fff',borderRadius:12,color:'#64748b'}}>ఈ కస్టమర్‌తో ఇప్పటివరకు Call / WhatsApp Interaction రికార్డులు సేవ్ కాలేదు.</div>:<div style={{display:'grid',gap:12,marginTop:14}}>{historyAttempts.map((attempt,index)=>{
+                    const detail=interactionForAttempt(attempt.id)||{};
+                    const proof=proofForAttempt(attempt.id);
+                    const fields=historyFields.map(([label,key])=>[label,detail[key]]).filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!=='');
+                    return <article key={attempt.id} style={{background:'#fff',border:'1px solid #dbe5f3',borderLeft:'4px solid #3975bd',borderRadius:12,padding:13}}>
+                      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}><b style={{color:'#12356f'}}>Interaction {index+1} · {attempt.contact_method==='whatsapp'?'WhatsApp':'Phone Call'}</b><span style={{fontSize:11,fontWeight:800,color:'#475467',background:'#eef3fb',padding:'5px 8px',borderRadius:20}}>{attempt.attempted_at?new Date(attempt.attempted_at).toLocaleString('en-IN'):'Date not recorded'}</span></div>
+                      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:8,marginTop:10}}>
+                        <div style={{background:'#f8fafc',borderRadius:8,padding:9}}><div style={{fontSize:10,color:'#64748b',fontWeight:800}}>CONTACT RESULT</div><b style={{fontSize:12,color:'#263b5e'}}>{showHistoryValue(attempt.contact_result)}</b></div>
+                        {fields.map(([label,value])=><div key={label} style={{background:'#f8fafc',borderRadius:8,padding:9}}><div style={{fontSize:10,color:'#64748b',fontWeight:800}}>{label.toUpperCase()}</div><div style={{fontSize:12,color:'#263b5e',fontWeight:650,marginTop:3,whiteSpace:'pre-wrap'}}>{typeof value==='boolean'?(value?'Yes':'No'):showHistoryValue(value)}</div></div>)}
+                        {attempt.notes&&<div style={{gridColumn:'1/-1',background:'#fffaf0',border:'1px solid #f3e4bd',borderRadius:8,padding:10}}><div style={{fontSize:10,color:'#946200',fontWeight:800}}>CALL NOTES / EMPLOYEE REMARKS</div><div style={{fontSize:12,color:'#5b4630',whiteSpace:'pre-wrap',marginTop:3}}>{attempt.notes}</div></div>}
+                      </div>
+                      {proof&&<div style={{marginTop:9,padding:9,background:'#f0f7ff',borderRadius:8,fontSize:12}}><b>📎 Call Proof:</b> {customerHistoryProofLoading?'Loading proof…':customerHistoryProofUrls[attempt.id]?<a href={customerHistoryProofUrls[attempt.id]} target="_blank" rel="noreferrer" style={{color:'#1759a6',fontWeight:800}}>View attached screenshot</a>:'Proof attached (preview link unavailable)'} <span style={{color:'#64748b'}}>· Admin Review: {showHistoryValue(proof.admin_review_status||'pending')}</span></div>}
+                    </article>;
+                  })}</div>}
+                  <div style={{marginTop:14,padding:12,background:'#eaf2ff',borderRadius:10,color:'#244b7d',fontSize:12}}>తదుపరి కాల్‌కు ముందు ప్రతి Interactionలోని Customer Opinion, Interest Level, Budget, Objection మరియు Next Action పరిశీలించండి. ఈ రిపోర్ట్‌లో సేవ్ చేసిన వివరాలే చూపబడతాయి.</div>
+                  <div style={{display:'flex',justifyContent:'flex-end',marginTop:14}}><button type="button" onClick={()=>setCustomerHistoryLeadId('')} style={{...btn,background:'#244f91'}}>Close Report</button></div>
                 </section>
               </div>;
             })()}
