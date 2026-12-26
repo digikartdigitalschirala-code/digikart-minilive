@@ -2369,21 +2369,72 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     finally { setServiceComplaintBusy(false); }
   }
 
-  async function updateServiceComplaint(complaint) {
-    const d=serviceComplaintEditDrafts[complaint.id]; if(!d) return;
-    if(!String(d.customer_name||'').trim()||!String(d.mobile_number||'').trim()||!String(d.product_category||'').trim()||!String(d.complaint_details||'').trim()){setNotice('Customer Name, Mobile, Product Category, Complaint Details తప్పనిసరి.');return;}
-    setServiceComplaintBusy(true);setNotice('');
-    try { const {error}=await supabase.rpc('dk_update_service_complaint',{p_complaint_id:complaint.id,p_fields:{customer_name:d.customer_name,mobile_number:d.mobile_number,address:d.address,product_category:d.product_category,brand:d.brand,model:d.model,product_source:d.product_source,purchase_date:d.purchase_date||null,warranty_status:d.warranty_status,serial_number:d.serial_number,complaint_details:d.complaint_details,service_center_name:d.service_center_name,service_center_phone:d.service_center_phone,status:d.status,next_followup_at:d.next_followup_at?new Date(d.next_followup_at).toISOString():null}}); if(error) throw error;
-      setServiceComplaintEditDrafts(v=>{const n={...v};delete n[complaint.id];return n;}); await loadData();setNotice('✓ Complaint వివరాలు Update అయ్యాయి. Audit Historyలో నమోదు అయింది.');
-    } catch(e){setNotice('Complaint Update కాలేదు: '+(e?.message||'Unknown error'));} finally{setServiceComplaintBusy(false);}
+  async function refreshServiceComplaintRows() {
+    const { data, error } = await supabase.from('service_complaints')
+      .select('id,complaint_code,customer_id,customer:customers(id,full_name,mobile_number,address),customer_name,mobile_number,address,product_category,brand,model,product_source,purchase_date,warranty_status,serial_number,complaint_details,service_center_id,service_center_name,service_center_phone,status,next_followup_at,created_at,created_by,created_by_employee:employees!service_complaints_created_by_fkey(full_name,employee_code),assigned_to,completed_at,completed_by,completion_notes,completed_by_employee:employees!service_complaints_completed_by_fkey(full_name,employee_code),followups:service_complaint_followups(id,complaint_id,employee_id,employee:employees!service_complaint_followups_employee_id_fkey(full_name,employee_code),contact_method,call_result,notes,service_center_name,service_center_phone,service_request_number,repair_cost,next_followup_at,customer_update,status_after,created_at),edits:service_complaint_edit_audit(id,followup_id,record_type,edited_by,edited_at,editor:employees!service_complaint_edit_audit_edited_by_fkey(full_name,employee_code))')
+      .order('created_at', { ascending: false }).limit(500);
+    if (error) throw error;
+    setServiceComplaints(data || []);
+    return data || [];
   }
+
+  async function updateServiceComplaint(complaint) {
+    const d = serviceComplaintEditDrafts[complaint.id];
+    if (!d || serviceComplaintBusy) return;
+    if (!String(d.customer_name || '').trim() || !String(d.mobile_number || '').trim() || !String(d.product_category || '').trim() || !String(d.complaint_details || '').trim()) {
+      setNotice('Customer Name, Mobile, Product Category, Complaint Details తప్పనిసరి.');
+      return;
+    }
+    setServiceComplaintBusy(true);
+    setNotice('Complaint వివరాలు Save అవుతున్నాయి…');
+    try {
+      const fields = {
+        customer_name: String(d.customer_name).trim(), mobile_number: phoneDigits(d.mobile_number), address: String(d.address || '').trim() || null,
+        product_category: d.product_category, brand: String(d.brand || '').trim() || null, model: String(d.model || '').trim() || null,
+        product_source: d.product_source, purchase_date: d.purchase_date || null, warranty_status: d.warranty_status,
+        serial_number: String(d.serial_number || '').trim() || null, complaint_details: String(d.complaint_details).trim(),
+        service_center_name: String(d.service_center_name || '').trim() || null, service_center_phone: phoneDigits(d.service_center_phone || '') || null,
+        status: d.status, next_followup_at: d.next_followup_at ? new Date(d.next_followup_at).toISOString() : null
+      };
+      const { data, error } = await supabase.rpc('dk_update_service_complaint', { p_complaint_id: complaint.id, p_fields: fields });
+      if (error) throw error;
+      if (data && data.success === false) throw new Error(data.message || 'Database update was not confirmed.');
+      await refreshServiceComplaintRows();
+      setServiceComplaintEditDrafts(v => { const n = { ...v }; delete n[complaint.id]; return n; });
+      setNotice('✓ Complaint వివరాలు Save అయ్యాయి. తాజా వివరాలు Pageలో Update అయ్యాయి.');
+    } catch (e) {
+      console.error('Service complaint edit failed:', e);
+      const message = e?.message || e?.details || 'Unknown database error';
+      setNotice('Complaint Save కాలేదు: ' + message + ' · dk_update_service_complaint SQL Function మరియు Service Edit Migration అమలైందో తనిఖీ చేయండి.');
+    } finally { setServiceComplaintBusy(false); }
+  }
+
   async function updateServiceFollowup(followup) {
-    const d=serviceFollowupEditDrafts[followup.id];if(!d)return;
-    if(!String(d.notes||'').trim()&&!String(d.call_result||'').trim()){setNotice('Notes లేదా Call Result అవసరం.');return;}
-    setServiceComplaintBusy(true);setNotice('');
-    try {const {error}=await supabase.rpc('dk_update_service_complaint_followup',{p_followup_id:followup.id,p_fields:{contact_method:d.contact_method,call_result:d.call_result,notes:d.notes,service_center_name:d.service_center_name,service_center_phone:d.service_center_phone,service_request_number:d.service_request_number,repair_cost:d.repair_cost===''?null:d.repair_cost,next_followup_at:d.next_followup_at?new Date(d.next_followup_at).toISOString():null,customer_update:d.customer_update,status_after:d.status_after}});if(error)throw error;
-      setServiceFollowupEditDrafts(v=>{const n={...v};delete n[followup.id];return n;});await loadData();setNotice('✓ Follow-up Entry Update అయింది. Audit Historyలో నమోదు అయింది.');
-    }catch(e){setNotice('Follow-up Update కాలేదు: '+(e?.message||'Unknown error'));}finally{setServiceComplaintBusy(false);}
+    const d = serviceFollowupEditDrafts[followup.id];
+    if (!d || serviceComplaintBusy) return;
+    if (!String(d.notes || '').trim() && !String(d.call_result || '').trim()) { setNotice('Notes లేదా Call Result అవసరం.'); return; }
+    setServiceComplaintBusy(true);
+    setNotice('Follow-up వివరాలు Save అవుతున్నాయి…');
+    try {
+      const fields = {
+        contact_method: d.contact_method, call_result: d.call_result, notes: String(d.notes || '').trim(),
+        service_center_name: String(d.service_center_name || '').trim() || null, service_center_phone: phoneDigits(d.service_center_phone || '') || null,
+        service_request_number: String(d.service_request_number || '').trim() || null,
+        repair_cost: d.repair_cost === '' || d.repair_cost == null ? null : Number(d.repair_cost),
+        next_followup_at: d.next_followup_at ? new Date(d.next_followup_at).toISOString() : null,
+        customer_update: String(d.customer_update || '').trim() || null, status_after: d.status_after
+      };
+      const { data, error } = await supabase.rpc('dk_update_service_complaint_followup', { p_followup_id: followup.id, p_fields: fields });
+      if (error) throw error;
+      if (data && data.success === false) throw new Error(data.message || 'Database update was not confirmed.');
+      await refreshServiceComplaintRows();
+      setServiceFollowupEditDrafts(v => { const n = { ...v }; delete n[followup.id]; return n; });
+      setNotice('✓ Follow-up Entry Save అయింది. తాజా History Pageలో Update అయింది.');
+    } catch (e) {
+      console.error('Service follow-up edit failed:', e);
+      const message = e?.message || e?.details || 'Unknown database error';
+      setNotice('Follow-up Save కాలేదు: ' + message + ' · dk_update_service_complaint_followup SQL Function అమలైందో తనిఖీ చేయండి.');
+    } finally { setServiceComplaintBusy(false); }
   }
 
   function setServiceQuickFollowup(complaint, preset) {
