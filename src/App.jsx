@@ -2307,8 +2307,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         p_customer_name:String(d.customer_name).trim(),p_mobile_number:phoneDigits(d.mobile_number),p_address:String(d.address||'').trim()||null,
         p_product_category:d.product_category,p_brand:String(d.brand||'').trim()||null,p_model:String(d.model||'').trim()||null,
         p_product_source:d.product_source,p_purchase_date:d.purchase_date||null,p_warranty_status:d.warranty_status,
-        p_serial_number:String(d.serial_number||'').trim()||null,p_complaint_details:String(d.complaint_details).trim(),
-        p_service_center_id:(d.service_center_id&&d.service_center_id!=='other')?d.service_center_id:null,p_service_center_name:String(d.service_center_name||'').trim()||null,p_service_center_phone:phoneDigits(d.service_center_phone||'')||null
+        p_serial_number:String(d.serial_number||'').trim()||null,
+        p_complaint_details:String(d.complaint_details).trim(),
+        p_service_center_id:(d.service_center_id&&d.service_center_id!=='other')?d.service_center_id:null,
+        p_service_center_name:String(d.service_center_name||'').trim()||null,
+        p_service_center_phone:phoneDigits(d.service_center_phone||'')||null
       });
       if(error) throw error;
       setServiceComplaintDraft({customer_name:'',mobile_number:'',address:'',product_category:'TV',brand:'',model:'',product_source:'outside',purchase_date:'',warranty_status:'unknown',serial_number:'',complaint_details:'',service_center_id:'',service_center_name:'',service_center_phone:'',status:'pending',next_followup_at:''});
