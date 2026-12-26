@@ -3289,8 +3289,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         </div>}
         
         <fieldset disabled={!leadMobileChecked || busy} style={{border:0,padding:0,margin:0,minWidth:0,opacity:leadMobileChecked?1:.55}}><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>
-          <div>{label('Surname (ఇంటిపేరు) *')}<input required value={leadForm.surname} onChange={e=>setLeadForm(v=>({...v,surname:e.target.value}))} style={field} readOnly={!!leadCustomerMatch} placeholder='ఉదా: Shaik'/></div>
-          <div>{label('Customer Full Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm(v=>({...v,name:e.target.value}))} style={field} readOnly={!!leadCustomerMatch} placeholder='ఉదా: Samdhani'/></div>
+          <div>{label('Surname (ఇంటిపేరు) *')}<input required value={leadForm.surname} onChange={e=>setLeadForm(v=>({...v,surname:e.target.value}))} style={field} readOnly={!!leadCustomerMatch} placeholder='ఉదా: Maikel'/></div>
+          <div>{label('Customer Full Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm(v=>({...v,name:e.target.value}))} style={field} readOnly={!!leadCustomerMatch} placeholder='ఉదా: Polaiah'/></div>
           <div>{label('Mobile Number')}<input value={leadForm.mobile} readOnly style={field}/></div>
           <div>{label('Alternate Mobile Number (Optional)')}<input inputMode="numeric" maxLength={10} value={leadForm.alternate||''} onChange={e=>setLeadForm(v=>({...v,alternate:e.target.value.replace(/\D/g,'').slice(0,10)}))} style={field} placeholder="10 అంకెల Alternate Number"/></div>
           <div>{label('Address / Area')}<input value={leadForm.address} onChange={e=>setLeadForm({...leadForm,address:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
