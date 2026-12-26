@@ -870,7 +870,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       if (!ir.error) incentiveRecords = ir.data || [];
       else setNotice('Incentive Records చదవడంలో సమస్య: ' + ir.error.message);
     }
-    const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error,queryResult.error,salesResult.error,allocationResult.error,serviceCenterResult.error].filter(Boolean);
+    const errors = [l.error,f.error,i.error,exchangeResult.error,reopenResult.error,queryResult.error,salesResult.error,allocationResult.error,serviceCenterResult.error,serviceComplaintResult.error].filter(Boolean);
     if (errors.length) setNotice('డేటాబేస్ చదవడంలో సమస్య: '+errors.map(x=>x.message).join(' | '));
     if (canLeads && contactResult.error) setNotice('Contact Attempts పట్టిక చదవలేకపోయాం. Demoలో V4 SQL అమలైందో చూడాలి: ' + contactResult.error.message);
     if (canLeads && interactionResult.error) setNotice('Interaction Details చదవలేకపోయాం. DEMOలో Contact Interaction SQL అమలు చేయాలి: ' + interactionResult.error.message);
@@ -2268,10 +2268,14 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     try {
       const {data,error}=await supabase.from('customers')
         .select('id,full_name,mobile_number,address,photo_path')
-        .ilike('mobile_number', `%${mobile}`).limit(2);
+        .not('mobile_number','is',null)
+        .order('created_at',{ascending:false})
+        .limit(10000);
       if(error) throw error;
-      if((data||[]).length>1) throw new Error('ఈ Mobile Number‌తో Duplicate Customer Records ఉన్నాయి. Admin పరిశీలన అవసరం.');
-      const customer=data?.[0]||null;
+      const normalizePhone = value => String(value||'').replace(/\D/g,'').slice(-10);
+      const matches=(data||[]).filter(row=>normalizePhone(row.mobile_number)===mobile);
+      if(matches.length>1) throw new Error('ఈ Mobile Number‌తో Duplicate Customer Records ఉన్నాయి. Admin పరిశీలన అవసరం.');
+      const customer=matches[0]||null;
       if(customer) {
         setServiceCustomerLookup({status:'existing',customer});
         setServiceComplaintDraft(v=>({...v,customer_name:customer.full_name||v.customer_name,mobile_number:customer.mobile_number||mobile,address:customer.address||v.address}));
@@ -2303,7 +2307,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         p_customer_name:String(d.customer_name).trim(),p_mobile_number:phoneDigits(d.mobile_number),p_address:String(d.address||'').trim()||null,
         p_product_category:d.product_category,p_brand:String(d.brand||'').trim()||null,p_model:String(d.model||'').trim()||null,
         p_product_source:d.product_source,p_purchase_date:d.purchase_date||null,p_warranty_status:d.warranty_status,
-        p_serial_number:String(d.serial_number||'').trim()||null,p_complaint_details:String(d.complaint_details).trim(),\n        p_service_center_id:(d.service_center_id&&d.service_center_id!=='other')?d.service_center_id:null,p_service_center_name:String(d.service_center_name||'').trim()||null,p_service_center_phone:phoneDigits(d.service_center_phone||'')||null
+        p_serial_number:String(d.serial_number||'').trim()||null,p_complaint_details:String(d.complaint_details).trim(),
+        p_service_center_id:(d.service_center_id&&d.service_center_id!=='other')?d.service_center_id:null,p_service_center_name:String(d.service_center_name||'').trim()||null,p_service_center_phone:phoneDigits(d.service_center_phone||'')||null
       });
       if(error) throw error;
       setServiceComplaintDraft({customer_name:'',mobile_number:'',address:'',product_category:'TV',brand:'',model:'',product_source:'outside',purchase_date:'',warranty_status:'unknown',serial_number:'',complaint_details:'',service_center_id:'',service_center_name:'',service_center_phone:'',status:'pending',next_followup_at:''});
@@ -4048,6 +4053,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               ['Not Interested Leads',notInterestedLeadCount,'not_interested'],
               ['Pending Installations',installations.filter(x=>!['completed','done','closed'].includes(String(x.status||'').toLowerCase())).length,'installations'],
               ['Service & Repair Complaints',serviceComplaints.length,'service_complaints'],
+              ['Service & Repair Follow-ups',serviceComplaints.reduce((n,x)=>n+(x.followups||[]).length,0),'service_complaint_followups'],
               ['Exchange Records',exchanges.length,'exchanges'],
               ['WiFi Bookings',wifiRequests.length,'wifi'],
               ['My Incentives',myIncentiveAllocations.length,'incentives']
@@ -4055,7 +4061,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           </div>
           <div style={{display:'grid',gridTemplateColumns:'minmax(0,2fr) repeat(3,minmax(0,1fr))',gap:9,marginTop:14}}>
             <input value={recordsSearch} onChange={e=>setRecordsSearch(e.target.value)} placeholder="Search Name / Mobile / Lead ID / Sale ID / Product" style={{...field,border:'2px solid #8bb8f5',background:'#f4f9ff',fontWeight:600}} />
-            <select value={recordsTypeFilter} onChange={e=>setRecordsTypeFilter(e.target.value)} style={field}><option value="all">All Record Types</option><option value="leads">Leads</option><option value="openleads">Open Leads · No Sale</option><option value="not_interested">Not Interested Leads</option><option value="sales">Sales</option><option value="followups">Follow-up Tasks</option><option value="installations">Installations</option><option value="service_complaints">Service & Repair Complaints</option><option value="exchanges">Exchanges</option><option value="incentives">Incentives</option><option value="wifi">WiFi Follow-ups</option></select>
+            <select value={recordsTypeFilter} onChange={e=>setRecordsTypeFilter(e.target.value)} style={field}><option value="all">All Record Types</option><option value="leads">Leads</option><option value="openleads">Open Leads · No Sale</option><option value="not_interested">Not Interested Leads</option><option value="sales">Sales</option><option value="followups">Follow-up Tasks</option><option value="installations">Installations</option><option value="service_complaints">Service & Repair Complaints</option><option value="service_complaint_followups">Service & Repair Follow-ups</option><option value="exchanges">Exchanges</option><option value="incentives">Incentives</option><option value="wifi">WiFi Follow-ups</option></select>
             <input type="date" aria-label="From Date" value={recordsFromDate} onChange={e=>setRecordsFromDate(e.target.value)} style={field}/>
             <input type="date" aria-label="To Date" value={recordsToDate} onChange={e=>setRecordsToDate(e.target.value)} style={field}/>
           </div>
@@ -4090,6 +4096,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
             ...((recordsTypeFilter==='all'||recordsTypeFilter==='followups')?followRows.map(x=>{const l=leads.find(z=>z.id===x.lead_id),c=l?customerFor(l):{};return {type:'Follow-up',id:l?.lead_code||x.id,date:x.scheduled_at||x.created_at,customer:c.full_name||'',mobile:c.mobile_number||'',details:[x.customer_response,x.followup_notes].filter(Boolean).join(' | '),status:x.status};}):[]),
             ...((recordsTypeFilter==='all'||recordsTypeFilter==='installations')?installRows.map(x=>({type:'Installation',id:x.task_code,date:x.created_at,customer:'',mobile:'',details:x.item?.product_name||'',status:x.status})):[]),
             ...((recordsTypeFilter==='all'||recordsTypeFilter==='service_complaints')?serviceRows.map(x=>({type:'Service / Repair',id:x.complaint_code,date:x.created_at,customer:x.customer_name,mobile:x.mobile_number,details:[x.product_category,x.brand,x.model,x.service_center_name,x.complaint_details,...(x.followups||[]).map(h=>h.notes||h.customer_update)].filter(Boolean).join(' · '),status:x.status})):[]),
+            ...((recordsTypeFilter==='all'||recordsTypeFilter==='service_complaint_followups')?serviceRows.flatMap(x=>(x.followups||[]).map(h=>({type:'Service / Repair Follow-up',id:x.complaint_code,date:h.created_at,customer:x.customer_name,mobile:x.mobile_number,details:[h.employee?.full_name||h.employee_id,h.contact_method,h.call_result,h.notes,h.customer_update,h.service_center_name,h.service_center_phone,h.service_request_number,h.repair_cost==null?'':`₹${h.repair_cost}`,h.next_followup_at].filter(Boolean).join(' · '),status:h.status_after||x.status})))):[]),
             ...((recordsTypeFilter==='all'||recordsTypeFilter==='exchanges')?exchangeRows.map(x=>({type:'Exchange',id:x.exchange_code,date:x.created_at,customer:x.customer?.full_name,mobile:x.customer?.mobile_number,details:x.old_product_name,status:x.status})):[]),
             ...((recordsTypeFilter==='all'||recordsTypeFilter==='wifi')?wifiRows.map(x=>({type:'WiFi Follow-up',id:x.id,date:x.created_at,customer:'',mobile:x.wifi_request.provider_phone,details:x.comments,status:x.installation_status})):[]),
             ...((recordsTypeFilter==='all'||recordsTypeFilter==='incentives')?incentiveRows.map(x=>{const rec=myIncentiveRecords.find(r=>r.id===x.incentive_record_id)||{};const item=Array.isArray(rec.item)?rec.item[0]:rec.item;const sale=Array.isArray(item?.sale)?item.sale[0]:item?.sale;const customer=Array.isArray(sale?.customer)?sale.customer[0]:(sale?.customer||{});return {type:'Incentive',id:sale?.sale_code||x.id,date:x.created_at,customer:customer.full_name||'',mobile:customer.mobile_number||'',details:`${item?.product_name||item?.product_category||'Product'} ${item?.brand||''} ${item?.model||''} · ${x.percentage}% · ₹${x.amount}`,status:`${x.allocation_type} · ${rec.calculation_status||'pending'}/${rec.payment_status||'pending'}`};}):[])
