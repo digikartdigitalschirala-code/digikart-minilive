@@ -117,6 +117,7 @@ function ExistingCustomerClaimPanel() {
   const [search, setSearch] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [open, setOpen] = useState(false);
   const load = async () => {
     setLoading(true); setError('');
     const { data, error: e } = await supabase.rpc('dk_list_existing_customer_claims');
@@ -137,7 +138,11 @@ function ExistingCustomerClaimPanel() {
   const filtered = rows.filter(r => !q || [r.customer_name,r.mobile_number,r.customer_notes].some(v=>String(v||'').toLowerCase().includes(q)));
   const available = filtered.filter(r=>!r.claim_id);
   const mine = filtered.filter(r=>r.claim_id && r.is_mine);
-  return <section style={{marginTop:18,padding:16,border:'1px solid #b8cbea',borderRadius:15,background:'linear-gradient(145deg,#f7fbff,#eef5ff)'}}>
+  return <section style={{marginTop:12,marginBottom:14}}>
+    <button type="button" onClick={()=>{setOpen(v=>!v); if(!open) load();}} aria-expanded={open} style={{width:'100%',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,padding:'14px 16px',border:0,borderRadius:13,background:'linear-gradient(100deg,#153d78,#2458a6)',color:'#fff',fontWeight:850,fontSize:14,cursor:'pointer',boxShadow:'0 5px 16px #102d6125'}}>
+      <span>👥 Existing Customers · Claim & Follow-up</span><span>{open?'▲ Close':'▼ Open'} · {mine.length} Claimed</span>
+    </button>
+    {open && <div style={{marginTop:10,padding:16,border:'1px solid #b8cbea',borderRadius:15,background:'linear-gradient(145deg,#f7fbff,#eef5ff)'}}>
     <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap',alignItems:'center'}}>
       <div><b style={{fontSize:17,color:'#17366f'}}>Existing Customers · Claim & Follow-up</b><div style={{fontSize:12,color:'#5c6f8b',marginTop:4}}>Imported Existing Customers మాత్రమే. ఒక Customer‌ను ఒక Employee మాత్రమే Claim చేయగలరు.</div></div>
       <button type="button" onClick={load} disabled={loading} style={{border:0,borderRadius:8,padding:'9px 12px',background:'#244f91',color:'#fff',fontWeight:750}}>{loading?'Loading…':'↻ Refresh'}</button>
@@ -150,7 +155,19 @@ function ExistingCustomerClaimPanel() {
     <h4 style={{margin:'16px 0 7px',color:'#17366f'}}>Claim చేయడానికి అందుబాటులో ఉన్నవి ({available.length})</h4>
     {available.map(r=><article key={r.customer_id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',background:'#fff',border:'1px solid #d8e3f1',borderRadius:10,padding:12,marginTop:7}}><div style={{minWidth:180,flex:'1 1 190px'}}><b>{r.customer_name}</b><div style={{fontSize:13,color:'#475467',marginTop:4}}>{r.mobile_number||'Mobile లేదు'}</div>{r.customer_notes&&<div style={{fontSize:11,color:'#667085',marginTop:3}}>{r.customer_notes}</div>}</div><button type="button" disabled={!!claiming} onClick={()=>claim(r)} style={{border:0,borderRadius:8,padding:'10px 14px',background:'#0b8065',color:'#fff',fontWeight:800}}>{claiming===r.customer_id?'Claiming…':'Claim Customer'}</button></article>)}
     {!loading&&!available.length&&!mine.length&&<p style={{fontSize:13,color:'#667085'}}>Claim చేయడానికి Existing Customer records లేవు. Import చేసిన Customers ఉన్నాయో, SQL Migration run అయిందో తనిఖీ చేయండి.</p>}
+    <div style={{marginTop:16,padding:12,background:'#fff',border:'1px solid #d8e3f1',borderRadius:11}}>
+      <b style={{color:'#17366f'}}>📊 Existing Customer Claim Report · మీ Report</b>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(110px,1fr))',gap:8,marginTop:10}}>
+        <div style={{padding:10,borderRadius:9,background:'#ecfdf3'}}><div style={{fontSize:11,color:'#166534'}}>మీరు Claim చేసినవి</div><b style={{fontSize:22,color:'#166534'}}>{mine.length}</b></div>
+        <div style={{padding:10,borderRadius:9,background:'#eff6ff'}}><div style={{fontSize:11,color:'#1d4ed8'}}>Claim‌కు అందుబాటులో</div><b style={{fontSize:22,color:'#1d4ed8'}}>{available.length}</b></div>
+        <div style={{padding:10,borderRadius:9,background:'#f8fafc'}}><div style={{fontSize:11,color:'#344054'}}>ఈ లిస్ట్‌లో మొత్తం</div><b style={{fontSize:22,color:'#344054'}}>{filtered.length}</b></div>
+      </div>
+      <div style={{fontSize:12,fontWeight:800,color:'#344054',marginTop:12}}>Claim History</div>
+      {mine.length ? mine.slice().sort((a,b)=>new Date(b.claimed_at||0)-new Date(a.claimed_at||0)).map(r=><div key={`report-${r.customer_id}`} style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap',padding:'8px 0',borderBottom:'1px solid #eef2f6',fontSize:12}}><span><b>{r.customer_name}</b> · {r.mobile_number||'—'}</span><span style={{color:'#667085'}}> {r.claimed_at?new Date(r.claimed_at).toLocaleString('en-IN'):'Date unavailable'}</span></div>) : <div style={{fontSize:12,color:'#667085',marginTop:6}}>మీరు ఇంకా ఏ Customer‌నూ Claim చేయలేదు.</div>}
+      <div style={{fontSize:10,color:'#98a2b3',marginTop:8}}>ఇది మీకు కనిపించే Claim report మాత్రమే; ఇతర Employees వివరాలు ఈ RPC ద్వారా అందుబాటులో లేవు.</div>
+    </div>
     <p style={{fontSize:11,color:'#667085',margin:'12px 0 0',lineHeight:1.6}}>గమనిక: ఈ Claim నమోదు మాత్రమే. Existing Lead/Direct Walk-in మరియు Sales records మారవు. Follow-up conversion incentive split‌ను ఇంకా నిర్ణయించనందున ఇక్కడ లెక్కించబడదు.</p>
+    </div>}
   </section>;
 }
 
@@ -3846,6 +3863,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               </div>
             </aside>
           </div>}
+          <ExistingCustomerClaimPanel />
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10}}>
             {[['TODAY','today',buckets.today.length,'ఈరోజు చేయాల్సినవి','#173d75'],['OVERDUE','overdue',buckets.overdue.length,'సమయం దాటినవి','#8f2630'],['UPCOMING','upcoming',buckets.upcoming.length,'రాబోయే Follow-ups','#24539a']].map(([title,key,count,sub,bg])=><button type="button" key={title} onClick={()=>document.getElementById(`dk-followup-${key}`)?.scrollIntoView({behavior:'smooth',block:'start'})} aria-label={`${title} Follow-ups కు వెళ్లండి`} style={{background:bg,color:'#fff',padding:15,border:0,borderRadius:15,boxShadow:'0 5px 16px #102d6115',cursor:'pointer',textAlign:'left',width:'100%'}}><div style={{fontSize:11,fontWeight:900,letterSpacing:1}}>{title}</div><div style={{fontSize:30,fontWeight:900,lineHeight:1.25,marginTop:5}}>{count}</div><div style={{fontSize:11,opacity:.88}}>{sub}</div></button>)}
             <button type="button" onClick={()=>document.getElementById('dk-followup-not-interested')?.scrollIntoView({behavior:'smooth',block:'start'})} aria-label="Not Interested Leads కు వెళ్లండి" style={{background:'#a12626',color:'#fff',padding:15,border:0,borderRadius:15,boxShadow:'0 5px 16px #102d6115',cursor:'pointer',textAlign:'left',width:'100%'}}><div style={{fontSize:11,fontWeight:900,letterSpacing:1}}>NOT INTERESTED</div><div style={{fontSize:30,fontWeight:900,lineHeight:1.25,marginTop:5}}>{leads.filter(lead=>isNotInterestedLead(lead)&&!hasActiveSaleForLead(lead.id)).length}</div><div style={{fontSize:11,opacity:.9}}>Undo చేయడానికి ఇక్కడ చూడండి</div></button>
@@ -3911,7 +3929,6 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               {!notInterestedLeads.length&&<div style={{marginTop:9,padding:16,borderRadius:12,background:'#fff',border:'1px dashed #d5deeb',color:'#7b8799',fontSize:13}}>Not Interested Leads లేవు.</div>}
             </section>;
           })()}
-          <ExistingCustomerClaimPanel />
           <div style={{marginTop:20,padding:14,borderRadius:13,background:'#fff',border:'1px solid #dce5f2'}}>
             <b style={{color:'#17366f'}}>+ Manual Follow-up Schedule</b>
             <form onSubmit={createFollowup} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:10,marginTop:10}}>
