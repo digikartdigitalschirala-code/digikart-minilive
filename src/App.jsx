@@ -110,6 +110,50 @@ function EmployeeHome({ profile, permissions, rolePending, permissionWarning, on
   );
 }
 
+function ExistingCustomerClaimPanel() {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [claiming, setClaiming] = useState('');
+  const [search, setSearch] = useState('');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const load = async () => {
+    setLoading(true); setError('');
+    const { data, error: e } = await supabase.rpc('dk_list_existing_customer_claims');
+    if (e) setError(e.message || 'Existing Customer list load కాలేదు. SQL Migration run చేశారా తనిఖీ చేయండి.');
+    else setRows(Array.isArray(data) ? data : []);
+    setLoading(false);
+  };
+  useEffect(() => { load(); }, []);
+  const claim = async (row) => {
+    if (!window.confirm(`${row.customer_name || 'Customer'} (${row.mobile_number || ''}) ను మీ Follow-up కోసం Claim చేయాలా?`)) return;
+    setClaiming(row.customer_id); setMessage(''); setError('');
+    const { data, error: e } = await supabase.rpc('dk_claim_existing_customer', { p_customer_id: row.customer_id });
+    if (e) setError(e.message || 'Claim చేయలేకపోయాం.');
+    else { setMessage('Customer మీ పేరుతో Claim అయ్యారు.'); await load(); }
+    setClaiming('');
+  };
+  const q = search.trim().toLowerCase();
+  const filtered = rows.filter(r => !q || [r.customer_name,r.mobile_number,r.customer_notes].some(v=>String(v||'').toLowerCase().includes(q)));
+  const available = filtered.filter(r=>!r.claim_id);
+  const mine = filtered.filter(r=>r.claim_id && r.is_mine);
+  return <section style={{marginTop:18,padding:16,border:'1px solid #b8cbea',borderRadius:15,background:'linear-gradient(145deg,#f7fbff,#eef5ff)'}}>
+    <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap',alignItems:'center'}}>
+      <div><b style={{fontSize:17,color:'#17366f'}}>Existing Customers · Claim & Follow-up</b><div style={{fontSize:12,color:'#5c6f8b',marginTop:4}}>Imported Existing Customers మాత్రమే. ఒక Customer‌ను ఒక Employee మాత్రమే Claim చేయగలరు.</div></div>
+      <button type="button" onClick={load} disabled={loading} style={{border:0,borderRadius:8,padding:'9px 12px',background:'#244f91',color:'#fff',fontWeight:750}}>{loading?'Loading…':'↻ Refresh'}</button>
+    </div>
+    <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Customer Name / Mobile Search" style={{width:'100%',boxSizing:'border-box',marginTop:12,padding:12,border:'1px solid #cbd5e1',borderRadius:9,fontSize:15}} />
+    {error&&<div role="alert" style={{marginTop:10,padding:10,borderRadius:8,background:'#fff1f2',color:'#b42318',fontSize:13}}>{error}</div>}
+    {message&&<div role="status" style={{marginTop:10,padding:10,borderRadius:8,background:'#ecfdf3',color:'#067647',fontSize:13}}>{message}</div>}
+    <h4 style={{margin:'15px 0 7px',color:'#174b3e'}}>మీరు Claim చేసుకున్న Customers ({mine.length})</h4>
+    {mine.map(r=><article key={r.customer_id} style={{background:'#fff',border:'1px solid #b7e1c7',borderRadius:10,padding:12,marginTop:7}}><b>{r.customer_name}</b><div style={{fontSize:13,color:'#475467',marginTop:4}}>{r.mobile_number||'Mobile లేదు'} · Claimed: {r.claimed_at?new Date(r.claimed_at).toLocaleString('en-IN'):'—'}</div><span style={{display:'inline-block',marginTop:6,padding:'4px 8px',borderRadius:20,background:'#dcfce7',color:'#166534',fontSize:11,fontWeight:800}}>CLAIMED BY YOU</span></article>)}
+    <h4 style={{margin:'16px 0 7px',color:'#17366f'}}>Claim చేయడానికి అందుబాటులో ఉన్నవి ({available.length})</h4>
+    {available.map(r=><article key={r.customer_id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',background:'#fff',border:'1px solid #d8e3f1',borderRadius:10,padding:12,marginTop:7}}><div style={{minWidth:180,flex:'1 1 190px'}}><b>{r.customer_name}</b><div style={{fontSize:13,color:'#475467',marginTop:4}}>{r.mobile_number||'Mobile లేదు'}</div>{r.customer_notes&&<div style={{fontSize:11,color:'#667085',marginTop:3}}>{r.customer_notes}</div>}</div><button type="button" disabled={!!claiming} onClick={()=>claim(r)} style={{border:0,borderRadius:8,padding:'10px 14px',background:'#0b8065',color:'#fff',fontWeight:800}}>{claiming===r.customer_id?'Claiming…':'Claim Customer'}</button></article>)}
+    {!loading&&!available.length&&!mine.length&&<p style={{fontSize:13,color:'#667085'}}>Claim చేయడానికి Existing Customer records లేవు. Import చేసిన Customers ఉన్నాయో, SQL Migration run అయిందో తనిఖీ చేయండి.</p>}
+    <p style={{fontSize:11,color:'#667085',margin:'12px 0 0',lineHeight:1.6}}>గమనిక: ఈ Claim నమోదు మాత్రమే. Existing Lead/Direct Walk-in మరియు Sales records మారవు. Follow-up conversion incentive split‌ను ఇంకా నిర్ణయించనందున ఇక్కడ లెక్కించబడదు.</p>
+  </section>;
+}
+
 function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [currentTime, setCurrentTime] = useState(() => new Date());
   useEffect(() => {
@@ -3867,6 +3911,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               {!notInterestedLeads.length&&<div style={{marginTop:9,padding:16,borderRadius:12,background:'#fff',border:'1px dashed #d5deeb',color:'#7b8799',fontSize:13}}>Not Interested Leads లేవు.</div>}
             </section>;
           })()}
+          <ExistingCustomerClaimPanel />
           <div style={{marginTop:20,padding:14,borderRadius:13,background:'#fff',border:'1px solid #dce5f2'}}>
             <b style={{color:'#17366f'}}>+ Manual Follow-up Schedule</b>
             <form onSubmit={createFollowup} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:10,marginTop:10}}>
