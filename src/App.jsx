@@ -172,6 +172,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [installationServiceBusyId, setInstallationServiceBusyId] = useState('');
   const [serviceComplaints, setServiceComplaints] = useState([]);
   const [serviceComplaintDraft, setServiceComplaintDraft] = useState({customer_name:'',mobile_number:'',address:'',product_category:'TV',brand:'',model:'',product_source:'outside',purchase_date:'',warranty_status:'unknown',serial_number:'',complaint_details:'',status:'pending',next_followup_at:''});
+  const [serviceCustomerLookup, setServiceCustomerLookup] = useState(null);
+  const [serviceCustomerSearching, setServiceCustomerSearching] = useState(false);
   const [serviceComplaintFollowupDrafts, setServiceComplaintFollowupDrafts] = useState({});
   const [serviceComplaintSearch, setServiceComplaintSearch] = useState('');
   const [serviceComplaintStatus, setServiceComplaintStatus] = useState('all');
@@ -571,7 +573,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     : Math.max(0, workProgressTotal - workProgressDone);
 
   useEffect(() => {
-    const allowedTabs = ['dashboard', 'offers', canLeads ? 'myleads' : null, canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canService ? 'service' : null, canExchange ? 'exchanges' : null, 'wifi', 'attendance_salary', canIncentives ? 'incentives' : null, 'records', 'queries', 'chat', 'notifications'].filter(Boolean);
+    const allowedTabs = ['dashboard', 'offers', canLeads ? 'myleads' : null, canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'wifi', 'attendance_salary', canIncentives ? 'incentives' : null, 'records', 'queries', 'chat', 'notifications'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
   }, [canLeads, canSales, canInstall, canExchange, canIncentives, active]);
 
@@ -581,7 +583,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }, [active]);
 
   function navigateToTab(tab) {
-    const allowed = { dashboard: true, offers: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, service: !!canService, incentives: !!canIncentives, wifi: true, attendance_salary: true, records: true, queries: true, chat: true, notifications: true };
+    const allowed = { dashboard: true, offers: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, attendance_salary: true, records: true, queries: true, chat: true, notifications: true };
     if (!allowed[tab]) return;
     setNotice('');
     setActive(tab);
@@ -789,7 +791,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       canViewSales ? supabase.from('sales').select('id,sale_code,lead_id,customer_id,sale_date,sale_closer_id,entered_by,status,remarks,created_at,customer:customers(id,full_name,mobile_number,address),items:sale_items(*)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canIncentives ? supabase.from('incentive_allocations').select('id,incentive_record_id,employee_id,allocation_type,percentage,amount,created_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       (canInstall || canSales || canService) ? supabase.from('service_centers').select('id,company_name,phone_number,is_active').eq('is_active',true).order('company_name',{ascending:true}) : Promise.resolve({data:[],error:null}),
-      canService ? supabase.from('service_complaints').select('id,complaint_code,customer_name,mobile_number,address,product_category,brand,model,product_source,purchase_date,warranty_status,serial_number,complaint_details,status,next_followup_at,created_at,created_by,created_by_employee:employees!service_complaints_created_by_fkey(full_name,employee_code),assigned_to,completed_at,followups:service_complaint_followups(id,complaint_id,employee_id,employee:employees!service_complaint_followups_employee_id_fkey(full_name,employee_code),contact_method,call_result,notes,service_center_name,service_center_phone,service_request_number,repair_cost,next_followup_at,customer_update,status_after,created_at)').order('created_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null})
+      canService ? supabase.from('service_complaints').select('id,complaint_code,customer_id,customer:customers(id,full_name,mobile_number,address),customer_name,mobile_number,address,product_category,brand,model,product_source,purchase_date,warranty_status,serial_number,complaint_details,status,next_followup_at,created_at,created_by,created_by_employee:employees!service_complaints_created_by_fkey(full_name,employee_code),assigned_to,completed_at,followups:service_complaint_followups(id,complaint_id,employee_id,employee:employees!service_complaint_followups_employee_id_fkey(full_name,employee_code),contact_method,call_result,notes,service_center_name,service_center_phone,service_request_number,repair_cost,next_followup_at,customer_update,status_after,created_at)').order('created_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null})
     ]);
     // Read only opaque IDs of Admin-soft-deleted operational records. Details and reasons stay Admin-only.
     let deletedRefs = [];
@@ -2257,10 +2259,39 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }
 
 
+  async function searchServiceCustomer() {
+    const mobile = phoneDigits(serviceComplaintDraft.mobile_number).slice(-10);
+    if (mobile.length !== 10) { setNotice('ముందుగా సరైన 10 అంకెల Mobile Number నమోదు చేయండి.'); return; }
+    setServiceCustomerSearching(true); setServiceCustomerLookup(null); setNotice('');
+    try {
+      const {data,error}=await supabase.from('customers')
+        .select('id,full_name,mobile_number,address,photo_path')
+        .ilike('mobile_number', `%${mobile}`).limit(2);
+      if(error) throw error;
+      if((data||[]).length>1) throw new Error('ఈ Mobile Number‌తో Duplicate Customer Records ఉన్నాయి. Admin పరిశీలన అవసరం.');
+      const customer=data?.[0]||null;
+      if(customer) {
+        setServiceCustomerLookup({status:'existing',customer});
+        setServiceComplaintDraft(v=>({...v,customer_name:customer.full_name||v.customer_name,mobile_number:customer.mobile_number||mobile,address:customer.address||v.address}));
+        setNotice(`పాత Customer గుర్తించారు: ${customer.full_name||'పేరు లేదు'}. అదే Customer IDకి Service Complaint లింక్ అవుతుంది.`);
+      } else {
+        setServiceCustomerLookup({status:'new',customer:null});
+        setServiceComplaintDraft(v=>({...v,mobile_number:mobile}));
+        setNotice('కొత్త Customer. Complaint Save చేసినప్పుడు Customers Databaseలో కొత్త Customer Record సృష్టించి అన్ని Services‌కు ఉపయోగించవచ్చు.');
+      }
+    } catch(err) { setNotice('Customer Search కాలేదు: '+(err?.message||'Unknown error')); }
+    finally { setServiceCustomerSearching(false); }
+  }
+
   async function createServiceComplaint(event) {
     event?.preventDefault?.();
     if (serviceComplaintBusy) return;
     const d = serviceComplaintDraft;
+    const currentMobile = phoneDigits(d.mobile_number).slice(-10);
+    const searchedMobile = phoneDigits(serviceCustomerLookup?.customer?.mobile_number || d.mobile_number).slice(-10);
+    if (!serviceCustomerLookup || currentMobile.length!==10 || searchedMobile!==currentMobile) {
+      setNotice('Complaint Save చేయడానికి ముందు Mobile Number నమోదు చేసి Search Customer నొక్కండి.'); return;
+    }
     if (!String(d.customer_name||'').trim() || !String(d.mobile_number||'').replace(/\D/g,'').trim() || !String(d.complaint_details||'').trim()) {
       setNotice('Customer Name, Mobile Number, Complaint వివరాలు తప్పనిసరి.'); return;
     }
@@ -2274,6 +2305,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       });
       if(error) throw error;
       setServiceComplaintDraft({customer_name:'',mobile_number:'',address:'',product_category:'TV',brand:'',model:'',product_source:'outside',purchase_date:'',warranty_status:'unknown',serial_number:'',complaint_details:'',status:'pending',next_followup_at:''});
+      setServiceCustomerLookup(null);
       await loadData(); setNotice(`✓ Complaint నమోదు అయింది: ${data?.complaint_code||'Saved'}`);
     } catch(err) { setNotice('Complaint Save కాలేదు: '+(err?.message||'Unknown error')+' · Service & Repair SQL Migration అమలు చేయండి.'); }
     finally { setServiceComplaintBusy(false); }
@@ -3812,7 +3844,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       {active==='service' && canService && <section style={{...panel,padding:20,background:'#f8faff',border:'1px solid #dbe5f3',borderRadius:18}}>
         <div style={{display:'flex',justifyContent:'space-between',gap:10,alignItems:'center',flexWrap:'wrap'}}><div><div style={{fontSize:11,fontWeight:850,letterSpacing:1.2,color:'#b1842d'}}>DIGI KART DIGITALS · SERVICE & REPAIR DESK</div><h2 style={{margin:'5px 0',color:'#102d61'}}>Service / Repair Complaints</h2><div style={{fontSize:13,color:'#667085'}}>Digi Kartలో అమ్మినవి మరియు బయట కొనుగోలు చేసిన వస్తువుల Complaints ఇక్కడ నమోదు చేయండి.</div></div><button type="button" onClick={loadData} style={btn}>↻ Refresh</button></div>
         <form onSubmit={createServiceComplaint} style={{background:'#fff',padding:15,border:'1px solid #dbe5f3',borderRadius:13,marginTop:14}}><h3 style={{margin:'0 0 12px',color:'#173d75'}}>＋ New Complaint Entry</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
-          {[['Customer Name *','customer_name'],['Mobile Number *','mobile_number'],['Address','address'],['Brand','brand'],['Model','model'],['Serial Number','serial_number']].map(([labelText,key])=><div key={key}><label style={{display:'block',fontSize:12,fontWeight:750,marginBottom:4}}>{labelText}</label><input value={serviceComplaintDraft[key]} onChange={e=>setServiceComplaintDraft(v=>({...v,[key]:e.target.value}))} style={field}/></div>)}
+          <div><label style={{display:'block',fontSize:12,fontWeight:750,marginBottom:4}}>Mobile Number * · ముందుగా Search చేయండి</label><div style={{display:'flex',gap:7}}><input inputMode='numeric' maxLength={10} value={serviceComplaintDraft.mobile_number} onChange={e=>{setServiceComplaintDraft(v=>({...v,mobile_number:e.target.value.replace(/\D/g,'').slice(0,10)}));setServiceCustomerLookup(null);}} placeholder='10 digit mobile number' style={{...field,minWidth:0,flex:1}}/><button type='button' disabled={serviceCustomerSearching} onClick={searchServiceCustomer} style={{...btn,whiteSpace:'nowrap',background:'#174b91'}}>{serviceCustomerSearching?'Searching…':'Search'}</button></div>{serviceCustomerLookup&&<div style={{fontSize:11,fontWeight:800,marginTop:5,color:serviceCustomerLookup.status==='existing'?'#16803c':'#a15c00'}}>{serviceCustomerLookup.status==='existing'?'✓ Existing Customer · Same Customer ID will be reused':'＋ New Customer · Customer record will be created on Save'}</div>}</div>
+          {[['Customer Name *','customer_name'],['Address','address'],['Brand','brand'],['Model','model'],['Serial Number','serial_number']].map(([labelText,key])=><div key={key}><label style={{display:'block',fontSize:12,fontWeight:750,marginBottom:4}}>{labelText}</label><input value={serviceComplaintDraft[key]} onChange={e=>setServiceComplaintDraft(v=>({...v,[key]:e.target.value}))} style={field}/></div>)}
           <div><label style={{fontSize:12,fontWeight:750}}>Product Category *</label><select value={serviceComplaintDraft.product_category} onChange={e=>setServiceComplaintDraft(v=>({...v,product_category:e.target.value}))} style={field}>{['TV','Refrigerator','Washing Machine','AC','Cooler','Fan','Microwave Oven','Mixer / Grinder','Geyser','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
           <div><label style={{fontSize:12,fontWeight:750}}>Product Source *</label><select value={serviceComplaintDraft.product_source} onChange={e=>setServiceComplaintDraft(v=>({...v,product_source:e.target.value}))} style={field}><option value="digikart">Digi Kartలో కొనుగోలు</option><option value="outside">బయట కొనుగోలు</option></select></div>
           <div><label style={{fontSize:12,fontWeight:750}}>Purchase Date</label><input type="date" value={serviceComplaintDraft.purchase_date} onChange={e=>setServiceComplaintDraft(v=>({...v,purchase_date:e.target.value}))} style={field}/></div>
