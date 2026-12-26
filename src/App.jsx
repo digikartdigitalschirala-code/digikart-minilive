@@ -1563,7 +1563,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           </div>
           {isDirectWalkin && proofedAttempts < 5 && <div style={{marginTop:12,padding:12,border:'1px solid #e8c77b',borderRadius:11,background:'#fffaf0'}}>
             <label htmlFor={`required-call-proof-${lead.id}`} style={{display:'block',fontSize:12,fontWeight:850,color:'#80520a',marginBottom:6}}>📷 Screenshot Proof తప్పనిసరి · {proofedAttempts+1} / 5</label>
-            <input id={`required-call-proof-${lead.id}`} type='file' accept='image/*' onChange={e=>setAttemptProofFiles(v=>({...v,[lead.id]:e.target.files?.[0]||null}))} style={{display:'block',width:'100%',fontSize:12}} />
+            <input id={`required-call-proof-${lead.id}`} type='file' accept='.jpg,.jpeg,.png,image/jpeg,image/png' onChange={e=>setAttemptProofFiles(v=>({...v,[lead.id]:e.target.files?.[0]||null}))} style={{display:'block',width:'100%',fontSize:12}} />
             <div style={{fontSize:11,color:'#80520a',marginTop:5}}>{attemptProofFiles[lead.id] ? `ఎంచుకున్న Screenshot: ${attemptProofFiles[lead.id].name} · ${(attemptProofFiles[lead.id].size/1024).toFixed(1)} KB` : 'మొదటి 5 Attemptsలో ప్రతి దానికి Call Screenshot తప్పనిసరిగా ఎంచుకోండి.'}</div>
           </div>}
           {isDirectWalkin && proofedAttempts >= 5 && <div style={{marginTop:10,fontSize:11,color:'#17663a'}}>✓ మొదటి 5 Attemptsకు Screenshot Proofలు ఉన్నాయి. ఇకపై Screenshot Upload Optional.</div>}
@@ -1597,7 +1597,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <td style={{padding:'10px 11px',color:'#475467',maxWidth:260}}>{interactionForAttempt(a.id).customer_response ? `${interactionForAttempt(a.id).customer_response.replaceAll('_',' ')} · ${interactionForAttempt(a.id).required_product||''} · ${interactionForAttempt(a.id).next_action||''}` : (a.notes||'—')}</td>
               <td style={{padding:'10px 11px',minWidth:150}}>
                 <button type='button' disabled={busy || a.performed_by!==employeeId || !!proofForAttempt(a.id)} onClick={()=>document.getElementById(`call-proof-${a.id}`)?.click()} style={{border:'1px solid #b9cdf1',background:'#edf4ff',color:'#174b91',borderRadius:9,padding:'7px 9px',fontWeight:850,cursor:'pointer'}}>📷 {'Upload Proof'}</button>
-                <input id={`call-proof-${a.id}`} type='file' accept='image/*' style={{display:'none'}} onChange={e=>{const file=e.target.files?.[0];if(file)uploadContactAttemptProof(a,file);e.target.value='';}}/>
+                <input id={`call-proof-${a.id}`} type='file' accept='.jpg,.jpeg,.png,image/jpeg,image/png' style={{display:'none'}} onChange={e=>{const file=e.target.files?.[0];if(file)uploadContactAttemptProof(a,file);e.target.value='';}}/>
                 {proofForAttempt(a.id) && <div style={{fontSize:10,marginTop:5,color:proofForAttempt(a.id).admin_review_status==='verified'?'#16803c':proofForAttempt(a.id).admin_review_status==='rejected'?'#b42318':'#8a5a00',fontWeight:800}}>{proofForAttempt(a.id).admin_review_status==='verified'?'✓ Admin Verified':proofForAttempt(a.id).admin_review_status==='rejected'?'Rejected':'Proof Uploaded · Pending'}</div>}
               </td>
             </tr>})}</tbody>
