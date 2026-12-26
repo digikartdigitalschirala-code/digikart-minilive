@@ -171,10 +171,22 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [offerShareFeedback, setOfferShareFeedback] = useState({});
   const [installationServiceBusyId, setInstallationServiceBusyId] = useState('');
   const [serviceComplaints, setServiceComplaints] = useState([]);
-  const [serviceComplaintDraft, setServiceComplaintDraft] = useState({customer_name:'',mobile_number:'',address:'',product_category:'TV',brand:'',model:'',product_source:'outside',purchase_date:'',warranty_status:'unknown',serial_number:'',complaint_details:'',service_center_id:'',service_center_name:'',service_center_phone:'',status:'pending',next_followup_at:''});
+  const serviceDraftStorageKey = `dk_service_drafts_${profile?.id || profile?.employee_code || 'employee'}`;
+  const [serviceComplaintDraft, setServiceComplaintDraft] = useState(() => {
+    try { return JSON.parse(window.localStorage.getItem(`${serviceDraftStorageKey}_new`) || 'null') || {customer_name:'',mobile_number:'',address:'',product_category:'TV',brand:'',model:'',product_source:'outside',purchase_date:'',warranty_status:'unknown',serial_number:'',complaint_details:'',service_center_id:'',service_center_name:'',service_center_phone:'',status:'pending',next_followup_at:''}; }
+    catch { return {customer_name:'',mobile_number:'',address:'',product_category:'TV',brand:'',model:'',product_source:'outside',purchase_date:'',warranty_status:'unknown',serial_number:'',complaint_details:'',service_center_id:'',service_center_name:'',service_center_phone:'',status:'pending',next_followup_at:''}; }
+  });
   const [serviceCustomerLookup, setServiceCustomerLookup] = useState(null);
   const [serviceCustomerSearching, setServiceCustomerSearching] = useState(false);
-  const [serviceComplaintFollowupDrafts, setServiceComplaintFollowupDrafts] = useState({});
+  const [serviceComplaintFollowupDrafts, setServiceComplaintFollowupDrafts] = useState(() => {
+    try { return JSON.parse(window.localStorage.getItem(`${serviceDraftStorageKey}_followups`) || '{}'); } catch { return {}; }
+  });
+  useEffect(() => {
+    try { window.localStorage.setItem(`${serviceDraftStorageKey}_new`, JSON.stringify(serviceComplaintDraft)); } catch {}
+  }, [serviceDraftStorageKey, serviceComplaintDraft]);
+  useEffect(() => {
+    try { window.localStorage.setItem(`${serviceDraftStorageKey}_followups`, JSON.stringify(serviceComplaintFollowupDrafts)); } catch {}
+  }, [serviceDraftStorageKey, serviceComplaintFollowupDrafts]);
   const [serviceComplaintSearch, setServiceComplaintSearch] = useState('');
   const [serviceComplaintStatus, setServiceComplaintStatus] = useState('all');
   const [serviceComplaintBusy, setServiceComplaintBusy] = useState(false);
@@ -2307,15 +2319,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         p_customer_name:String(d.customer_name).trim(),p_mobile_number:phoneDigits(d.mobile_number),p_address:String(d.address||'').trim()||null,
         p_product_category:d.product_category,p_brand:String(d.brand||'').trim()||null,p_model:String(d.model||'').trim()||null,
         p_product_source:d.product_source,p_purchase_date:d.purchase_date||null,p_warranty_status:d.warranty_status,
-        p_serial_number:String(d.serial_number||'').trim()||null,
-        p_complaint_details:String(d.complaint_details).trim(),
-        p_service_center_id:(d.service_center_id&&d.service_center_id!=='other')?d.service_center_id:null,
-        p_service_center_name:String(d.service_center_name||'').trim()||null,
-        p_service_center_phone:phoneDigits(d.service_center_phone||'')||null
+        p_serial_number:String(d.serial_number||'').trim()||null,p_complaint_details:String(d.complaint_details).trim(),
+        p_service_center_id:(d.service_center_id&&d.service_center_id!=='other')?d.service_center_id:null,p_service_center_name:String(d.service_center_name||'').trim()||null,p_service_center_phone:phoneDigits(d.service_center_phone||'')||null
       });
       if(error) throw error;
       setServiceComplaintDraft({customer_name:'',mobile_number:'',address:'',product_category:'TV',brand:'',model:'',product_source:'outside',purchase_date:'',warranty_status:'unknown',serial_number:'',complaint_details:'',service_center_id:'',service_center_name:'',service_center_phone:'',status:'pending',next_followup_at:''});
       setServiceCustomerLookup(null);
+      try { window.localStorage.removeItem(`${serviceDraftStorageKey}_new`); } catch {}
       await loadData(); setNotice(`✓ Complaint నమోదు అయింది: ${data?.complaint_code||'Saved'}`);
     } catch(err) { setNotice('Complaint Save కాలేదు: '+(err?.message||'Unknown error')+' · Service & Repair SQL Migration అమలు చేయండి.'); }
     finally { setServiceComplaintBusy(false); }
@@ -2333,9 +2343,54 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         p_new_status:d.status||complaint.status
       });
       if(error) throw error;
-      setServiceComplaintFollowupDrafts(v=>({...v,[complaint.id]:{}})); await loadData(); setNotice('✓ Follow-up History Save అయింది.');
+      setServiceComplaintFollowupDrafts(v=>{const next={...v};delete next[complaint.id];return next;});
+      await loadData(); setNotice('✓ Follow-up History Save అయింది.');
     } catch(err) { setNotice('Follow-up Save కాలేదు: '+(err?.message||'Unknown error')); }
     finally { setServiceComplaintBusy(false); }
+  }
+
+  function setServiceQuickFollowup(complaint, preset) {
+    const presets = {
+      no_answer: {call_result:'no_answer',status:complaint.status,notes:'Provider call చేశారు. సమాధానం రాలేదు. మళ్లీ సంప్రదించాలి.',customer_update:'మీ Service Request గురించి Provider‌ను సంప్రదించడానికి ప్రయత్నించాము. మళ్లీ Update ఇస్తాము.'},
+      provider_checking: {call_result:'request_raised',status:'in_progress',notes:'Provider complaint వివరాలు పరిశీలిస్తున్నారు.',customer_update:'మీ Complaint వివరాలను Service Centre పరిశీలిస్తోంది.'},
+      parts_pending: {call_result:'parts_pending',status:'waiting_parts',notes:'Required spare parts కోసం వేచి ఉన్నారు.',customer_update:'మీ ఉత్పత్తికి అవసరమైన Spare Parts కోసం వేచి ఉన్నాము.'},
+      estimate_pending: {call_result:'other',status:'in_progress',notes:'Provider Repair Estimate ఇవ్వాల్సి ఉంది.',customer_update:'Repair Estimate కోసం Service Centre నుంచి నిర్ధారణ రావాల్సి ఉంది.'},
+      repair_progress: {call_result:'technician_scheduled',status:'in_progress',notes:'Repair పని కొనసాగుతోంది.',customer_update:'మీ ఉత్పత్తి Repair పని కొనసాగుతోంది.'},
+      ready: {call_result:'repaired',status:'completed',notes:'Provider Repair పూర్తయిందని తెలిపింది. Customer‌కు నిర్ధారించాలి.',customer_update:'Service Centre ప్రకారం Repair పూర్తయింది. దయచేసి Collection / Delivery కోసం మమ్మల్ని సంప్రదించండి.'}
+    };
+    const chosen = presets[preset];
+    if (!chosen) return;
+    setServiceComplaintFollowupDrafts(v=>({...v,[complaint.id]:{...(v[complaint.id]||{}),contact_method:'service_center',...chosen}}));
+    setNotice('Quick Follow-up ఎంపిక అయింది. Providerతో మాట్లాడిన వివరాలు, Next Follow-up Date నమోదు చేసి Save చేయండి.');
+  }
+  function serviceComplaintWhatsAppText(complaint, draft = {}) {
+    const employeeName = profile?.full_name || profile?.employee_name || 'Digi Kart Employee';
+    const employeeCode = profile?.employee_code || '';
+    const employeePhone = profile?.mobile_number || profile?.phone_number || profile?.phone || profile?.contact_number || '';
+    const latest = (complaint.followups || [])[0];
+    const status = String(draft.status || latest?.status_after || complaint.status || 'pending').replaceAll('_',' ').toUpperCase();
+    const update = draft.customer_update || latest?.customer_update || latest?.notes || 'మీ Service Request పై మా టీమ్ Follow-up చేస్తోంది.';
+    const next = draft.next_followup_at || latest?.next_followup_at || complaint.next_followup_at;
+    return [
+      `నమస్కారం ${complaint.customer_name || complaint.customer?.full_name || 'Customer'} గారు,`,
+      'Digi Kart Digitals – Service / Repair Update',
+      `Complaint ID: ${complaint.complaint_code || '—'}`,
+      `Product: ${[complaint.product_category,complaint.brand,complaint.model].filter(Boolean).join(' ')}`,
+      `Service Provider: ${draft.service_center_name || latest?.service_center_name || complaint.service_center_name || '—'}`,
+      `Service Status: ${status}`,
+      `Update: ${update}`,
+      `Next Follow-up: ${next ? new Date(next).toLocaleString('en-IN') : 'తదుపరి సమాచారం వచ్చిన వెంటనే తెలియజేస్తాము.'}`,
+      'మీకు ఏమైనా సందేహాలుంటే ఈ మెసేజ్‌కు Reply ఇవ్వండి.',
+      'ధన్యవాదాలు, Digi Kart Digitals',
+      `మీతో మాట్లాడిన Employee: ${employeeName}${employeeCode ? ` (${employeeCode})` : ''}`,
+      `Employee Mobile: ${employeePhone || 'Digi Kart Digitals Store Contact'}`,
+    ].join('\\n');
+  }
+  function openServiceComplaintWhatsApp(complaint, draft = {}) {
+    const phone = phoneDigits(complaint.mobile_number || complaint.customer?.mobile_number || '').slice(-10);
+    if (phone.length !== 10) { setNotice('Customer WhatsApp నంబర్ సరైన 10 అంకెలతో లేదు.'); return; }
+    const url = `https://wa.me/91${phone}?text=${encodeURIComponent(serviceComplaintWhatsAppText(complaint,draft))}`;
+    window.open(url,'_blank','noopener,noreferrer');
   }
 
   function installationServiceCase(task) {
@@ -3867,8 +3922,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div style={{gridColumn:'1/-1'}}><label style={{fontSize:12,fontWeight:750}}>Complaint Details *</label><textarea rows={3} value={serviceComplaintDraft.complaint_details} onChange={e=>setServiceComplaintDraft(v=>({...v,complaint_details:e.target.value}))} style={{...field,minHeight:75}} placeholder="ఏ సమస్య వచ్చింది? ఎప్పుడు మొదలైంది?"/></div>
         </div><button disabled={serviceComplaintBusy} style={{...btn,background:'#174a8b',marginTop:12}}>{serviceComplaintBusy?'Saving…':'Save New Complaint'}</button></form>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:9,margin:'14px 0'}}><input value={serviceComplaintSearch} onChange={e=>setServiceComplaintSearch(e.target.value)} placeholder="Search Complaint ID / Customer / Mobile / Product" style={field}/><select value={serviceComplaintStatus} onChange={e=>setServiceComplaintStatus(e.target.value)} style={field}><option value="all">All Statuses</option>{['pending','in_progress','waiting_parts','completed','cancelled'].map(x=><option key={x} value={x}>{x.replaceAll('_',' ').toUpperCase()}</option>)}</select></div>
-        {serviceComplaints.filter(c=>{const q=serviceComplaintSearch.toLowerCase();return (!q||[c.complaint_code,c.customer_name,c.mobile_number,c.product_category,c.brand,c.model].join(' ').toLowerCase().includes(q))&&(serviceComplaintStatus==='all'||c.status===serviceComplaintStatus);}).map(c=>{const d=serviceComplaintFollowupDrafts[c.id]||{service_center_name:c.service_center_name||'',service_center_phone:c.service_center_phone||''};const history=c.followups||[];return <article key={c.id} style={{background:'#fff',border:'1px solid #dbe5f3',borderRadius:13,padding:14,marginTop:10}}><div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><div><b style={{color:'#173d75'}}>{c.complaint_code}</b> · <b>{c.customer_name}</b><div style={{fontSize:13,color:'#475467'}}>{c.mobile_number} · {c.product_category} {c.brand||''} {c.model||''} · {c.product_source==='digikart'?'Digi Kart Purchase':'Outside Purchase'} · Service: {c.service_center_name||'—'} · {c.service_center_phone||'—'}</div></div><b style={{color:c.status==='completed'?'#16803c':'#a15c00'}}>{String(c.status).replaceAll('_',' ').toUpperCase()}</b></div><div style={{fontSize:13,marginTop:7,whiteSpace:'pre-wrap'}}>{c.complaint_details}</div><div style={{fontSize:12,color:'#667085',marginTop:5}}>Warranty: {c.warranty_status} · Serial: {c.serial_number||'—'} · Created By: {c.created_by_employee?.full_name||c.created_by||'—'} · Created: {new Date(c.created_at).toLocaleString('en-IN')}</div><details style={{marginTop:10}}><summary style={{cursor:'pointer',fontWeight:800,color:'#174a8b'}}>＋ Add Follow-up · View Full History ({history.length})</summary><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(175px,1fr))',gap:9,marginTop:10}}>
-          <select value={d.contact_method||'call'} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],contact_method:e.target.value}}))} style={field}><option value="call">Phone Call</option><option value="visit">Direct Visit</option><option value="whatsapp">WhatsApp</option><option value="service_center">Service Center</option></select>
+        {serviceComplaints.filter(c=>{const q=serviceComplaintSearch.toLowerCase();return (!q||[c.complaint_code,c.customer_name,c.mobile_number,c.product_category,c.brand,c.model].join(' ').toLowerCase().includes(q))&&(serviceComplaintStatus==='all'||c.status===serviceComplaintStatus);}).map(c=>{const d=serviceComplaintFollowupDrafts[c.id]||{service_center_name:c.service_center_name||'',service_center_phone:c.service_center_phone||''};const history=c.followups||[];return <article key={c.id} style={{background:'#fff',border:'1px solid #dbe5f3',borderRadius:13,padding:14,marginTop:10}}><div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><div><b style={{color:'#173d75'}}>{c.complaint_code}</b> · <b>{c.customer_name}</b><div style={{fontSize:13,color:'#475467'}}>{c.mobile_number} · {c.product_category} {c.brand||''} {c.model||''} · {c.product_source==='digikart'?'Digi Kart Purchase':'Outside Purchase'} · Service: {c.service_center_name||'—'} · {c.service_center_phone||'—'}</div><div style={{display:'flex',gap:7,flexWrap:'wrap',marginTop:8}}><a href={`tel:${phoneDigits(c.service_center_phone||'')}`} style={{...btn,background:'#0f766e',textDecoration:'none'}}>📞 Provider Call</a><a href={`tel:${phoneDigits(c.mobile_number||'')}`} style={{...btn,background:'#174b91',textDecoration:'none'}}>📞 Customer Call</a><button type="button" onClick={()=>openServiceComplaintWhatsApp(c)} style={{...btn,background:'#16803c'}}>WhatsApp Status</button></div></div><b style={{color:c.status==='completed'?'#16803c':'#a15c00'}}>{String(c.status).replaceAll('_',' ').toUpperCase()}</b></div><div style={{fontSize:13,marginTop:7,whiteSpace:'pre-wrap'}}>{c.complaint_details}</div><div style={{fontSize:12,color:'#667085',marginTop:5}}>Warranty: {c.warranty_status} · Serial: {c.serial_number||'—'} · Created By: {c.created_by_employee?.full_name||c.created_by||'—'} · Created: {new Date(c.created_at).toLocaleString('en-IN')}</div><details style={{marginTop:10}}><summary style={{cursor:'pointer',fontWeight:800,color:'#174a8b'}}>＋ Provider Conversation · Quick Follow-up · Full History ({history.length})</summary><div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:10}}>{[['no_answer','No Answer'],['provider_checking','Provider Checking'],['parts_pending','Parts Pending'],['estimate_pending','Estimate Pending'],['repair_progress','Repair In Progress'],['ready','Repair Ready']].map(([key,title])=><button key={key} type="button" onClick={()=>setServiceQuickFollowup(c,key)} style={{...btn,background:'#e8f0fb',color:'#174a8b',padding:'7px 9px'}}>{title}</button>)}</div><div style={{display:'flex',gap:7,flexWrap:'wrap',marginTop:9}}><a href={`tel:${phoneDigits(d.service_center_phone||c.service_center_phone||'')}`} style={{...btn,background:'#0f766e',textDecoration:'none'}}>📞 Call Provider</a><button type="button" onClick={()=>openServiceComplaintWhatsApp(c,d)} style={{...btn,background:'#16803c'}}>Send Current Update on WhatsApp</button></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(175px,1fr))',gap:9,marginTop:10}}>
+          <div style={{gridColumn:'1/-1',fontSize:12,color:'#64748b'}}>Provider‌తో మాట్లాడిన ప్రతిసారి Call Result, Notes, Estimate / Parts / Request Number, Next Follow-up నమోదు చేసి Save చేయండి. ప్రతి Save కొత్త History Entryగా ఉంటుంది.</div><select value={d.contact_method||'call'} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],contact_method:e.target.value}}))} style={field}><option value="call">Phone Call</option><option value="visit">Direct Visit</option><option value="whatsapp">WhatsApp</option><option value="service_center">Service Center</option></select>
           <select value={d.call_result||''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],call_result:e.target.value}}))} style={field}><option value="">Select Call Result</option>{['connected','no_answer','busy','technician_scheduled','request_raised','parts_pending','repaired','other'].map(x=><option key={x} value={x}>{x.replaceAll('_',' ')}</option>)}</select>
           <input placeholder="Service Center Name" value={d.service_center_name||''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],service_center_name:e.target.value}}))} style={field}/><input placeholder="Service Center Phone" value={d.service_center_phone||''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],service_center_phone:e.target.value}}))} style={field}/><input placeholder="Service Request Number" value={d.service_request_number||''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],service_request_number:e.target.value}}))} style={field}/><input type="number" min="0" step="0.01" placeholder="Repair Cost ₹" value={d.repair_cost??''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],repair_cost:e.target.value}}))} style={field}/><input type="datetime-local" value={d.next_followup_at||''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],next_followup_at:e.target.value}}))} style={field}/><select value={d.status||c.status} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],status:e.target.value}}))} style={field}>{['pending','in_progress','waiting_parts','completed','cancelled'].map(x=><option key={x} value={x}>{x.replaceAll('_',' ')}</option>)}</select><div style={{gridColumn:'1/-1'}}><textarea rows={3} placeholder="Follow-upలో ఏమి జరిగింది? ఎవరితో మాట్లాడారు?" value={d.notes||''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],notes:e.target.value}}))} style={{...field,minHeight:70}}/></div><div style={{gridColumn:'1/-1'}}><textarea rows={2} placeholder="Customerకు చెప్పిన Update (optional)" value={d.customer_update||''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],customer_update:e.target.value}}))} style={field}/></div></div><button type="button" disabled={serviceComplaintBusy} onClick={()=>saveServiceComplaintFollowup(c)} style={{...btn,marginTop:9}}>Save Follow-up</button><div style={{marginTop:12}}><b>Complete Follow-up History</b>{history.map(h=><div key={h.id} style={{borderTop:'1px solid #e5eaf2',padding:'9px 0',fontSize:12}}><b>{new Date(h.created_at).toLocaleString('en-IN')}</b> · {h.employee?.full_name||h.employee?.employee_code||h.employee_id||'Employee'} · {String(h.call_result||'').toUpperCase()}<div>{h.notes}</div><div>Service Center: {h.service_center_name||'—'} · Request: {h.service_request_number||'—'} · Cost: {h.repair_cost==null?'—':`₹${h.repair_cost}`}</div><div>Next Follow-up: {h.next_followup_at?new Date(h.next_followup_at).toLocaleString('en-IN'):'—'} · Status After Follow-up: {String(h.status_after||c.status).replaceAll('_',' ')}</div></div>)}</div></details></article>;})}
         {!serviceComplaints.length&&<div style={{padding:15,background:'#fff',borderRadius:10,marginTop:10,color:'#667085'}}>ఇంకా Service / Repair Complaints నమోదు కాలేదు.</div>}
