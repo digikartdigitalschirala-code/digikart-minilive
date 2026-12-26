@@ -571,7 +571,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     : Math.max(0, workProgressTotal - workProgressDone);
 
   useEffect(() => {
-    const allowedTabs = ['dashboard', 'offers', canLeads ? 'myleads' : null, canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'wifi', 'attendance_salary', canIncentives ? 'incentives' : null, 'records', 'queries', 'chat', 'notifications'].filter(Boolean);
+    const allowedTabs = ['dashboard', 'offers', canLeads ? 'myleads' : null, canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canService ? 'service' : null, canExchange ? 'exchanges' : null, 'wifi', 'attendance_salary', canIncentives ? 'incentives' : null, 'records', 'queries', 'chat', 'notifications'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
   }, [canLeads, canSales, canInstall, canExchange, canIncentives, active]);
 
@@ -581,7 +581,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }, [active]);
 
   function navigateToTab(tab) {
-    const allowed = { dashboard: true, offers: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, attendance_salary: true, records: true, queries: true, chat: true, notifications: true };
+    const allowed = { dashboard: true, offers: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, service: !!canService, incentives: !!canIncentives, wifi: true, attendance_salary: true, records: true, queries: true, chat: true, notifications: true };
     if (!allowed[tab]) return;
     setNotice('');
     setActive(tab);
