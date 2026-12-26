@@ -65,8 +65,8 @@ const EMPLOYEE_MODULES = [
   { key: "customers", title: "Customers", description: "Customer వివరాలను చూడటం / నిర్వహించడం", anyOf: ["customers.view", "customers.manage"] },
   { key: "followups", title: "Follow-ups", description: "కస్టమర్ కాల్స్ మరియు Follow-up వివరాలు", anyOf: ["leads.view_assigned", "leads.manage"] },
   { key: "sales", title: "Sales Entry", description: "అనుమతించిన Sales వివరాల నమోదు", anyOf: ["sales.create_closing", "sales.manage", "sales.view_permitted"] },
-  { key: "service", title: "Service Records", description: "Service పనులు మరియు కస్టమర్ వివరాలు", anyOf: ["service.manage"] },
-  { key: "installation", title: "Installations", description: "Pending Installation పనులు", anyOf: ["installation.manage"] },
+  { key: "installation", title: "Installations", description: "మన Store Installation పనులు", anyOf: ["installation.manage"] },
+  { key: "service", title: "Service & Repair Desk", description: "మనవి / బయట కొనుగోలు చేసిన వస్తువుల Repair Complaints మరియు Follow-ups", anyOf: ["service.manage"] },
   { key: "incentives", title: "My Incentives", description: "మీకు అనుమతించిన Incentive వివరాలు", anyOf: ["incentives.view_permitted"] },
   { key: "reports", title: "Reports", description: "మీ Role‌కు అనుమతించిన Reports", anyOf: ["reports.view_permitted"] },
   { key: "chat", title: "Team Chat", description: "టీమ్‌తో అంతర్గత సంభాషణ", anyOf: ["chat.use"] },
@@ -170,6 +170,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [offerSharePhones, setOfferSharePhones] = useState({});
   const [offerShareFeedback, setOfferShareFeedback] = useState({});
   const [installationServiceBusyId, setInstallationServiceBusyId] = useState('');
+  const [serviceComplaints, setServiceComplaints] = useState([]);
+  const [serviceComplaintDraft, setServiceComplaintDraft] = useState({customer_name:'',mobile_number:'',address:'',product_category:'TV',brand:'',model:'',product_source:'outside',purchase_date:'',warranty_status:'unknown',serial_number:'',complaint_details:'',status:'pending',next_followup_at:''});
+  const [serviceComplaintFollowupDrafts, setServiceComplaintFollowupDrafts] = useState({});
+  const [serviceComplaintSearch, setServiceComplaintSearch] = useState('');
+  const [serviceComplaintStatus, setServiceComplaintStatus] = useState('all');
+  const [serviceComplaintBusy, setServiceComplaintBusy] = useState(false);
 
   const [exchanges, setExchanges] = useState([]);
   const [exchangeFollowupDrafts, setExchangeFollowupDrafts] = useState({});
@@ -521,6 +527,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const canSales = permissions?.['sales.create_closing'] === true || permissions?.['sales.manage'] === true || permissions?.['employees.manage'] === true;
   const canViewSales = canSales || permissions?.['sales.view_permitted'] === true || permissions?.['reports.view_permitted'] === true;
   const canInstall = permissions?.['installation.manage'] === true || permissions?.['employees.manage'] === true;
+  const canService = permissions?.['service.manage'] === true || permissions?.['employees.manage'] === true;
   const canExchange = canSales || permissions?.['reports.view_permitted'] === true;
   const canIncentives = permissions?.['incentives.view_permitted'] === true || permissions?.['employees.manage'] === true;
 
@@ -770,7 +777,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   async function loadData() {
     if (!employeeId) return;
     setBusy(true); setNotice('');
-    const [l, f, contactResult, interactionResult, i, exchangeResult, reopenResult, queryResult, salesResult, allocationResult, serviceCenterResult] = await Promise.all([
+    const [l, f, contactResult, interactionResult, i, exchangeResult, reopenResult, queryResult, salesResult, allocationResult, serviceCenterResult, serviceComplaintResult] = await Promise.all([
       (canLeads || canSales) ? supabase.from('leads').select('id,lead_code,customer_id,product_category,product_brand_model,requirement_details,employee_remarks,status,priority,created_at,original_lead_owner_id,expected_purchase_date,approximate_budget,lead_source,customer:customers(id,full_name,mobile_number,address,photo_path)').order('created_at',{ascending:false}).limit(150) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_followups').select('id,lead_id,scheduled_at,status,customer_response,followup_notes,task_assignee_id,created_at,completed_at').order('scheduled_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canLeads ? supabase.from('lead_contact_attempts').select('id,lead_id,contact_method,contact_result,notes,attempted_at,performed_by').order('attempted_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
@@ -781,7 +788,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       supabase.from('employee_admin_queries').select('id,subject,message,status,admin_reply,created_at,replied_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(100),
       canViewSales ? supabase.from('sales').select('id,sale_code,lead_id,customer_id,sale_date,sale_closer_id,entered_by,status,remarks,created_at,customer:customers(id,full_name,mobile_number,address),items:sale_items(*)').order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
       canIncentives ? supabase.from('incentive_allocations').select('id,incentive_record_id,employee_id,allocation_type,percentage,amount,created_at').eq('employee_id', employeeId).order('created_at',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
-      (canInstall || canSales) ? supabase.from('service_centers').select('id,company_name,phone_number,is_active').eq('is_active',true).order('company_name',{ascending:true}) : Promise.resolve({data:[],error:null})
+      (canInstall || canSales || canService) ? supabase.from('service_centers').select('id,company_name,phone_number,is_active').eq('is_active',true).order('company_name',{ascending:true}) : Promise.resolve({data:[],error:null}),
+      canService ? supabase.from('service_complaints').select('id,complaint_code,customer_name,mobile_number,address,product_category,brand,model,product_source,purchase_date,warranty_status,serial_number,complaint_details,status,next_followup_at,created_at,created_by,created_by_employee:employees!service_complaints_created_by_fkey(full_name,employee_code),assigned_to,completed_at,followups:service_complaint_followups(id,complaint_id,employee_id,employee:employees!service_complaint_followups_employee_id_fkey(full_name,employee_code),contact_method,call_result,notes,service_center_name,service_center_phone,service_request_number,repair_cost,next_followup_at,customer_update,status_after,created_at)').order('created_at',{ascending:false}).limit(500) : Promise.resolve({data:[],error:null})
     ]);
     // Read only opaque IDs of Admin-soft-deleted operational records. Details and reasons stay Admin-only.
     let deletedRefs = [];
@@ -944,6 +952,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     }
     setInteractionDetails(visibleInteractionDetails);
     setInstallations(visibleInstallations); // Authorized pending installation tasks remain shared/claimable.
+    if (serviceComplaintResult.error) setNotice('Service & Repair Complaints లోడ్ కాలేదు: ' + serviceComplaintResult.error.message + ' · Service & Repair SQL Migration అమలు చేయండి.');
+    setServiceComplaints(serviceComplaintResult.data || []);
     setServiceCenters(serviceCenterResult.data || []);
     setExchanges(visibleExchanges);
     setAdminQueries(queryResult.data || []);
@@ -2247,6 +2257,45 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }
 
 
+  async function createServiceComplaint(event) {
+    event?.preventDefault?.();
+    if (serviceComplaintBusy) return;
+    const d = serviceComplaintDraft;
+    if (!String(d.customer_name||'').trim() || !String(d.mobile_number||'').replace(/\D/g,'').trim() || !String(d.complaint_details||'').trim()) {
+      setNotice('Customer Name, Mobile Number, Complaint వివరాలు తప్పనిసరి.'); return;
+    }
+    setServiceComplaintBusy(true); setNotice('');
+    try {
+      const {data,error}=await supabase.rpc('dk_create_service_complaint',{
+        p_customer_name:String(d.customer_name).trim(),p_mobile_number:phoneDigits(d.mobile_number),p_address:String(d.address||'').trim()||null,
+        p_product_category:d.product_category,p_brand:String(d.brand||'').trim()||null,p_model:String(d.model||'').trim()||null,
+        p_product_source:d.product_source,p_purchase_date:d.purchase_date||null,p_warranty_status:d.warranty_status,
+        p_serial_number:String(d.serial_number||'').trim()||null,p_complaint_details:String(d.complaint_details).trim()
+      });
+      if(error) throw error;
+      setServiceComplaintDraft({customer_name:'',mobile_number:'',address:'',product_category:'TV',brand:'',model:'',product_source:'outside',purchase_date:'',warranty_status:'unknown',serial_number:'',complaint_details:'',status:'pending',next_followup_at:''});
+      await loadData(); setNotice(`✓ Complaint నమోదు అయింది: ${data?.complaint_code||'Saved'}`);
+    } catch(err) { setNotice('Complaint Save కాలేదు: '+(err?.message||'Unknown error')+' · Service & Repair SQL Migration అమలు చేయండి.'); }
+    finally { setServiceComplaintBusy(false); }
+  }
+  async function saveServiceComplaintFollowup(complaint) {
+    const d=serviceComplaintFollowupDrafts[complaint.id]||{};
+    if(!String(d.notes||'').trim() && !String(d.call_result||'').trim()) { setNotice('Follow-up Notes లేదా Call Result నమోదు చేయండి.'); return; }
+    setServiceComplaintBusy(true); setNotice('');
+    try {
+      const {error}=await supabase.rpc('dk_save_service_complaint_followup',{
+        p_complaint_id:complaint.id,p_contact_method:d.contact_method||'call',p_call_result:d.call_result||'update',p_notes:String(d.notes||'').trim(),
+        p_service_center_name:String(d.service_center_name||'').trim()||null,p_service_center_phone:phoneDigits(d.service_center_phone||'')||null,
+        p_service_request_number:String(d.service_request_number||'').trim()||null,p_repair_cost:d.repair_cost===''||d.repair_cost==null?null:Number(d.repair_cost),
+        p_next_followup_at:d.next_followup_at?new Date(d.next_followup_at).toISOString():null,p_customer_update:String(d.customer_update||'').trim()||null,
+        p_new_status:d.status||complaint.status
+      });
+      if(error) throw error;
+      setServiceComplaintFollowupDrafts(v=>({...v,[complaint.id]:{}})); await loadData(); setNotice('✓ Follow-up History Save అయింది.');
+    } catch(err) { setNotice('Follow-up Save కాలేదు: '+(err?.message||'Unknown error')); }
+    finally { setServiceComplaintBusy(false); }
+  }
+
   function installationServiceCase(task) {
     const value = Array.isArray(task?.service_case) ? task.service_case[0] : (task?.service_case || {});
     return value || {};
@@ -3010,12 +3059,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       <aside className="dk-side">
         <div className="dk-brand">🔷 Digi Kart Digitals <span style={{display:'block',fontSize:11,fontWeight:500,opacity:.8}}>Lead & Sales Management</span></div>
         <div className="dk-person"><div className="dk-avatar">{String(profile?.full_name||'E').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</div><div className="dk-person-meta"><b>{profile?.full_name||'Employee'}</b><div style={{fontSize:12,opacity:.8}}>{profile?.role||'Employee'}</div><div style={{fontSize:11,opacity:.7}}>ID: {profile?.employee_code||'—'}</div></div></div>
-        {[['dashboard','▦','Dashboard',true],['offers','🎁','Offer Zone',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['attendance_salary','🗓','Attendance & Salary',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true],['chat','☏','Team Chat',true],['notifications','♧','Notifications',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
+        {[['dashboard','▦','Dashboard',true],['offers','🎁','Offer Zone',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Installations',canInstall],['service','🛠','Service & Repair',canService],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['attendance_salary','🗓','Attendance & Salary',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true],['chat','☏','Team Chat',true],['notifications','♧','Notifications',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={key} className={'dk-nav '+(active===key?'active':'')} aria-current={active===key?'page':undefined} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span style={{fontSize:18}}>{ic}</span><span className="dk-nav-label">{title}</span></button>)}
         <button className="dk-nav" onClick={onLogout}><span>↪</span><span className="dk-nav-label">Logout</span></button>
       </aside>
       <div className="dk-main">
         <header className="dk-top"><b className="dk-top-title" style={{color:'#17366f'}}>EMPLOYEE WORKSPACE</b><div className="dk-top-actions" style={{display:'flex',alignItems:'center',gap:14}}><span className="dk-top-username" style={{fontSize:13,color:'#65738d'}}>{profile?.full_name||'Employee'}</span><button className="dk-correction-button" type="button" onClick={()=>setCorrectionOpen(true)} style={{...btn,padding:'8px 11px',background:'#315b91'}}>✎ <span>Correction Center</span></button><button className="dk-logout-button" onClick={onLogout} style={{...btn,background:'#eaf0fc',color:'#16356c',padding:'9px 14px'}}>Logout</button></div></header>
-        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','▦','Dashboard',true],['offers','🎁','Offer Zone',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Pending Installations',canInstall],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['attendance_salary','🗓','Attendance & Salary',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true],['chat','☏','Team Chat',true],['notifications','♧','Notifications',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={`${key}-${title}`} className={active===key?'active':''} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
+        <nav className="dk-mobile-nav" aria-label="Employee navigation">{[['dashboard','▦','Dashboard',true],['offers','🎁','Offer Zone',true],['leads','＋','New Lead',canLeads],['followups','▣','Follow-ups',canLeads],['sales','🛒','Sale Entry',canSales],['installations','⚒','Installations',canInstall],['service','🛠','Service & Repair',canService],['exchanges','↻','Exchange Follow-ups',canExchange],['wifi','📶','WiFi Bookings',true],['attendance_salary','🗓','Attendance & Salary',true],['incentives','₹','My Incentives',canIncentives],['records','▤','Reports',true],['queries','✉','Request to Admin',true],['chat','☏','Team Chat',true],['notifications','♧','Notifications',true]].filter(x=>x[3]).map(([key,ic,title])=><button type="button" key={`${key}-${title}`} className={active===key?'active':''} onClick={(event)=>{event.preventDefault();event.stopPropagation();navigateToTab(key);}}><span>{ic}</span><span>{title}</span></button>)}</nav> 
         <div className="dk-progress-strip" role="status" aria-label="Current work progress">
           <div className="dk-progress-strip-inner">
             <div className="dk-progress-strip-label"><span className="dk-progress-pulse"></span><b>{activeProgressLabel}</b><span>{activeProgressPercent}% complete</span></div>
@@ -3758,6 +3807,24 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           </article>;
         })}
         {!wifiRequests.length&&<div style={{padding:14,marginTop:10,borderRadius:10,background:'#fff',color:'#64748b',fontSize:13}}>ఇంకా WiFi Requests లేవు. Sale Entryలో WiFi Required ఎంచుకుని Sale Save చేసిన తర్వాత ఇక్కడ కనిపిస్తాయి.</div>}
+      </section>}
+
+      {active==='service' && canService && <section style={{...panel,padding:20,background:'#f8faff',border:'1px solid #dbe5f3',borderRadius:18}}>
+        <div style={{display:'flex',justifyContent:'space-between',gap:10,alignItems:'center',flexWrap:'wrap'}}><div><div style={{fontSize:11,fontWeight:850,letterSpacing:1.2,color:'#b1842d'}}>DIGI KART DIGITALS · SERVICE & REPAIR DESK</div><h2 style={{margin:'5px 0',color:'#102d61'}}>Service / Repair Complaints</h2><div style={{fontSize:13,color:'#667085'}}>Digi Kartలో అమ్మినవి మరియు బయట కొనుగోలు చేసిన వస్తువుల Complaints ఇక్కడ నమోదు చేయండి.</div></div><button type="button" onClick={loadData} style={btn}>↻ Refresh</button></div>
+        <form onSubmit={createServiceComplaint} style={{background:'#fff',padding:15,border:'1px solid #dbe5f3',borderRadius:13,marginTop:14}}><h3 style={{margin:'0 0 12px',color:'#173d75'}}>＋ New Complaint Entry</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
+          {[['Customer Name *','customer_name'],['Mobile Number *','mobile_number'],['Address','address'],['Brand','brand'],['Model','model'],['Serial Number','serial_number']].map(([labelText,key])=><div key={key}><label style={{display:'block',fontSize:12,fontWeight:750,marginBottom:4}}>{labelText}</label><input value={serviceComplaintDraft[key]} onChange={e=>setServiceComplaintDraft(v=>({...v,[key]:e.target.value}))} style={field}/></div>)}
+          <div><label style={{fontSize:12,fontWeight:750}}>Product Category *</label><select value={serviceComplaintDraft.product_category} onChange={e=>setServiceComplaintDraft(v=>({...v,product_category:e.target.value}))} style={field}>{['TV','Refrigerator','Washing Machine','AC','Cooler','Fan','Microwave Oven','Mixer / Grinder','Geyser','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
+          <div><label style={{fontSize:12,fontWeight:750}}>Product Source *</label><select value={serviceComplaintDraft.product_source} onChange={e=>setServiceComplaintDraft(v=>({...v,product_source:e.target.value}))} style={field}><option value="digikart">Digi Kartలో కొనుగోలు</option><option value="outside">బయట కొనుగోలు</option></select></div>
+          <div><label style={{fontSize:12,fontWeight:750}}>Purchase Date</label><input type="date" value={serviceComplaintDraft.purchase_date} onChange={e=>setServiceComplaintDraft(v=>({...v,purchase_date:e.target.value}))} style={field}/></div>
+          <div><label style={{fontSize:12,fontWeight:750}}>Warranty Status</label><select value={serviceComplaintDraft.warranty_status} onChange={e=>setServiceComplaintDraft(v=>({...v,warranty_status:e.target.value}))} style={field}><option value="unknown">తెలియదు</option><option value="in_warranty">Warrantyలో ఉంది</option><option value="out_of_warranty">Warranty ముగిసింది</option><option value="extended_warranty">Extended Warranty</option></select></div>
+          <div style={{gridColumn:'1/-1'}}><label style={{fontSize:12,fontWeight:750}}>Complaint Details *</label><textarea rows={3} value={serviceComplaintDraft.complaint_details} onChange={e=>setServiceComplaintDraft(v=>({...v,complaint_details:e.target.value}))} style={{...field,minHeight:75}} placeholder="ఏ సమస్య వచ్చింది? ఎప్పుడు మొదలైంది?"/></div>
+        </div><button disabled={serviceComplaintBusy} style={{...btn,background:'#174a8b',marginTop:12}}>{serviceComplaintBusy?'Saving…':'Save New Complaint'}</button></form>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:9,margin:'14px 0'}}><input value={serviceComplaintSearch} onChange={e=>setServiceComplaintSearch(e.target.value)} placeholder="Search Complaint ID / Customer / Mobile / Product" style={field}/><select value={serviceComplaintStatus} onChange={e=>setServiceComplaintStatus(e.target.value)} style={field}><option value="all">All Statuses</option>{['pending','in_progress','waiting_parts','completed','cancelled'].map(x=><option key={x} value={x}>{x.replaceAll('_',' ').toUpperCase()}</option>)}</select></div>
+        {serviceComplaints.filter(c=>{const q=serviceComplaintSearch.toLowerCase();return (!q||[c.complaint_code,c.customer_name,c.mobile_number,c.product_category,c.brand,c.model].join(' ').toLowerCase().includes(q))&&(serviceComplaintStatus==='all'||c.status===serviceComplaintStatus);}).map(c=>{const d=serviceComplaintFollowupDrafts[c.id]||{};const history=c.followups||[];return <article key={c.id} style={{background:'#fff',border:'1px solid #dbe5f3',borderRadius:13,padding:14,marginTop:10}}><div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><div><b style={{color:'#173d75'}}>{c.complaint_code}</b> · <b>{c.customer_name}</b><div style={{fontSize:13,color:'#475467'}}>{c.mobile_number} · {c.product_category} {c.brand||''} {c.model||''} · {c.product_source==='digikart'?'Digi Kart Purchase':'Outside Purchase'}</div></div><b style={{color:c.status==='completed'?'#16803c':'#a15c00'}}>{String(c.status).replaceAll('_',' ').toUpperCase()}</b></div><div style={{fontSize:13,marginTop:7,whiteSpace:'pre-wrap'}}>{c.complaint_details}</div><div style={{fontSize:12,color:'#667085',marginTop:5}}>Warranty: {c.warranty_status} · Serial: {c.serial_number||'—'} · Created By: {c.created_by_employee?.full_name||c.created_by||'—'} · Created: {new Date(c.created_at).toLocaleString('en-IN')}</div><details style={{marginTop:10}}><summary style={{cursor:'pointer',fontWeight:800,color:'#174a8b'}}>＋ Add Follow-up · View Full History ({history.length})</summary><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(175px,1fr))',gap:9,marginTop:10}}>
+          <select value={d.contact_method||'call'} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],contact_method:e.target.value}}))} style={field}><option value="call">Phone Call</option><option value="visit">Direct Visit</option><option value="whatsapp">WhatsApp</option><option value="service_center">Service Center</option></select>
+          <select value={d.call_result||''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],call_result:e.target.value}}))} style={field}><option value="">Select Call Result</option>{['connected','no_answer','busy','technician_scheduled','request_raised','parts_pending','repaired','other'].map(x=><option key={x} value={x}>{x.replaceAll('_',' ')}</option>)}</select>
+          <input placeholder="Service Center Name" value={d.service_center_name||''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],service_center_name:e.target.value}}))} style={field}/><input placeholder="Service Center Phone" value={d.service_center_phone||''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],service_center_phone:e.target.value}}))} style={field}/><input placeholder="Service Request Number" value={d.service_request_number||''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],service_request_number:e.target.value}}))} style={field}/><input type="number" min="0" step="0.01" placeholder="Repair Cost ₹" value={d.repair_cost??''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],repair_cost:e.target.value}}))} style={field}/><input type="datetime-local" value={d.next_followup_at||''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],next_followup_at:e.target.value}}))} style={field}/><select value={d.status||c.status} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],status:e.target.value}}))} style={field}>{['pending','in_progress','waiting_parts','completed','cancelled'].map(x=><option key={x} value={x}>{x.replaceAll('_',' ')}</option>)}</select><div style={{gridColumn:'1/-1'}}><textarea rows={3} placeholder="Follow-upలో ఏమి జరిగింది? ఎవరితో మాట్లాడారు?" value={d.notes||''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],notes:e.target.value}}))} style={{...field,minHeight:70}}/></div><div style={{gridColumn:'1/-1'}}><textarea rows={2} placeholder="Customerకు చెప్పిన Update (optional)" value={d.customer_update||''} onChange={e=>setServiceComplaintFollowupDrafts(v=>({...v,[c.id]:{...v[c.id],customer_update:e.target.value}}))} style={field}/></div></div><button type="button" disabled={serviceComplaintBusy} onClick={()=>saveServiceComplaintFollowup(c)} style={{...btn,marginTop:9}}>Save Follow-up</button><div style={{marginTop:12}}><b>Complete Follow-up History</b>{history.map(h=><div key={h.id} style={{borderTop:'1px solid #e5eaf2',padding:'9px 0',fontSize:12}}><b>{new Date(h.created_at).toLocaleString('en-IN')}</b> · {h.employee?.full_name||h.employee?.employee_code||h.employee_id||'Employee'} · {String(h.call_result||'').toUpperCase()}<div>{h.notes}</div><div>Service Center: {h.service_center_name||'—'} · Request: {h.service_request_number||'—'} · Cost: {h.repair_cost==null?'—':`₹${h.repair_cost}`}</div><div>Next Follow-up: {h.next_followup_at?new Date(h.next_followup_at).toLocaleString('en-IN'):'—'} · Status After Follow-up: {String(h.status_after||c.status).replaceAll('_',' ')}</div></div>)}</div></details></article>;})}
+        {!serviceComplaints.length&&<div style={{padding:15,background:'#fff',borderRadius:10,marginTop:10,color:'#667085'}}>ఇంకా Service / Repair Complaints నమోదు కాలేదు.</div>}
       </section>}
 
       {active==='installations' && canInstall && <section style={{...panel,padding:20}}>
@@ -4684,7 +4751,7 @@ export default function App() {
         const resultType = request.type + '_RESULT';
         const reply = (success, data, error) => dashboardFrame.current?.contentWindow?.postMessage({type:resultType,requestId:request.requestId,success,data:data ?? null,error:error||null},window.location.origin);
         if (!session || !profileState.admin) { reply(false,null,'Admin అనుమతి అవసరం.'); return; }
-        const allowedTables = new Set(['customers','leads','lead_followups','lead_contact_attempts','sales','sale_items','exchange_records','installation_tasks','installation_service_cases','installation_service_followups','service_tasks']);
+        const allowedTables = new Set(['customers','leads','lead_followups','lead_contact_attempts','sales','sale_items','exchange_records','installation_tasks','installation_service_cases','installation_service_followups','service_tasks','service_complaints','service_complaint_followups']);
         try {
           const p = request.payload || {};
           if (request.type === 'DK_LIST_DELETE_CANDIDATES') {
