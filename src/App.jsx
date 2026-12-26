@@ -4764,7 +4764,7 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_GET_INCENTIVE_LEAD_HISTORY','DK_REVIEW_CONTACT_ATTEMPT_PROOF','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_HR_SELFIE_HISTORY','DK_HR_CREATE_SELFIE_REQUEST','DK_HR_GPS_ROUTE_HISTORY','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_UPDATE_EMPLOYEE_HR_SETTINGS','DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_GET_INCENTIVE_LEAD_HISTORY','DK_REVIEW_CONTACT_ATTEMPT_PROOF','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_HR_SELFIE_HISTORY','DK_HR_CREATE_SELFIE_REQUEST','DK_HR_GPS_ROUTE_HISTORY','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_UPDATE_EMPLOYEE_HR_SETTINGS','DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY','DK_ADMIN_IMPORT_EXISTING_CUSTOMERS'];
       if (!supported.includes(request.type)) return;
 
 
@@ -5709,6 +5709,24 @@ export default function App() {
           const q=p.id?supabase.from('dk_store_locations').update(row).eq('id',p.id):supabase.from('dk_store_locations').insert(row);const {data,error}=await q.select().single();if(error)throw error;reply(true,data,null);
         } catch(error){reply(false,null,error.message||'Store Location operation failed.');}return;
       }
+
+      if (request.type === 'DK_ADMIN_IMPORT_EXISTING_CUSTOMERS') {
+        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_ADMIN_IMPORT_EXISTING_CUSTOMERS_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
+        if(!session||!profileState.admin){reply(false,null,'Admin అనుమతి అవసరం.');return;}
+        try {
+          const rows=Array.isArray(request.payload?.rows)?request.payload.rows:[];
+          if(!rows.length)throw new Error('Import చేయడానికి Customer rows లేవు.');
+          if(rows.length>3000)throw new Error('ఒకసారి గరిష్ఠంగా 3,000 rows మాత్రమే Import చేయవచ్చు.');
+          const cleanRows=rows.map(row=>({name:String(row?.name||'').trim(),phone:String(row?.phone||'').replace(/\D/g,'').slice(-10),product:String(row?.product||'').trim(),notes:String(row?.notes||'').trim()}));
+          if(cleanRows.some(row=>row.phone.length!==10))throw new Error('Invalid mobile number ఉన్న rows ఉన్నాయి. Preview మళ్లీ చేయండి.');
+          const {data,error}=await supabase.rpc('admin_import_existing_customers',{p_rows:cleanRows});
+          if(error)throw error;
+          if(!data||data.success!==true)throw new Error(data?.message||'Import RPC did not confirm success.');
+          reply(true,data,null);
+        } catch(error){reply(false,null,error.message||'Existing Customers Import failed.');}
+        return;
+      }
+
 
       if (request.type !== 'DK_CREATE_EMPLOYEE') return;
 
