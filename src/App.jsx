@@ -466,7 +466,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [teamChatNotice, setTeamChatNotice] = useState('');
   const [querySubject, setQuerySubject] = useState('');
   const [queryMessage, setQueryMessage] = useState('');
-  const [leadForm, setLeadForm] = useState({name:'', mobile:'', alternate:'', address:'', category:'TV', product_master_id:'', brand:'', details:'', source:'field_visit', expected:'', expectedTime:'', budget:'', priority:'medium', remarks:''});
+  const [leadForm, setLeadForm] = useState({surname:'', name:'', mobile:'', alternate:'', address:'', category:'TV', product_master_id:'', brand:'', details:'', source:'field_visit', expected:'', expectedTime:'', budget:'', priority:'medium', remarks:''});
+  const splitCustomerName = (value='') => { const parts=String(value||'').trim().split(/\s+/).filter(Boolean); return {surname:parts.length>1?parts[0]:'', name:parts.length>1?parts.slice(1).join(' '):(parts[0]||'')}; };
+  const combinedLeadCustomerName = `${String(leadForm.surname||'').trim()} ${String(leadForm.name||'').trim()}`.trim();
   const [myLeadSearch, setMyLeadSearch] = useState('');
   const [myLeadCategory, setMyLeadCategory] = useState('all');
   const [myLeadFromDate, setMyLeadFromDate] = useState('');
@@ -573,9 +575,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     : Math.max(0, workProgressTotal - workProgressDone);
 
   useEffect(() => {
-    const allowedTabs = ['dashboard', 'offers', canLeads ? 'myleads' : null, canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canExchange ? 'exchanges' : null, 'wifi', 'attendance_salary', canIncentives ? 'incentives' : null, 'records', 'queries', 'chat', 'notifications'].filter(Boolean);
+    const allowedTabs = ['dashboard', 'offers', canLeads ? 'myleads' : null, canLeads ? 'leads' : null, canLeads ? 'followups' : null, canSales ? 'sales' : null, canInstall ? 'installations' : null, canService ? 'service' : null, canExchange ? 'exchanges' : null, 'wifi', 'attendance_salary', canIncentives ? 'incentives' : null, 'records', 'queries', 'chat', 'notifications'].filter(Boolean);
     if (!allowedTabs.includes(active)) setActive(allowedTabs[0]);
-  }, [canLeads, canSales, canInstall, canExchange, canIncentives, active]);
+  }, [canLeads, canSales, canInstall, canService, canExchange, canIncentives, active]);
 
   useEffect(() => {
     try { window.sessionStorage.setItem('dk_employee_active_tab', active); }
@@ -583,7 +585,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }, [active]);
 
   function navigateToTab(tab) {
-    const allowed = { dashboard: true, offers: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, incentives: !!canIncentives, wifi: true, attendance_salary: true, records: true, queries: true, chat: true, notifications: true };
+    const allowed = { dashboard: true, offers: true, leads: !!canLeads, myleads: !!canLeads, followups: !!canLeads, sales: !!canSales, exchanges: !!canExchange, installations: !!canInstall, service: !!canService, incentives: !!canIncentives, wifi: true, attendance_salary: true, records: true, queries: true, chat: true, notifications: true };
     if (!allowed[tab]) return;
     setNotice('');
     setActive(tab);
@@ -1320,7 +1322,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       address: customer.address || '',
       photo_path: customer.photo_path || ''
     });
-    setLeadForm(current => ({...current, name: customer.full_name || '', mobile, address: customer.address || ''}));
+    setLeadForm(current => ({...current, ...splitCustomerName(customer.full_name || ''), mobile, address: customer.address || ''}));
     setLeadMobileChecked(true);
     setCustomerPhotoFile(null);
     setCustomerPhotoStatus('');
@@ -1345,7 +1347,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         address: customer.address || '',
         photo_path: customer.photo_path || ''
       });
-      setLeadForm(current => ({...current, name: customer.full_name || '', mobile, address: customer.address || ''}));
+      setLeadForm(current => ({...current, ...splitCustomerName(customer.full_name || ''), mobile, address: customer.address || ''}));
 
       const { data: customerPhotoData } = customer.photo_path
         ? await supabase.storage.from('customer-photos').createSignedUrl(customer.photo_path, 3600)
@@ -1658,10 +1660,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       setCustomerPopupOpen(true);
       setLeadMobileChecked(true);
       if (match) {
-        setLeadForm(current => ({...current, name: match.full_name || current.name, address: match.address || current.address, mobile}));
+        setLeadForm(current => ({...current, ...splitCustomerName(match.full_name || ''), address: match.address || current.address, mobile}));
         setNotice(`పాత Customer దొరికారు: ${match.full_name || 'పేరు లేదు'}. Lead History పరిశీలించి సరైన Category ఎంచుకోండి.`);
       } else {
-        setLeadForm(current => ({...current, mobile}));
+        setLeadForm(current => ({...current, surname:'', name:'', mobile}));
         setNotice('ఈ నంబర్‌తో Customer Record లేదు. కొత్త Customer + Lead నమోదు చేయవచ్చు.');
       }
     } catch (err) {
@@ -1824,13 +1826,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       setNotice('ఎంచుకున్న Product Category సరిపోలడం లేదు. Category మరియు Product‌ను మళ్లీ ఎంచుకోండి.'); return;
     }
     if (leadForm.expected && !leadForm.expectedTime) { setNotice('Expected Purchase Date ఇచ్చినప్పుడు Time కూడా తప్పనిసరిగా ఎంచుకోండి.'); return; }
-    if (leadForm.name.trim().split(/\s+/).length < 2) { setNotice('Customer పూర్తి పేరు (పేరు + ఇంటిపేరు) నమోదు చేయండి.'); return; }
+    if (!String(leadForm.surname||'').trim() || !String(leadForm.name||'').trim()) { setNotice('Surname మరియు Customer Full Name రెండూ నమోదు చేయండి.'); return; }
     const alternateDigits = phoneDigits(leadForm.alternate).slice(-10);
     if (leadForm.alternate && alternateDigits.length !== 10) { setNotice('Alternate Mobile Number 10 అంకెలు ఉండాలి.'); return; }
     setBusy(true); setNotice('');
     try {
       const { data, error } = await supabase.rpc('dk_create_lead', {
-        p_customer_name: leadForm.name.trim(),
+        p_customer_name: combinedLeadCustomerName,
         p_mobile_number: leadForm.mobile.trim(),
         p_address: leadForm.address.trim() || null,
         p_product_category: leadForm.category,
@@ -1909,12 +1911,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         }
       }
       autoFollowupMessage = [alternateSaveMessage, productLinkMessage, autoFollowupMessage].filter(Boolean).join(' ');
-      setLeadForm({name:'',mobile:'',alternate:'',address:'',category:officialProductCategories[0] || '',product_master_id:'',brand:'',details:'',source:'field_visit',expected:'',expectedTime:'',budget:'',priority:'medium',remarks:''});
+      setLeadForm({surname:'',name:'',mobile:'',alternate:'',address:'',category:officialProductCategories[0] || '',product_master_id:'',brand:'',details:'',source:'field_visit',expected:'',expectedTime:'',budget:'',priority:'medium',remarks:''});
       setLeadMobileChecked(false); setLeadCustomerMatch(null); setLeadCustomerHistory(null); closeCustomer360(); setCustomerPhotoFile(null); setCustomerPhotoPreview('');
       setNotice('');
       setLeadSuccess({
         leadCode: rpcResult.lead_code || '',
-        customerName: leadForm.name.trim(),
+        customerName: combinedLeadCustomerName,
         mobile: leadForm.mobile.trim(),
         category: leadForm.category,
         customerReused: !!rpcResult.customer_reused,
@@ -3275,19 +3277,20 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       {active==='leads' && canLeads && <>
         <form onSubmit={createLead} style={panel}><h3>కొత్త Lead నమోదు</h3>
         <div style={{display:'grid',gridTemplateColumns:'minmax(180px,1fr) auto',gap:10,alignItems:'end',marginBottom:14}}>
-          <div>{label('ముందుగా Mobile Number Search చేయండి *')}<input required inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={leadForm.mobile} onChange={e=>{setLeadForm({...leadForm,mobile:e.target.value.replace(/\D/g,'').slice(0,10)});setLeadMobileChecked(false);setLeadCustomerMatch(null);setLeadCustomerHistory(null);}} style={field} placeholder="10 అంకెల Mobile Number"/></div>
+          <div>{label('ముందుగా Mobile Number Search చేయండి *')}<input required inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={leadForm.mobile} onChange={e=>{setLeadForm({...leadForm,surname:'',name:'',mobile:e.target.value.replace(/\D/g,'').slice(0,10)});setLeadMobileChecked(false);setLeadCustomerMatch(null);setLeadCustomerHistory(null);}} style={field} placeholder="10 అంకెల Mobile Number"/></div>
           <button type="button" disabled={leadMobileSearching || busy} onClick={searchLeadCustomer} style={{...btn,background:'#174b91',minHeight:42}}>{leadMobileSearching?'Searching...':'Search Customer'}</button>
         </div>
         {leadMobileChecked && <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap',padding:13,borderRadius:12,marginBottom:14,background:leadCustomerMatch?'#edf8f1':'#eef5ff',border:`1px solid ${leadCustomerMatch?'#b8dfc5':'#c8d9f2'}`}}>
           <div style={{display:'flex',alignItems:'center',gap:12}}>
             {customerPhotoPreview ? <img src={customerPhotoPreview} alt="Customer" style={{width:54,height:54,borderRadius:'50%',objectFit:'cover',border:'2px solid #d7b66d'}}/> : <div style={{width:54,height:54,borderRadius:'50%',background:'#102d61',color:'#f4d58a',display:'grid',placeItems:'center',fontSize:22,fontWeight:800}}>👤</div>}
-            <div><b>{leadCustomerMatch ? 'Existing Customer Found' : 'New Customer'}</b><div style={{fontSize:13}}>{leadCustomerMatch?.full_name || leadForm.name || 'కొత్త Customer'} · {leadForm.mobile}</div><div style={{fontSize:12,color:'#667085'}}>{leadCustomerMatch?.address || 'Customer details నమోదు చేయండి'}</div></div>
+            <div><b>{leadCustomerMatch ? 'Existing Customer Found' : 'New Customer'}</b><div style={{fontSize:13}}>{leadCustomerMatch?.full_name || combinedLeadCustomerName || 'కొత్త Customer'} · {leadForm.mobile}</div><div style={{fontSize:12,color:'#667085'}}>{leadCustomerMatch?.address || 'Customer details నమోదు చేయండి'}</div></div>
           </div>
           <button type="button" onClick={()=>setCustomerPopupOpen(true)} style={{...btn,background:'#102d61',color:'#fff'}}>View Customer 360°</button>
         </div>}
         
         <fieldset disabled={!leadMobileChecked || busy} style={{border:0,padding:0,margin:0,minWidth:0,opacity:leadMobileChecked?1:.55}}><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:12}}>
-          <div>{label('Customer Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm({...leadForm,name:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
+          <div>{label('Surname (ఇంటిపేరు) *')}<input required value={leadForm.surname} onChange={e=>setLeadForm(v=>({...v,surname:e.target.value}))} style={field} readOnly={!!leadCustomerMatch} placeholder='ఉదా: Shaik'/></div>
+          <div>{label('Customer Full Name *')}<input required value={leadForm.name} onChange={e=>setLeadForm(v=>({...v,name:e.target.value}))} style={field} readOnly={!!leadCustomerMatch} placeholder='ఉదా: Samdhani'/></div>
           <div>{label('Mobile Number')}<input value={leadForm.mobile} readOnly style={field}/></div>
           <div>{label('Alternate Mobile Number (Optional)')}<input inputMode="numeric" maxLength={10} value={leadForm.alternate||''} onChange={e=>setLeadForm(v=>({...v,alternate:e.target.value.replace(/\D/g,'').slice(0,10)}))} style={field} placeholder="10 అంకెల Alternate Number"/></div>
           <div>{label('Address / Area')}<input value={leadForm.address} onChange={e=>setLeadForm({...leadForm,address:e.target.value})} style={field} readOnly={!!leadCustomerMatch}/></div>
@@ -4250,7 +4253,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <div className="dk-c360-grid">
                 <div style={{background:'#fff',border:'1px solid #e4e8f0',borderRadius:16,padding:16,textAlign:'center'}}>
                   {customerPhotoPreview ? <img src={customerPhotoPreview} alt="Customer profile" style={{width:124,height:124,borderRadius:'50%',objectFit:'cover',border:'4px solid #f0d58e',boxShadow:'0 5px 20px #102d6120'}}/> : <div style={{width:124,height:124,borderRadius:'50%',margin:'0 auto',display:'grid',placeItems:'center',fontSize:48,background:'linear-gradient(135deg,#102d61,#2670c9)',color:'#f5d991'}}>👤</div>}
-                  <div style={{fontWeight:800,fontSize:18,color:'#102d61',marginTop:12}}>{leadCustomerMatch?.full_name || leadForm.name || 'New Customer'}</div>
+                  <div style={{fontWeight:800,fontSize:18,color:'#102d61',marginTop:12}}>{leadCustomerMatch?.full_name || combinedLeadCustomerName || 'New Customer'}</div>
                   <div style={{fontSize:13,color:'#64748b',marginTop:4}}>{leadForm.mobile}</div>
                   <div style={{fontSize:12,color:'#64748b',marginTop:5}}>{leadCustomerMatch?.address || leadForm.address || 'Address not added'}</div>
                   <div style={{marginTop:16,textAlign:'left',paddingTop:14,borderTop:'1px solid #edf0f5'}}>
@@ -4265,7 +4268,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
                   <div style={{background:'#fff',border:'1px solid #e4e8f0',borderRadius:16,padding:16}}>
                     <div style={{fontWeight:800,color:'#102d61',marginBottom:10}}>Customer Information</div>
                     <div className="dk-c360-info-grid" style={{fontSize:13}}>
-                      <div><div style={{color:'#7a8495'}}>Customer Name</div><b>{leadCustomerMatch?.full_name || leadForm.name || '—'}</b></div>
+                      <div><div style={{color:'#7a8495'}}>Customer Name</div><b>{leadCustomerMatch?.full_name || combinedLeadCustomerName || '—'}</b></div>
                       <div><div style={{color:'#7a8495'}}>Mobile Number</div><b>{leadForm.mobile}</b></div>
                       <div style={{gridColumn:'1/-1'}}><div style={{color:'#7a8495'}}>Address / Area</div><b>{leadCustomerMatch?.address || leadForm.address || '—'}</b></div>
                     </div>
