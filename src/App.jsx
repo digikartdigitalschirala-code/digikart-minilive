@@ -4610,7 +4610,7 @@ function AdminCorrectionInbox({ onClose }) {
   const [attendanceNotes, setAttendanceNotes] = useState({});
   async function refresh() {
     setLoading(true); setError('');
-    const attendanceResult = await supabase.from('attendance_correction_requests').select('id,attendance_record_id,attendance_date,field_name,old_value,requested_value,reason,status,admin_note,created_at,employee:employees(full_name,employee_code)').order('created_at',{ascending:false}).limit(300);
+    const attendanceResult = await supabase.from('attendance_correction_requests').select('id,attendance_record_id,attendance_date,field_name,old_value,requested_value,reason,status,admin_note,created_at,employee:employees!attendance_correction_requests_employee_id_fkey(full_name,employee_code)').order('created_at',{ascending:false}).limit(300);
     if (attendanceResult.error) setError('Attendance Requests: '+attendanceResult.error.message); else setAttendanceRows(attendanceResult.data || []);
     const { data, error } = await supabase.from('correction_requests')
       .select('id,module,record_ref,field_name,old_value,new_value,reason,status,admin_note,requested_by,created_at')
