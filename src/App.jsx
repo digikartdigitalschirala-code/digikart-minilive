@@ -4890,6 +4890,14 @@ function AdminPermissionManager({ onClose, initialEmployeeId = '' }) {
   </div>;
 }
 
+function AdminDeviceApprovals({ onClose }) {
+  const [rows,setRows] = useState([]); const [busy,setBusy] = useState(false); const [note,setNote] = useState('');
+  async function load(){ setBusy(true); const {data,error}=await supabase.rpc('admin_list_device_approval_requests'); if(error) setNote(error.message); else {setRows(Array.isArray(data)?data:[]);setNote('');} setBusy(false); }
+  useEffect(()=>{load();},[]);
+  async function decide(id, approve){ setBusy(true); const {error}=await supabase.rpc('admin_decide_device_approval',{p_request_id:id,p_approve:approve}); if(error)setNote(error.message); else {setNote(approve?'Device Approved.':'Request Rejected.'); await load();} setBusy(false); }
+  return <div style={{position:'fixed',inset:0,zIndex:100010,background:'#071b49aa',display:'grid',placeItems:'center',padding:16}}><section style={{background:'#fff',borderRadius:16,padding:20,width:'min(760px,96vw)',maxHeight:'85vh',overflow:'auto'}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><h2>📱 Employee Device Approval Requests</h2><button onClick={onClose}>Close</button></div><p>కొత్త మొబైల్‌లో Employee Login‌ను Admin Approval వచ్చే వరకు అనుమతించరు.</p><button disabled={busy} onClick={load}>↻ Refresh</button>{note&&<p>{note}</p>}{rows.length===0?<p>Pending Device Requests లేవు.</p>:rows.map(r=><div key={r.id} style={{border:'1px solid #dce4ef',borderRadius:10,padding:12,marginTop:10}}><b>{r.full_name} · {r.employee_code}</b><div>Device: {r.device_label||'Unknown'} </div><small>Requested: {r.created_at?new Date(r.created_at).toLocaleString():'—'}</small><div style={{display:'flex',gap:8,marginTop:10}}><button disabled={busy} onClick={()=>decide(r.id,true)} style={{background:'#16803c',color:'#fff',border:0,padding:'9px 14px',borderRadius:8}}>Approve</button><button disabled={busy} onClick={()=>decide(r.id,false)} style={{background:'#b42318',color:'#fff',border:0,padding:'9px 14px',borderRadius:8}}>Reject</button></div></div>)}</section></div>;
+}
+
 export default function App() {
   const [session, setSession] = useState(null);
   const [employeeId, setEmployeeId] = useState("");
@@ -4900,6 +4908,7 @@ export default function App() {
   const dashboardFrame = useRef(null);
   const [adminQueryOpen, setAdminQueryOpen] = useState(false);
   const [adminCorrectionOpen, setAdminCorrectionOpen] = useState(false);
+  const [adminDeviceApprovalsOpen, setAdminDeviceApprovalsOpen] = useState(false);
   const [adminPermissionOpen, setAdminPermissionOpen] = useState(false);
   const [permissionTargetEmployeeId, setPermissionTargetEmployeeId] = useState('');
 
@@ -4948,6 +4957,23 @@ export default function App() {
       if (employee.status !== "active") {
         await supabase.auth.signOut();
         if (!cancelled) setProfileState({ loading: false, admin: false, profile: null, permissions: {}, rolePending: false, permissionWarning: false, error: "మీ Employee Account ప్రస్తుతం Active‌లో లేదు. Admin‌ను సంప్రదించండి." });
+        return;
+      }
+
+      // Enforce one Admin-approved device per employee before loading the workspace.
+      let deviceKey = '';
+      try {
+        deviceKey = localStorage.getItem('dk_registered_device_key') || '';
+        if (!deviceKey) { deviceKey = (crypto.randomUUID ? crypto.randomUUID() : `dk-${Date.now()}-${Math.random().toString(36).slice(2)}`); localStorage.setItem('dk_registered_device_key', deviceKey); }
+      } catch (_) { deviceKey = ''; }
+      if (!deviceKey) { await supabase.auth.signOut(); if (!cancelled) setProfileState({ loading:false,admin:false,profile:null,permissions:{},rolePending:false,permissionWarning:false,error:'ఈ Browserలో Device Registration నిల్వ చేయలేకపోయాం. Admin‌ను సంప్రదించండి.' }); return; }
+      const deviceLabel = `${navigator.platform || 'Device'} · ${navigator.userAgent.slice(0,100)}`;
+      const { data: deviceResult, error: deviceError } = await supabase.rpc('employee_check_device_approval', { p_device_key: deviceKey, p_device_label: deviceLabel });
+      if (cancelled) return;
+      if (deviceError || !deviceResult || deviceResult.status !== 'approved') {
+        await supabase.auth.signOut();
+        const statusText = deviceResult?.status === 'pending' ? 'మీ కొత్త మొబైల్‌కు Admin Approval ఇంకా రాలేదు.' : deviceResult?.status === 'rejected' ? 'ఈ Device Request Admin తిరస్కరించారు. Admin‌ను సంప్రదించండి.' : 'ఈ Device‌కు అనుమతి లేదు. Admin Approval అవసరం.';
+        if (!cancelled) setProfileState({ loading:false,admin:false,profile:null,permissions:{},rolePending:false,permissionWarning:false,error:deviceError ? `Device Verification Error: ${deviceError.message}` : statusText });
         return;
       }
 
@@ -6072,10 +6098,11 @@ export default function App() {
     if (profileState.error) return <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#f3f6fb", fontFamily: "Noto Sans Telugu, Nirmala UI, Gautami, sans-serif", padding: 20 }}><div style={{ background: "white", padding: 24, borderRadius: 14, maxWidth: 480 }}><h3>Login వివరాలు</h3><p>{profileState.error}</p><button onClick={handleLogout}>Logout</button></div></div>;
     if (profileState.admin) {
       return <>
-        <div style={{ position: "fixed", top: 10, right: 10, zIndex: 99999, display: "flex", alignItems: "center", gap: 12, background: "white", padding: "8px 12px", borderRadius: 10, boxShadow: "0 2px 10px #0002" }}><span style={{ color: "#14213d", fontWeight: "bold" }}>Admin Logged In</span><button onClick={()=>setAdminQueryOpen(true)} style={{background:'#174b91',color:'#fff',border:0,borderRadius:7,padding:'8px 10px'}}>Employee Requests</button><button onClick={()=>setAdminCorrectionOpen(true)} style={{background:'#6d3cc3',color:'#fff',border:0,borderRadius:7,padding:'8px 10px'}}>Correction Center</button><button onClick={handleLogout}>Logout</button></div>
+        <div style={{ position: "fixed", top: 10, right: 10, zIndex: 99999, display: "flex", alignItems: "center", gap: 12, background: "white", padding: "8px 12px", borderRadius: 10, boxShadow: "0 2px 10px #0002" }}><span style={{ color: "#14213d", fontWeight: "bold" }}>Admin Logged In</span><button onClick={()=>setAdminQueryOpen(true)} style={{background:'#174b91',color:'#fff',border:0,borderRadius:7,padding:'8px 10px'}}>Employee Requests</button><button onClick={()=>setAdminDeviceApprovalsOpen(true)} style={{background:"#0f766e",color:"#fff",border:0,borderRadius:7,padding:"8px 10px"}}>Device Approvals</button><button onClick={()=>setAdminCorrectionOpen(true)} style={{background:'#6d3cc3',color:'#fff',border:0,borderRadius:7,padding:'8px 10px'}}>Correction Center</button><button onClick={handleLogout}>Logout</button></div>
         <iframe ref={dashboardFrame} src="/digi-kart-dashboard.html" title="Digi Kart Admin Dashboard" style={{ position: "fixed", inset: 0, width: "100%", height: "100%", border: "none" }} />
         {adminQueryOpen && <AdminQueryInbox onClose={()=>setAdminQueryOpen(false)} />}
         {adminCorrectionOpen && <AdminCorrectionInbox onClose={()=>setAdminCorrectionOpen(false)} />}
+        {adminDeviceApprovalsOpen && <AdminDeviceApprovals onClose={()=>setAdminDeviceApprovalsOpen(false)} />}
         {adminPermissionOpen && <AdminPermissionManager initialEmployeeId={permissionTargetEmployeeId} onClose={()=>{setAdminPermissionOpen(false);setPermissionTargetEmployeeId('');}} />}
       </>;
     }
