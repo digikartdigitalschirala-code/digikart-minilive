@@ -7,6 +7,15 @@ import "./App.css";
 const ADMIN_AUTH_ID = "bcc12aef-2827-471c-a0fe-4bab52377ec1";
 const ADMIN_EMAIL = "dkadmin1@digikart.local";
 
+
+function toLocalDateTimeInput(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function getTimeGreeting(date = new Date()) {
   const hour = date.getHours();
   if (hour >= 5 && hour < 12) return "శుభోదయం";
@@ -270,6 +279,12 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [saleSuccess, setSaleSuccess] = useState(null);
   const saleSubmitLockRef = useRef(false); // Prevent repeated sale RPC calls from rapid/double clicks.
   const [correctionRequests, setCorrectionRequests] = useState([]);
+  const [attendanceCorrectionRequests, setAttendanceCorrectionRequests] = useState([]);
+  const [attendanceCorrectionDraft, setAttendanceCorrectionDraft] = useState({attendance_id:'',attendance_date:'',field_name:'check_out_at',old_value:'',new_value:'',reason:''});
+  const [attendanceCorrectionOpen, setAttendanceCorrectionOpen] = useState(false);
+  const [attendanceCorrectionBusy, setAttendanceCorrectionBusy] = useState(false);
+  const [attendanceCorrectionRemovePunch, setAttendanceCorrectionRemovePunch] = useState(false);
+  const [attendanceCorrectionNotice, setAttendanceCorrectionNotice] = useState('');
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionDraft, setCorrectionDraft] = useState({module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
   const [adminQueries, setAdminQueries] = useState([]);
@@ -2011,6 +2026,45 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       else setNotice('Lead సేవ్ కాలేదు: ' + message);
     }
     finally { setBusy(false); }
+  }
+
+  async function refreshAttendanceCorrectionRequests() {
+    const {data,error} = await supabase.from('attendance_correction_requests')
+      .select('id,attendance_record_id,attendance_date,field_name,old_value,requested_value,reason,status,admin_note,created_at,reviewed_at')
+      .order('created_at',{ascending:false}).limit(100);
+    if (!error) setAttendanceCorrectionRequests(data || []);
+    return {data,error};
+  }
+  useEffect(() => {
+    if (active === 'attendance_salary') refreshAttendanceCorrectionRequests();
+  }, [active]);
+  function openAttendanceCorrection(row, fieldName) {
+    const oldValue = row?.[fieldName] || '';
+    setAttendanceCorrectionDraft({attendance_id:row.id,attendance_date:row.attendance_date,field_name:fieldName,old_value:oldValue,new_value:toLocalDateTimeInput(oldValue),reason:''});
+    setAttendanceCorrectionNotice('');
+    setAttendanceCorrectionRemovePunch(false);
+    setAttendanceCorrectionOpen(true);
+  }
+  async function submitAttendanceCorrectionRequest(e) {
+    e.preventDefault();
+    const d = attendanceCorrectionDraft;
+    if (!d.attendance_id || (!attendanceCorrectionRemovePunch && !d.new_value) || !d.reason.trim()) { setAttendanceCorrectionNotice('సరైన సమయం లేదా Punch తొలగింపు ఎంపిక మరియు కారణం నమోదు చేయండి.'); return; }
+    const requested = attendanceCorrectionRemovePunch ? null : new Date(d.new_value);
+    if (!attendanceCorrectionRemovePunch && Number.isNaN(requested.getTime())) { setAttendanceCorrectionNotice('సమయం సరైనది కాదు.'); return; }
+    if (attendanceCorrectionRemovePunch && !d.old_value) { setAttendanceCorrectionNotice('ఈ Fieldలో ఇప్పటికే Punch లేదు.'); return; }
+    if (!attendanceCorrectionRemovePunch && d.old_value && requested.getTime() === new Date(d.old_value).getTime()) { setAttendanceCorrectionNotice('కొత్త సమయం పాత సమయంతో ఒకేలా ఉంది.'); return; }
+    setAttendanceCorrectionBusy(true); setAttendanceCorrectionNotice('');
+    try {
+      const {error} = await supabase.from('attendance_correction_requests').insert({
+        attendance_record_id:d.attendance_id, employee_id:employeeId, attendance_date:d.attendance_date, field_name:d.field_name,
+        old_value:d.old_value || null, requested_value:requested ? requested.toISOString() : null, reason:(attendanceCorrectionRemovePunch?'REMOVE PUNCH: ':'')+d.reason.trim(), status:'pending'
+      });
+      if (error) throw error;
+      setAttendanceCorrectionNotice('✓ Admin‌కు Correction Request పంపబడింది. Approval వచ్చే వరకు Attendance మారదు.');
+      setAttendanceCorrectionOpen(false);
+      await refreshAttendanceCorrectionRequests();
+    } catch(err) { setAttendanceCorrectionNotice('Request పంపలేకపోయాం: '+(err.message||'Unknown error')+' · Attendance Correction SQL అమలైందో చూడండి.'); }
+    finally { setAttendanceCorrectionBusy(false); }
   }
 
   async function submitCorrectionRequest(e) {
@@ -4431,8 +4485,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         </div>:<div style={{overflowX:'auto'}}>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(120px,1fr))',gap:9,marginBottom:12}}>{[['Total Records',null],['Present','present'],['Half Day','half_day'],['Absent','absent'],['Weekly Off','week_off']].map(([label,key])=><div key={label} style={{background:'#f4f7fb',borderRadius:10,padding:11}}><small style={{color:'#667085'}}>{label}</small><b style={{display:'block',fontSize:21}}>{key?employeeAttendanceSalary.attendance.filter(x=>x.attendance_status===key).length:employeeAttendanceSalary.attendance.length}</b></div>)}</div>
           <div style={{padding:'10px 12px',marginBottom:10,border:'1px solid #cbdcf3',borderRadius:10,background:'#f8fbff',fontSize:12,color:'#24456f'}}><b>పూర్తి Attendance History</b><div style={{marginTop:4}}>పాత తేదీల రికార్డులు కూడా చూపబడతాయి. మొత్తం {employeeAttendanceSalary.attendance.length} రికార్డులు · తాజా తేదీ పైభాగంలో ఉంటాయి.</div>{employeeAttendanceSalary.attendance.length>0&&<div style={{marginTop:3}}>Record Range: {new Date(String(employeeAttendanceSalary.attendance[employeeAttendanceSalary.attendance.length-1].attendance_date)+'T00:00:00').toLocaleDateString('en-IN')} నుండి {new Date(String(employeeAttendanceSalary.attendance[0].attendance_date)+'T00:00:00').toLocaleDateString('en-IN')} వరకు</div>}</div>
-          <table style={{width:'100%',borderCollapse:'collapse',fontSize:13,minWidth:760}}><thead><tr style={{background:'#edf3fb',textAlign:'left'}}>{['Date','Status','Check-In','Check-Out','Late Minutes','Approved LOP','Remarks'].map(x=><th key={x} style={{padding:9,whiteSpace:'nowrap'}}>{x}</th>)}</tr></thead><tbody>{employeeAttendanceSalary.attendance.map(row=><tr key={row.id} style={{borderBottom:'1px solid #e8edf4'}}><td style={{padding:9,whiteSpace:'nowrap'}}>{row.attendance_date?new Date(String(row.attendance_date)+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):'—'}</td><td style={{padding:9}}>{String(row.attendance_status||'').replaceAll('_',' ').toUpperCase()}</td><td style={{padding:9,whiteSpace:'nowrap'}}><b style={{color:row.check_in_at?'#16803c':'#667085'}}>{row.check_in_at?new Date(row.check_in_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'—'}</b>{row.check_in_verified&&<small style={{display:'block',color:'#16803c'}}>GPS + Selfie ✓</small>}</td><td style={{padding:9,whiteSpace:'nowrap'}}><b style={{color:row.check_out_at?'#16803c':'#667085'}}>{row.check_out_at?new Date(row.check_out_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'—'}</b>{row.check_out_verified&&<small style={{display:'block',color:'#16803c'}}>GPS + Selfie ✓</small>}</td><td style={{padding:9}}>{row.late_minutes||0}</td><td style={{padding:9}}>{row.approved_lop?'Yes':'No'}</td><td style={{padding:9}}>{row.remarks||'—'}</td></tr>)}{!employeeAttendanceSalary.attendance.length&&<tr><td colSpan={7} style={{padding:18,textAlign:'center',color:'#667085'}}>ఈ Employee IDకి Attendance రికార్డులు అందుబాటులో లేవు. Refresh History నొక్కండి. ఇంకా కనిపించకపోతే Adminలో ఉన్న Employee IDతో ఈ Login Profile సరిపోతుందో తనిఖీ చేయాలి.</td></tr>}</tbody></table>
+          <table style={{width:'100%',borderCollapse:'collapse',fontSize:13,minWidth:760}}><thead><tr style={{background:'#edf3fb',textAlign:'left'}}>{['Date','Status','Check-In','Check-Out','Late Minutes','Approved LOP','Remarks','Correction'].map(x=><th key={x} style={{padding:9,whiteSpace:'nowrap'}}>{x}</th>)}</tr></thead><tbody>{employeeAttendanceSalary.attendance.map(row=><tr key={row.id} style={{borderBottom:'1px solid #e8edf4'}}><td style={{padding:9,whiteSpace:'nowrap'}}>{row.attendance_date?new Date(String(row.attendance_date)+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):'—'}</td><td style={{padding:9}}>{String(row.attendance_status||'').replaceAll('_',' ').toUpperCase()}</td><td style={{padding:9,whiteSpace:'nowrap'}}><b style={{color:row.check_in_at?'#16803c':'#667085'}}>{row.check_in_at?new Date(row.check_in_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'—'}</b>{row.check_in_verified&&<small style={{display:'block',color:'#16803c'}}>GPS + Selfie ✓</small>}</td><td style={{padding:9,whiteSpace:'nowrap'}}><b style={{color:row.check_out_at?'#16803c':'#667085'}}>{row.check_out_at?new Date(row.check_out_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'—'}</b>{row.check_out_verified&&<small style={{display:'block',color:'#16803c'}}>GPS + Selfie ✓</small>}</td><td style={{padding:9}}>{row.late_minutes||0}</td><td style={{padding:9}}>{row.approved_lop?'Yes':'No'}</td><td style={{padding:9}}>{row.remarks||'—'}</td><td style={{padding:9,whiteSpace:'nowrap'}}><div style={{display:'flex',gap:5,flexWrap:'wrap'}}><button type="button" onClick={()=>openAttendanceCorrection(row,'check_in_at')} style={{...btn,padding:'6px 8px',fontSize:11,background:'#6d3cc3'}}>Check-In</button><button type="button" onClick={()=>openAttendanceCorrection(row,'check_out_at')} style={{...btn,padding:'6px 8px',fontSize:11,background:'#6d3cc3'}}>Check-Out</button></div></td></tr>)}{!employeeAttendanceSalary.attendance.length&&<tr><td colSpan={8} style={{padding:18,textAlign:'center',color:'#667085'}}>ఈ Employee IDకి Attendance రికార్డులు అందుబాటులో లేవు. Refresh History నొక్కండి. ఇంకా కనిపించకపోతే Adminలో ఉన్న Employee IDతో ఈ Login Profile సరిపోతుందో తనిఖీ చేయాలి.</td></tr>}</tbody></table>
           <p style={{fontSize:12,color:'#667085'}}>Attendance నమోదు / సవరణ Admin ద్వారా జరుగుతుంది. ఉద్యోగి తన వివరాలను మాత్రమే చూడగలరు.</p>
+          <section style={{marginTop:16,padding:13,border:'1px solid #d9dff0',borderRadius:12,background:'#fbfcff'}}>
+            <div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center',flexWrap:'wrap'}}><b style={{color:'#17366f'}}>నా Attendance Correction Requests</b><button type="button" onClick={refreshAttendanceCorrectionRequests} style={{...btn,padding:'7px 10px'}}>Refresh</button></div>
+            {attendanceCorrectionRequests.map(r=><article key={r.id} style={{background:'#fff',border:'1px solid #e5eaf2',borderRadius:9,padding:10,marginTop:8,fontSize:12}}><div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><b>{r.attendance_date} · {r.field_name==='check_in_at'?'Check-In':'Check-Out'}</b><b style={{color:r.status==='approved'?'#16803c':r.status==='rejected'?'#b42318':'#a15c00'}}>{String(r.status).toUpperCase()}</b></div><div style={{marginTop:5}}>Before: {r.old_value?new Date(r.old_value).toLocaleString('en-IN'):'Not recorded'} → Requested: {r.requested_value?new Date(r.requested_value).toLocaleString('en-IN'):'Punch తొలగించాలి'}</div><div>Reason: {r.reason}</div>{r.admin_note&&<div>Admin Note: {r.admin_note}</div>}</article>)}
+            {!attendanceCorrectionRequests.length&&<p style={{fontSize:12,color:'#667085'}}>ఇంకా Attendance Correction Requests లేవు.</p>}
+          </section>
         </div>}
       </section>}
       {active==='notifications' && <section style={{...panel,padding:20}}><div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><h3 style={{marginTop:0}}>♧ Notifications & App Updates</h3><button type="button" onClick={loadEmployeeComms} style={btn}>Refresh</button></div><p style={{fontSize:12,color:'#667085'}}>గత 30 రోజుల Notifications మాత్రమే చూపబడతాయి.</p>{employeeNotifications.map(n=><article key={n.id} style={{border:'1px solid #e5eaf2',borderRadius:10,padding:12,marginTop:9}}><b>{n.title}</b><p style={{whiteSpace:'pre-wrap',fontSize:13,margin:'6px 0'}}>{n.message}</p><small style={{color:'#667085'}}>{new Date(n.created_at).toLocaleString('en-IN')}</small></article>)}{!employeeNotifications.length&&<p style={{color:'#667085'}}>Notifications లేవు.</p>}</section>}
@@ -4440,6 +4499,20 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       {busy && <p style={{color:'#667085'}}>దయచేసి వేచి ఉండండి…</p>}
           </main>
       {selectedSaleForDetails && <div role='dialog' aria-modal='true' aria-label='Sale Details' onClick={()=>setSelectedSaleForDetails(null)} style={{position:'fixed',inset:0,zIndex:9998,background:'#07152dcc',display:'flex',alignItems:'center',justifyContent:'center',padding:14}}><section onClick={e=>e.stopPropagation()} style={{width:'min(760px,100%)',maxHeight:'90vh',overflowY:'auto',background:'#fff',borderRadius:18,padding:20,boxShadow:'0 20px 70px #0006'}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10}}><div><div style={{fontSize:11,fontWeight:800,color:'#a87922'}}>DIGI KART DIGITALS · SALE REPORT</div><h3 style={{margin:'5px 0'}}>Sale Details · {selectedSaleForDetails.sale_code}</h3></div><button type='button' onClick={()=>setSelectedSaleForDetails(null)} style={{border:0,background:'#eef2f7',borderRadius:9,padding:'8px 12px',fontSize:20}}>×</button></div>{(()=>{const sale=selectedSaleForDetails;const c=Array.isArray(sale.customer)?sale.customer[0]:sale.customer||{};const approval=saleApprovalState(sale);return <><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:9,marginTop:12}}>{[['Customer',c.full_name||'—'],['Mobile',c.mobile_number||'—'],['Sale Date',sale.sale_date||sale.created_at?.slice(0,10)||'—'],['Sale Status',sale.status||'—'],['Sale Closer',sale.sale_closer_id||'—'],['Incentive Approval',approval==='pending'?'Pending Approval':approval==='approved'?'Approved — Employee Edit Locked':approval==='unknown'?'Status unavailable — Contact Admin':'Not editable — Contact Admin']].map(([k,v])=><div key={k} style={{background:'#f6f8fc',borderRadius:10,padding:11}}><small style={{color:'#667085'}}>{k}</small><div style={{fontWeight:750,marginTop:4,overflowWrap:'anywhere'}}>{v}</div></div>)}</div><h4 style={{margin:'18px 0 8px'}}>Products / Sale Items ({(sale.items||[]).length})</h4>{(sale.items||[]).map((it,i)=><article key={it.id||i} style={{border:'1px solid #e4eaf3',borderRadius:10,padding:12,marginTop:8}}><b>{it.product_name||it.product_category||'Product'} · {it.brand||''} {it.model||''}</b><div style={{fontSize:13,color:'#475467',marginTop:5}}>Qty: {it.quantity||1} · Unit Price: ₹{Number(it.unit_price||0).toLocaleString('en-IN')} · Line Amount: ₹{Number(it.line_amount??(Number(it.unit_price||0)*Number(it.quantity||1))).toLocaleString('en-IN')}</div><div style={{fontSize:12,color:'#667085',marginTop:5}}>Installation: {it.installation_required?'Yes':'No'} · Exchange: {it.exchange_required?'Yes':'No'} · WiFi: {it.wifi_required?'Yes':'No'}</div>{it.remarks&&<div style={{fontSize:12,marginTop:5}}>Remarks: {it.remarks}</div>}</article>)}{sale.remarks&&<p style={{fontSize:13,whiteSpace:'pre-wrap'}}>Sale Remarks: {sale.remarks}</p>}<div style={{display:'flex',gap:9,flexWrap:'wrap',marginTop:16}}>{approval==='pending'?<button type='button' onClick={()=>{setCorrectionDraft({module:'sales',record_ref:sale.sale_code||sale.id,field_name:'',old_value:'',new_value:'',reason:''});setSelectedSaleForDetails(null);setCorrectionOpen(true);}} style={{...btn,background:'#6d3cc3'}}>Request Sale Correction</button>:<div style={{fontSize:12,color:'#80520a',background:'#fff7e8',padding:11,borderRadius:9}}>Employee Correction Request అందుబాటులో లేదు. Incentive Approval స్థితి Pending అని నిర్ధారించిన తర్వాత మాత్రమే Request పంపవచ్చు. Approved Sale మార్పులు Admin ద్వారానే చేయాలి.</div>}</div></>})()}</section></div>}
+      {attendanceCorrectionOpen && <div role="dialog" aria-modal="true" aria-label="Attendance Correction Request" onClick={()=>setAttendanceCorrectionOpen(false)} style={{position:'fixed',inset:0,zIndex:10002,background:'#07152dcc',display:'flex',alignItems:'center',justifyContent:'center',padding:14}}>
+        <section onClick={e=>e.stopPropagation()} style={{width:'min(520px,100%)',maxHeight:'90vh',overflowY:'auto',background:'#fff',borderRadius:16,padding:18,boxShadow:'0 20px 70px #0006'}}>
+          <h3 style={{margin:'0 0 6px',color:'#17366f'}}>Attendance Punch Correction</h3><p style={{fontSize:12,color:'#667085'}}>తప్పుగా నమోదైన Punch సమయాన్ని సరిచేయడానికి Admin‌కు Request పంపండి. Admin Approval వరకు అసలు రికార్డు మారదు.</p>
+          <form onSubmit={submitAttendanceCorrectionRequest} style={{display:'grid',gap:10}}>
+            <div style={{fontSize:13}}><b>Date:</b> {attendanceCorrectionDraft.attendance_date} · <b>Field:</b> {attendanceCorrectionDraft.field_name==='check_in_at'?'Check-In':'Check-Out'}</div>
+            <label style={{fontSize:12,fontWeight:700}}>ప్రస్తుత సమయం</label><div style={{padding:10,background:'#f4f6fa',borderRadius:8,fontSize:13}}>{attendanceCorrectionDraft.old_value?new Date(attendanceCorrectionDraft.old_value).toLocaleString('en-IN'):'Punch నమోదు కాలేదు'}</div>
+            <label style={{fontSize:12,fontWeight:700}}>సరైన సమయం *</label><input required={!attendanceCorrectionRemovePunch} disabled={attendanceCorrectionRemovePunch} type="datetime-local" value={attendanceCorrectionDraft.new_value} onChange={e=>setAttendanceCorrectionDraft(v=>({...v,new_value:e.target.value}))} style={{width:'100%',padding:11,border:'1px solid #cbd5e1',borderRadius:8,boxSizing:'border-box',opacity:attendanceCorrectionRemovePunch?0.5:1}}/>
+            <label style={{display:'flex',gap:8,alignItems:'center',fontSize:13,color:'#9b2c2c'}}><input type="checkbox" checked={attendanceCorrectionRemovePunch} onChange={e=>setAttendanceCorrectionRemovePunch(e.target.checked)}/> పొరపాటున పడిన ఈ Punch‌ను తొలగించాలి (Admin Approval అవసరం)</label>
+            <label style={{fontSize:12,fontWeight:700}}>Correction కారణం *</label><textarea required maxLength={1000} rows={3} value={attendanceCorrectionDraft.reason} onChange={e=>setAttendanceCorrectionDraft(v=>({...v,reason:e.target.value}))} placeholder="ఉదా: పొరపాటున Check-Out బటన్ నొక్కాను" style={{width:'100%',padding:10,border:'1px solid #cbd5e1',borderRadius:8,boxSizing:'border-box'}}/>
+            {attendanceCorrectionNotice&&<p role="status" style={{fontSize:12,color:attendanceCorrectionNotice.startsWith('✓')?'#16803c':'#b42318'}}>{attendanceCorrectionNotice}</p>}
+            <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button disabled={attendanceCorrectionBusy} style={{...btn,background:'#6d3cc3'}}>{attendanceCorrectionBusy?'Sending…':'Send to Admin'}</button><button type="button" onClick={()=>setAttendanceCorrectionOpen(false)} style={{...btn,background:'#667085'}}>Cancel</button></div>
+          </form>
+        </section>
+      </div>}
       {correctionOpen && <div role="dialog" aria-modal="true" aria-label="Global Correction Request" onClick={()=>setCorrectionOpen(false)} style={{position:'fixed',inset:0,zIndex:10000,background:'#07152dcc',display:'flex',alignItems:'center',justifyContent:'center',padding:14}}>
         <section onClick={e=>e.stopPropagation()} style={{width:'min(680px,100%)',maxHeight:'90vh',overflowY:'auto',background:'#fff',borderRadius:18,padding:20,boxShadow:'0 20px 70px #0006'}}>
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10}}><div><div style={{fontSize:11,fontWeight:800,color:'#a87922',letterSpacing:1}}>DIGI KART DIGITALS · GLOBAL CONTROL</div><h3 style={{margin:'5px 0'}}>Request a Correction</h3><p style={{margin:0,fontSize:12,color:'#667085'}}>అన్ని Modulesలోని తప్పు వివరాల సవరణ కోసం Admin‌కు Request పంపండి.</p></div><button type="button" onClick={()=>setCorrectionOpen(false)} style={{border:0,background:'#eef2f7',borderRadius:9,padding:'8px 12px',fontSize:20}}>×</button></div>
@@ -4533,8 +4606,12 @@ function AdminCorrectionInbox({ onClose }) {
   const [loading, setLoading] = useState(false);
   const [noteDrafts, setNoteDrafts] = useState({});
   const [error, setError] = useState('');
+  const [attendanceRows, setAttendanceRows] = useState([]);
+  const [attendanceNotes, setAttendanceNotes] = useState({});
   async function refresh() {
     setLoading(true); setError('');
+    const attendanceResult = await supabase.from('attendance_correction_requests').select('id,attendance_record_id,attendance_date,field_name,old_value,requested_value,reason,status,admin_note,created_at,employee:employees(full_name,employee_code)').order('created_at',{ascending:false}).limit(300);
+    if (attendanceResult.error) setError('Attendance Requests: '+attendanceResult.error.message); else setAttendanceRows(attendanceResult.data || []);
     const { data, error } = await supabase.from('correction_requests')
       .select('id,module,record_ref,field_name,old_value,new_value,reason,status,admin_note,requested_by,created_at')
       .order('created_at',{ascending:false}).limit(300);
@@ -4552,11 +4629,30 @@ function AdminCorrectionInbox({ onClose }) {
     if (error) setError(error.message);
     await refresh();
   }
+  async function decideAttendance(row, decision) {
+    const note = String(attendanceNotes[row.id] || '').trim();
+    if (decision === 'rejected' && !note) { setError('Reject చేయడానికి కారణం తప్పనిసరి.'); return; }
+    setLoading(true); setError('');
+    const {error} = await supabase.rpc('admin_decide_attendance_correction',{p_request_id:row.id,p_decision:decision,p_admin_note:note||null});
+    if (error) setError(error.message);
+    await refresh();
+  }
   return <div style={{position:'fixed',inset:0,zIndex:100001,background:'#07152de8',display:'flex',justifyContent:'center',alignItems:'center',padding:12}}>
     <section style={{width:'min(1000px,100%)',maxHeight:'92vh',overflow:'auto',background:'#f7f9fd',borderRadius:16,padding:18}}>
       <div style={{display:'flex',justifyContent:'space-between',gap:10,alignItems:'center',flexWrap:'wrap'}}><div><h2 style={{margin:0,color:'#102d61'}}>Global Correction Center</h2><p style={{margin:'5px 0',fontSize:13,color:'#667085'}}>All Modules · Before / After · Approval History</p></div><div style={{display:'flex',gap:8}}><button onClick={refresh} style={{padding:9}}>Refresh</button><button onClick={onClose} style={{padding:9}}>Close</button></div></div>
       {error&&<p style={{background:'#fff0f0',color:'#a12626',padding:10,borderRadius:8}}>{error}</p>}
       {loading&&<p>Loading...</p>}
+      <section style={{marginTop:14,padding:13,border:'1px solid #d7c9f5',borderRadius:12,background:'#faf8ff'}}>
+        <h3 style={{margin:'0 0 8px',color:'#55349a'}}>Attendance Punch Corrections ({attendanceRows.filter(x=>x.status==='pending').length} Pending)</h3>
+        {attendanceRows.map(r=><article key={r.id} style={{background:'#fff',border:'1px solid #e5e0f1',borderRadius:10,padding:12,marginTop:8}}>
+          <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><b>{r.employee?.full_name||'Employee'} ({r.employee?.employee_code||'—'}) · {r.attendance_date} · {r.field_name==='check_in_at'?'Check-In':'Check-Out'}</b><b style={{color:r.status==='approved'?'#16803c':r.status==='rejected'?'#b42318':'#a15c00'}}>{String(r.status).toUpperCase()}</b></div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:8,marginTop:8}}><div style={{padding:9,background:'#fff2f0',borderRadius:8}}><b>Before</b><div>{r.old_value?new Date(r.old_value).toLocaleString('en-IN'):'Not recorded'}</div></div><div style={{padding:9,background:'#eefaf2',borderRadius:8}}><b>Requested Time</b><div>{r.requested_value?new Date(r.requested_value).toLocaleString('en-IN'):'REMOVE PUNCH (clear time)'}</div></div></div>
+          <p style={{fontSize:13,margin:'8px 0'}}>Reason: {r.reason}</p><small style={{color:'#667085'}}>Requested: {new Date(r.created_at).toLocaleString('en-IN')}</small>
+          {r.admin_note&&<p style={{fontSize:12}}>Admin Note: {r.admin_note}</p>}
+          {r.status==='pending'&&<><textarea rows={2} value={attendanceNotes[r.id]||''} onChange={e=>setAttendanceNotes(v=>({...v,[r.id]:e.target.value}))} placeholder="Admin note / Reject reason" style={{width:'100%',marginTop:8,padding:9,border:'1px solid #ccd4e0',borderRadius:8,boxSizing:'border-box'}}/><div style={{display:'flex',gap:8,marginTop:8}}><button disabled={loading} onClick={()=>decideAttendance(r,'approved')} style={{background:'#16803c',color:'#fff',border:0,borderRadius:8,padding:'9px 13px'}}>Approve & Apply Time</button><button disabled={loading} onClick={()=>decideAttendance(r,'rejected')} style={{background:'#b42318',color:'#fff',border:0,borderRadius:8,padding:'9px 13px'}}>Reject</button></div></>}
+        </article>)}
+        {!attendanceRows.length&&<p style={{fontSize:12,color:'#667085'}}>Attendance Punch Correction Requests లేవు.</p>}
+      </section>
       {rows.map(r=><article key={r.id} style={{background:'#fff',border:'1px solid #e2e8f0',borderRadius:12,padding:14,marginTop:10}}>
         <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><b>{String(r.module).toUpperCase()} · {r.record_ref} · {r.field_name}</b><b style={{color:r.status==='approved'?'#16803c':r.status==='rejected'?'#b42318':'#a15c00'}}>{String(r.status).toUpperCase()}</b></div>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:8,marginTop:10}}><div style={{background:'#fff4f1',padding:10,borderRadius:8}}><b>Before</b><p style={{whiteSpace:'pre-wrap',margin:'5px 0'}}>{r.old_value||'—'}</p></div><div style={{background:'#effaf3',padding:10,borderRadius:8}}><b>Requested After</b><p style={{whiteSpace:'pre-wrap',margin:'5px 0'}}>{r.new_value}</p></div></div>
@@ -4565,7 +4661,7 @@ function AdminCorrectionInbox({ onClose }) {
         {r.status==='pending'&&<><textarea value={noteDrafts[r.id]||''} onChange={e=>setNoteDrafts(v=>({...v,[r.id]:e.target.value}))} placeholder="Admin note / rejection reason" rows={2} style={{width:'100%',marginTop:9,padding:9,border:'1px solid #ccd4e0',borderRadius:8,boxSizing:'border-box'}}/><div style={{display:'flex',gap:8,marginTop:8}}><button onClick={()=>decide(r,'approved')} style={{background:'#16803c',color:'#fff',border:0,borderRadius:8,padding:'9px 13px'}}>Approve</button><button onClick={()=>decide(r,'rejected')} style={{background:'#b42318',color:'#fff',border:0,borderRadius:8,padding:'9px 13px'}}>Reject</button></div></>}
       </article>)}
       {!loading&&!rows.length&&<p>No correction requests found.</p>}
-      <p style={{fontSize:11,color:'#8a94a6'}}>Approval records the decision. It does not automatically modify the source record in this first release; approved corrections must be applied using the module's authorized edit workflow.</p>
+      <p style={{fontSize:11,color:'#8a94a6'}}>Attendance Correction కోసం Approve & Apply Time నొక్కితే Punch సమయం RPC ద్వారా Audit Logతో కలిపి మారుతుంది. ఇతర Modules‌కు సాధారణ Approval మాత్రమే వర్తిస్తుంది.</p>
     </section>
   </div>;
 }
