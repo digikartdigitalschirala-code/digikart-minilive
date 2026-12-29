@@ -2301,4 +2301,22 @@
  window.addEventListener('message',event=>{if(event.origin!==window.location.origin)return;const m=event.data||{};if(m.type!=='DK_ADMIN_IMPORT_EXISTING_CUSTOMERS_RESULT')return;importing=false;importBtn.disabled=false;if(!m.success){status.textContent='Import విఫలమైంది: '+(m.error||'Unknown error');return;}const d=m.data||{};status.textContent=`Import పూర్తయింది · కొత్తవి: ${d.inserted||0} · ఇప్పటికే ఉన్నవి: ${d.matched||0} · Duplicate review: ${d.duplicate_conflicts||0} · Invalid/Skipped: ${d.skipped||0}`+(Array.isArray(d.conflicts)&&d.conflicts.length?' · Duplicate Numbers: '+d.conflicts.slice(0,20).join(', '):'');preparedRows=[];preview.textContent='Import పూర్తయింది. మళ్లీ Import చేయాలంటే Preview Excel క్లిక్ చేయండి.';});
 })();
 </script>
+
+<script>
+/* Admin form draft safety: preserve unfinished text/select/checkbox values across iframe refreshes.
+   File inputs and password fields are deliberately excluded. A real form reset clears only that form's draft. */
+(function(){
+  const PREFIX='dk_admin_form_draft_v1:';
+  const safeId=form=>form.id||form.getAttribute('data-dk-draft-id');
+  const key=form=>PREFIX+safeId(form);
+  const controls=form=>Array.from(form.elements||[]).filter(el=>el.name||el.id);
+  const read=form=>{const out={};controls(form).forEach(el=>{if(el.disabled||el.type==='file'||el.type==='password'||el.type==='submit'||el.type==='button'||el.type==='reset')return;const k=el.name||el.id;if(el.type==='checkbox'||el.type==='radio'){if(el.type==='radio'){if(el.checked)out[k]=el.value;}else out[k]=el.checked;}else if(el.tagName==='SELECT'&&el.multiple){out[k]=Array.from(el.selectedOptions).map(o=>o.value);}else out[k]=el.value;});return out;};
+  const save=form=>{const id=safeId(form);if(!id)return;try{localStorage.setItem(key(form),JSON.stringify(read(form)));}catch(e){}};
+  const restore=form=>{const id=safeId(form);if(!id)return;let data;try{data=JSON.parse(localStorage.getItem(key(form))||'null');}catch(e){return;}if(!data||typeof data!=='object')return;controls(form).forEach(el=>{if(el.disabled||el.type==='file'||el.type==='password'||el.type==='submit'||el.type==='button'||el.type==='reset')return;const k=el.name||el.id;if(!Object.prototype.hasOwnProperty.call(data,k))return;const v=data[k];if(el.type==='checkbox')el.checked=!!v;else if(el.type==='radio')el.checked=String(el.value)===String(v);else if(el.tagName==='SELECT'&&el.multiple&&Array.isArray(v))Array.from(el.options).forEach(o=>o.selected=v.includes(o.value));else if(typeof v==='string'||typeof v==='number')el.value=String(v);});};
+  const init=()=>{document.querySelectorAll('form').forEach(form=>{if(!safeId(form))return;restore(form);if(form.dataset.dkDraftBound==='1')return;form.dataset.dkDraftBound='1';form.addEventListener('input',()=>save(form));form.addEventListener('change',()=>save(form));form.addEventListener('reset',()=>{try{localStorage.removeItem(key(form));}catch(e){}});});};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+  // Forms inside employee/admin modals may be added after initial page load.
+  const observer=new MutationObserver(()=>init());observer.observe(document.documentElement,{childList:true,subtree:true});
+})();
+</script>
 </body></html>
