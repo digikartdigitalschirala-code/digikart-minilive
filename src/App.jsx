@@ -184,7 +184,21 @@ function ExistingCustomerClaimPanel({ onClaimed }) {
   </section>;
 }
 
+
+// Persist unfinished employee entry drafts across refresh/navigation. Server records are never cached here.
+function usePersistentEmployeeDraft(key, initialValue) {
+  const [value, setValue] = useState(() => {
+    try { const saved = window.localStorage.getItem(key); return saved == null ? initialValue : JSON.parse(saved); }
+    catch { return initialValue; }
+  });
+  useEffect(() => {
+    try { window.localStorage.setItem(key, JSON.stringify(value)); } catch {}
+  }, [key, value]);
+  return [value, setValue];
+}
+
 function EmployeeWorkspace({ profile, permissions, onLogout }) {
+  const employeeDraftPrefix = `dk_employee_draft_${profile?.id || profile?.employee_code || 'employee'}`;
   const [currentTime, setCurrentTime] = useState(() => new Date());
   useEffect(() => {
     const clockTimer = window.setInterval(() => setCurrentTime(new Date()), 30000);
@@ -222,11 +236,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [contactAttemptProofs, setContactAttemptProofs] = useState([]);
   const [attemptProofFiles, setAttemptProofFiles] = useState({});
   const [interactionDetails, setInteractionDetails] = useState([]);
-  const [attemptDrafts, setAttemptDrafts] = useState({});
+  const [attemptDrafts, setAttemptDrafts] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_attempts`, {});
   const [attemptValidationErrors, setAttemptValidationErrors] = useState({});
   const [attemptSaveSuccess, setAttemptSaveSuccess] = useState({});
   const [editingAttempt, setEditingAttempt] = useState(null);
-  const [attemptEditDraft, setAttemptEditDraft] = useState({ method: 'call', result: '', notes: '' });
+  const [attemptEditDraft, setAttemptEditDraft] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_attempt_edit`, { method: 'call', result: '', notes: '' });
   const [expandedAttemptHistory, setExpandedAttemptHistory] = useState({});
   const [installations, setInstallations] = useState([]);
   const [installationSearch, setInstallationSearch] = useState('');
@@ -234,7 +248,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [installationFromDate, setInstallationFromDate] = useState('');
   const [installationToDate, setInstallationToDate] = useState('');
   const [expandedInstallationId, setExpandedInstallationId] = useState('');
-  const [installationServiceDrafts, setInstallationServiceDrafts] = useState({});
+  const [installationServiceDrafts, setInstallationServiceDrafts] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_installation_service`, {});
   const [serviceCenters, setServiceCenters] = useState([]);
   const [employeeOffers, setEmployeeOffers] = useState([]);
   const [employeeCatalogCategories, setEmployeeCatalogCategories] = useState([]);
@@ -266,11 +280,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [serviceComplaintSearch, setServiceComplaintSearch] = useState('');
   const [serviceComplaintStatus, setServiceComplaintStatus] = useState('all');
   const [serviceComplaintBusy, setServiceComplaintBusy] = useState(false);
-  const [serviceComplaintEditDrafts, setServiceComplaintEditDrafts] = useState({});
-  const [serviceFollowupEditDrafts, setServiceFollowupEditDrafts] = useState({});
+  const [serviceComplaintEditDrafts, setServiceComplaintEditDrafts] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_service_complaint_edit`, {});
+  const [serviceFollowupEditDrafts, setServiceFollowupEditDrafts] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_service_followup_edit`, {});
 
   const [exchanges, setExchanges] = useState([]);
-  const [exchangeFollowupDrafts, setExchangeFollowupDrafts] = useState({});
+  const [exchangeFollowupDrafts, setExchangeFollowupDrafts] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_exchange_followup`, {});
   const [exchangeSearch, setExchangeSearch] = useState('');
   const [exchangeStatusFilter, setExchangeStatusFilter] = useState('all');
   const [exchangeCategoryFilter, setExchangeCategoryFilter] = useState('all');
@@ -284,13 +298,13 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const saleSubmitLockRef = useRef(false); // Prevent repeated sale RPC calls from rapid/double clicks.
   const [correctionRequests, setCorrectionRequests] = useState([]);
   const [attendanceCorrectionRequests, setAttendanceCorrectionRequests] = useState([]);
-  const [attendanceCorrectionDraft, setAttendanceCorrectionDraft] = useState({attendance_id:'',attendance_date:'',field_name:'check_out_at',old_value:'',new_value:'',reason:''});
+  const [attendanceCorrectionDraft, setAttendanceCorrectionDraft] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_attendance_correction`, {attendance_id:'',attendance_date:'',field_name:'check_out_at',old_value:'',new_value:'',reason:''});
   const [attendanceCorrectionOpen, setAttendanceCorrectionOpen] = useState(false);
   const [attendanceCorrectionBusy, setAttendanceCorrectionBusy] = useState(false);
   const [attendanceCorrectionRemovePunch, setAttendanceCorrectionRemovePunch] = useState(false);
   const [attendanceCorrectionNotice, setAttendanceCorrectionNotice] = useState('');
   const [correctionOpen, setCorrectionOpen] = useState(false);
-  const [correctionDraft, setCorrectionDraft] = useState({module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
+  const [correctionDraft, setCorrectionDraft] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_correction`, {module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
   const [adminQueries, setAdminQueries] = useState([]);
   const [officialProducts, setOfficialProducts] = useState([]);
   const [officialProductsLoading, setOfficialProductsLoading] = useState(false);
