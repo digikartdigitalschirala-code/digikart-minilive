@@ -7,6 +7,42 @@ import "./App.css";
 const ADMIN_AUTH_ID = "bcc12aef-2827-471c-a0fe-4bab52377ec1";
 const ADMIN_EMAIL = "dkadmin1@digikart.local";
 
+// Device key storage: IndexedDB + persistent-storage request reduces accidental eviction.
+// It cannot survive an explicit Chrome "Clear site data"; that still requires Admin recovery.
+const DK_DEVICE_DB = 'digikart-device-identity-v1';
+const DK_DEVICE_STORE = 'identity';
+function dkIsApprovedBrowser() {
+  const ua = navigator.userAgent || '';
+  return /Chrome\/\d+/i.test(ua) && !/(Edg|Edge|OPR|Opera|SamsungBrowser|Firefox|FxiOS|CriOS)/i.test(ua);
+}
+function dkOpenDeviceDb() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) return reject(new Error('Device identity storage unavailable'));
+    const req = indexedDB.open(DK_DEVICE_DB, 1);
+    req.onupgradeneeded = () => { const db=req.result; if(!db.objectStoreNames.contains(DK_DEVICE_STORE)) db.createObjectStore(DK_DEVICE_STORE); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Device identity database unavailable'));
+  });
+}
+async function dkGetOrCreateDeviceKey() {
+  const db = await dkOpenDeviceDb();
+  try {
+    const existing = await new Promise((resolve,reject) => {
+      const tx=db.transaction(DK_DEVICE_STORE,'readonly'); const req=tx.objectStore(DK_DEVICE_STORE).get('registered-device-key');
+      req.onsuccess=()=>resolve(req.result || ''); req.onerror=()=>reject(req.error);
+    });
+    if (existing) return existing;
+    let key = '';
+    try { key = localStorage.getItem('dk_registered_device_key') || ''; } catch {}
+    if (!key) key = (crypto.randomUUID ? crypto.randomUUID() : `dk-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    await new Promise((resolve,reject) => {
+      const tx=db.transaction(DK_DEVICE_STORE,'readwrite'); tx.objectStore(DK_DEVICE_STORE).put(key,'registered-device-key');
+      tx.oncomplete=resolve; tx.onerror=()=>reject(tx.error);
+    });
+    try { localStorage.setItem('dk_registered_device_key',key); } catch {}
+    return key;
+  } finally { db.close(); }
+}
 const DK_GPS_QUEUE_DB = 'digikart-gps-queue-v1';
 const DK_GPS_QUEUE_STORE = 'points';
 function dkOpenGpsQueueDb() {
@@ -5134,14 +5170,22 @@ export default function App() {
         return;
       }
 
-      // Enforce one Admin-approved device per employee before loading the workspace.
+      // Digi Kart employee access is restricted to Google Chrome. This is a browser policy,
+      // not proof of physical-device identity.
+      if (!dkIsApprovedBrowser()) {
+        await supabase.auth.signOut();
+        if (!cancelled) setProfileState({ loading:false,admin:false,profile:null,permissions:{},rolePending:false,permissionWarning:false,error:'Digi Kart Employee App కోసం Google Chrome మాత్రమే ఉపయోగించండి. Chromeలో తిరిగి Login చేయండి.' });
+        return;
+      }
+      // Store the device key in IndexedDB and request persistent storage. This helps against
+      // automatic storage eviction, but explicit Chrome site-data clearing still removes it.
       let deviceKey = '';
       try {
-        deviceKey = localStorage.getItem('dk_registered_device_key') || '';
-        if (!deviceKey) { deviceKey = (crypto.randomUUID ? crypto.randomUUID() : `dk-${Date.now()}-${Math.random().toString(36).slice(2)}`); localStorage.setItem('dk_registered_device_key', deviceKey); }
+        if (navigator.storage?.persist) await navigator.storage.persist().catch(()=>false);
+        deviceKey = await dkGetOrCreateDeviceKey();
       } catch (_) { deviceKey = ''; }
-      if (!deviceKey) { await supabase.auth.signOut(); if (!cancelled) setProfileState({ loading:false,admin:false,profile:null,permissions:{},rolePending:false,permissionWarning:false,error:'ఈ Browserలో Device Registration నిల్వ చేయలేకపోయాం. Admin‌ను సంప్రదించండి.' }); return; }
-      const deviceLabel = `${navigator.platform || 'Device'} · ${navigator.userAgent.slice(0,100)}`;
+      if (!deviceKey) { await supabase.auth.signOut(); if (!cancelled) setProfileState({ loading:false,admin:false,profile:null,permissions:{},rolePending:false,permissionWarning:false,error:'Chromeలో Device Identity నిల్వ చేయలేకపోయాం. Chrome Storage అనుమతులు తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.' }); return; }
+      const deviceLabel = `Google Chrome · ${navigator.platform || 'Device'} · ${navigator.userAgent.slice(0,80)}`;
       const { data: deviceResult, error: deviceError } = await supabase.rpc('employee_check_device_approval', { p_device_key: deviceKey, p_device_label: deviceLabel });
       if (cancelled) return;
       if (deviceError || !deviceResult || deviceResult.status !== 'approved') {
