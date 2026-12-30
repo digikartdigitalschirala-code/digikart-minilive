@@ -4625,7 +4625,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
 }
 
 
-function AdminCustomerMaster({ onClose }) {
+function AdminCustomerMaster({ onClose, customerId = null }) {
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -4636,6 +4636,25 @@ function AdminCustomerMaster({ onClose }) {
   const [error, setError] = useState('');
   const immutableFields = new Set(['id','created_at','updated_at','created_by','created_by_employee_id','lead_owner_id','original_lead_owner_id','owner_id','photo_path']);
   const editableEntries = Object.entries(draft).filter(([key,value]) => !immutableFields.has(key) && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'));
+  useEffect(() => {
+    if (!customerId) return;
+    let active = true;
+    setLoading(true); setError(''); setMessage('');
+    (async () => {
+      try {
+        const { data, error: queryError } = await supabase.from('customers').select('*').eq('id', customerId).single();
+        if (queryError) throw queryError;
+        if (!active) return;
+        setRows([data]);
+        setSelected(data);
+        const values = {};
+        Object.entries(data || {}).forEach(([key,value]) => { if (!immutableFields.has(key) && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')) values[key] = value; });
+        setDraft(values);
+      } catch (e) { if (active) setError(e?.message || 'Customer వివరాలు లోడ్ కాలేదు.'); }
+      finally { if (active) setLoading(false); }
+    })();
+    return () => { active = false; };
+  }, [customerId]);
 
   async function findCustomers(event) {
     event?.preventDefault?.();
@@ -4682,19 +4701,19 @@ function AdminCustomerMaster({ onClose }) {
       if (updateError) throw updateError;
       chooseCustomer(data);
       setRows(current => current.map(row => row.id === data.id ? data : row));
-      setMessage('✓ Customer Master వివరాలు Save అయ్యాయి. Lead Owner / Lead History మార్చలేదు.');
+      setMessage('✓ Customer వివరాలు Update అయ్యాయి. Lead Owner / Lead History మారలేదు.');
     } catch (e) { setError(e?.message || 'Customer వివరాలు Save కాలేదు.'); }
     finally { setSaving(false); }
   }
 
   return <div style={{position:'fixed',inset:0,zIndex:100020,background:'#071b49aa',display:'grid',placeItems:'center',padding:14}}>
     <section style={{background:'#fff',borderRadius:16,padding:20,width:'min(980px,98vw)',maxHeight:'92vh',overflow:'auto',boxShadow:'0 18px 60px #0004'}}>
-      <header style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><h2 style={{margin:'0 0 4px',color:'#17366f'}}>Customer Master Management</h2><div style={{fontSize:12,color:'#667085'}}>Admin Only · Customer వివరాల సవరణ</div></div><button type="button" onClick={onClose} style={{padding:'9px 14px'}}>Close</button></header>
+      <header style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><h2 style={{margin:'0 0 4px',color:'#17366f'}}>Customer Details · Master Management</h2><div style={{fontSize:12,color:'#667085'}}>Admin Only · Selected Customer వివరాలు · Customer ID / Lead Owner మార్చలేరు</div></div><button type="button" onClick={onClose} style={{padding:'9px 14px'}}>Close</button></header>
       <form onSubmit={findCustomers} style={{display:'flex',gap:8,marginTop:16,flexWrap:'wrap'}}><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Customer Name / Mobile Number" style={{flex:'1 1 260px',padding:12,border:'1px solid #cbd5e1',borderRadius:9}}/><button disabled={loading} type="submit" style={{background:'#174b91',color:'#fff',border:0,borderRadius:9,padding:'11px 18px',fontWeight:800}}>{loading?'Searching…':'Search Customer'}</button></form>
       {error&&<div role="alert" style={{marginTop:12,padding:11,background:'#fff1f2',color:'#b42318',borderRadius:8}}>{error}</div>}
       {message&&<div role="status" style={{marginTop:12,padding:11,background:'#ecfdf3',color:'#067647',borderRadius:8}}>{message}</div>}
       {rows.length>0&&<div style={{marginTop:14,display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:8}}>{rows.map(row=><button type="button" key={row.id} onClick={()=>chooseCustomer(row)} style={{textAlign:'left',padding:12,border:selected?.id===row.id?'2px solid #174b91':'1px solid #dce4ef',borderRadius:9,background:selected?.id===row.id?'#eff6ff':'#fff'}}><b>{row.full_name||'Name unavailable'}</b><div style={{fontSize:12,color:'#667085',marginTop:4}}>{row.mobile_number||'No Mobile'} · {row.address||'No Address'}</div></button>)}</div>}
-      {selected&&<div style={{marginTop:18,border:'1px solid #dce4ef',borderRadius:12,padding:14}}><h3 style={{margin:'0 0 12px',color:'#17366f'}}>Edit Customer Details</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:12}}>{editableEntries.map(([key,value])=><label key={key} style={{display:'grid',gap:5,fontSize:12,fontWeight:750,color:'#344054'}}><span>{key.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase())}</span>{typeof value==='boolean'?<input type="checkbox" checked={!!draft[key]} onChange={e=>setDraft(v=>({...v,[key]:e.target.checked}))}/>:<input value={draft[key]??''} onChange={e=>setDraft(v=>({...v,[key]:typeof value==='number'?(e.target.value===''?'':Number(e.target.value)):e.target.value}))} style={{padding:10,border:'1px solid #cbd5e1',borderRadius:8,minWidth:0}}/>}</label>)}</div><div style={{marginTop:14,display:'flex',gap:9,flexWrap:'wrap'}}><button type="button" disabled={saving} onClick={saveCustomer} style={{background:'#087e70',color:'#fff',border:0,borderRadius:9,padding:'11px 18px',fontWeight:800}}>{saving?'Saving…':'Save Customer Changes'}</button><span style={{fontSize:11,color:'#667085',alignSelf:'center'}}>Customer row మాత్రమే Update అవుతుంది. Original Lead Owner మారదు.</span></div></div>}
+      {selected&&<div style={{marginTop:18,border:'1px solid #dce4ef',borderRadius:12,padding:14}}><h3 style={{margin:'0 0 12px',color:'#17366f'}}>Customer Information · View / Edit</h3><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:12}}>{editableEntries.map(([key,value])=><label key={key} style={{display:'grid',gap:5,fontSize:12,fontWeight:750,color:'#344054'}}><span>{key.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase())}</span>{typeof value==='boolean'?<input type="checkbox" checked={!!draft[key]} onChange={e=>setDraft(v=>({...v,[key]:e.target.checked}))}/>:<input value={draft[key]??''} onChange={e=>setDraft(v=>({...v,[key]:typeof value==='number'?(e.target.value===''?'':Number(e.target.value)):e.target.value}))} style={{padding:10,border:'1px solid #cbd5e1',borderRadius:8,minWidth:0}}/>}</label>)}</div><div style={{marginTop:14,display:'flex',gap:9,flexWrap:'wrap'}}><button type="button" disabled={saving} onClick={saveCustomer} style={{background:'#087e70',color:'#fff',border:0,borderRadius:9,padding:'11px 18px',fontWeight:800}}>{saving?'Saving…':'Save Customer Changes'}</button><span style={{fontSize:11,color:'#667085',alignSelf:'center'}}>Customer row మాత్రమే Update అవుతుంది. Original Lead Owner మారదు.</span></div></div>}
     </section>
   </div>;
 }
@@ -5009,6 +5028,7 @@ export default function App() {
   const [adminCorrectionOpen, setAdminCorrectionOpen] = useState(false);
   const [adminDeviceApprovalsOpen, setAdminDeviceApprovalsOpen] = useState(false);
   const [adminCustomerMasterOpen, setAdminCustomerMasterOpen] = useState(false);
+  const [adminCustomerMasterTargetId, setAdminCustomerMasterTargetId] = useState(null);
   const [adminPermissionOpen, setAdminPermissionOpen] = useState(false);
   const [permissionTargetEmployeeId, setPermissionTargetEmployeeId] = useState('');
 
@@ -5109,7 +5129,7 @@ export default function App() {
       if (event.origin !== window.location.origin) return;
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
-      if(request.type==='DK_OPEN_CUSTOMER_MASTER_EDITOR' && profileState.admin){setAdminCustomerMasterOpen(true);return;}
+      if(request.type==='DK_OPEN_CUSTOMER_MASTER_EDITOR' && profileState.admin){setAdminCustomerMasterTargetId(request.customerId||null);setAdminCustomerMasterOpen(true);return;}
       const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_GET_INCENTIVE_LEAD_HISTORY','DK_REVIEW_CONTACT_ATTEMPT_PROOF','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_HR_SELFIE_HISTORY','DK_HR_CREATE_SELFIE_REQUEST','DK_HR_GPS_ROUTE_HISTORY','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_UPDATE_EMPLOYEE_HR_SETTINGS','DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_CUSTOMERS_MASTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_PRODUCT_CATEGORIES','DK_SAVE_PRODUCT_CATEGORY','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY','DK_ADMIN_IMPORT_EXISTING_CUSTOMERS'];
       if (!supported.includes(request.type)) return;
 
@@ -5686,7 +5706,18 @@ export default function App() {
       if (request.type === 'DK_LIST_CUSTOMERS_MASTER') {
         const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_LIST_CUSTOMERS_MASTER_RESULT',requestId:request.requestId,success,data:data||[],error:error||null},window.location.origin);
         if(!session||!profileState.admin){reply(false,[],'Admin అనుమతి అవసరం.');return;}
-        try { const {data,error}=await supabase.from('customers').select('*').order('created_at',{ascending:false}).limit(5000); if(error)throw error; reply(true,data||[],null); }
+        try {
+          const allRows=[]; const batchSize=1000; let offset=0;
+          while(true){
+            const {data,error}=await supabase.from('customers').select('*').order('created_at',{ascending:false}).range(offset,offset+batchSize-1);
+            if(error)throw error;
+            const batch=data||[]; allRows.push(...batch);
+            if(batch.length<batchSize)break;
+            offset+=batchSize;
+            if(offset>100000)throw new Error('Customer records 100,000 దాటాయి. Admin pagination అవసరం.');
+          }
+          reply(true,allRows,null);
+        }
         catch(error){reply(false,[],error.message||'Customers Load failed');} return;
       }
       if (request.type === 'DK_LIST_PRODUCTS') {
@@ -6237,7 +6268,7 @@ export default function App() {
         {adminQueryOpen && <AdminQueryInbox onClose={()=>setAdminQueryOpen(false)} />}
         {adminCorrectionOpen && <AdminCorrectionInbox onClose={()=>setAdminCorrectionOpen(false)} />}
         {adminDeviceApprovalsOpen && <AdminDeviceApprovals onClose={()=>setAdminDeviceApprovalsOpen(false)} />}
-        {adminCustomerMasterOpen && <AdminCustomerMaster onClose={()=>setAdminCustomerMasterOpen(false)} />}
+        {adminCustomerMasterOpen && <AdminCustomerMaster customerId={adminCustomerMasterTargetId} onClose={()=>{setAdminCustomerMasterOpen(false);setAdminCustomerMasterTargetId(null);}} />}
         {adminPermissionOpen && <AdminPermissionManager initialEmployeeId={permissionTargetEmployeeId} onClose={()=>{setAdminPermissionOpen(false);setPermissionTargetEmployeeId('');}} />}
       </>;
     }
