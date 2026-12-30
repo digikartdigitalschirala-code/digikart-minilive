@@ -1329,12 +1329,23 @@
   const SIDEBAR_GROUPS_KEY = 'dk_admin_sidebar_groups_v1';
   let sidebarGroups = [];
   let sidebarGroupAssignments = {};
+  let sidebarGroupsLoadedFromDatabase=false;
+  let sidebarGroupsSaveTimer=null;
   function readSidebarGroups(){
     try { const saved=JSON.parse(localStorage.getItem(SIDEBAR_GROUPS_KEY)||'{}'); sidebarGroups=Array.isArray(saved.groups)?saved.groups.filter(g=>g&&g.id&&g.name):[]; sidebarGroupAssignments=saved.assignments&&typeof saved.assignments==='object'?saved.assignments:{}; }
     catch { sidebarGroups=[]; sidebarGroupAssignments={}; }
   }
-  function persistSidebarGroups(){
-    try { localStorage.setItem(SIDEBAR_GROUPS_KEY,JSON.stringify({groups:sidebarGroups,assignments:sidebarGroupAssignments})); } catch(e) {}
+  function persistSidebarGroups(options={}){
+    const snapshot={groups:sidebarGroups,assignments:sidebarGroupAssignments};
+    try { localStorage.setItem(SIDEBAR_GROUPS_KEY,JSON.stringify(snapshot)); } catch(e) {}
+    if(options.database===false)return;
+    if(sidebarGroupsSaveTimer)clearTimeout(sidebarGroupsSaveTimer);
+    sidebarGroupsSaveTimer=setTimeout(()=>{
+      sidebarGroupsSaveTimer=null;
+      sendToApp('DK_SAVE_ADMIN_MENU_SETTINGS',{hidden_menu_keys:hiddenAdminMenuKeys.filter(key=>key!=='customers'),sidebar_groups:snapshot.groups,sidebar_group_assignments:snapshot.assignments});
+      const status=document.getElementById('menuSettingsStatus');
+      if(status)status.textContent='Sidebar Groups Database‌లో Save అవుతున్నాయి…';
+    },250);
   }
   function renderSidebarGroups(){
     const root=document.getElementById('sidebarGroupList');
@@ -1391,7 +1402,8 @@
   }
   function loadMenuSettings(){
     readSidebarGroups();
-    document.getElementById('menuSettingsStatus').textContent='Settings లోడ్ అవుతున్నాయి…';
+    sidebarGroupsLoadedFromDatabase=false;
+    document.getElementById('menuSettingsStatus').textContent='Cloud Database నుంచి Menu & Group Settings లోడ్ అవుతున్నాయి…';
     sendToApp('DK_GET_ADMIN_MENU_SETTINGS',{});
   }
   let menuSaveTimer=null;
@@ -1412,7 +1424,7 @@
     button.disabled=true;
     button.textContent='Saving…';
     setMenuSaveFeedback('మీ Menu Settings Database‌లో Save అవుతున్నాయి…',false);
-    hiddenAdminMenuKeys=hiddenAdminMenuKeys.filter(key=>key!=='customers');sendToApp('DK_SAVE_ADMIN_MENU_SETTINGS',{hidden_menu_keys:hiddenAdminMenuKeys});
+    hiddenAdminMenuKeys=hiddenAdminMenuKeys.filter(key=>key!=='customers');sendToApp('DK_SAVE_ADMIN_MENU_SETTINGS',{hidden_menu_keys:hiddenAdminMenuKeys,sidebar_groups:sidebarGroups,sidebar_group_assignments:sidebarGroupAssignments});
     menuSaveTimer=setTimeout(()=>{
       menuSaveTimer=null;
       button.disabled=false;
@@ -2238,7 +2250,21 @@
 
     if(m.type==='DK_DECIDE_INCENTIVE_RESULT'){document.getElementById('incentiveApprovalMessage').textContent=m.success?'✓ Decision Saved. Records refresh అవుతున్నాయి…':'Decision Save కాలేదు: '+(m.error||'Unknown error');if(m.success)requestPerformance();}
     if(m.type==='DK_GET_ADMIN_MENU_SETTINGS_RESULT'){
-      if(m.success){hiddenAdminMenuKeys=Array.isArray(m.data?.hidden_menu_keys)?m.data.hidden_menu_keys.filter(key=>key!=='customers'):[];renderMenuSettings();}
+      if(m.success){
+        hiddenAdminMenuKeys=Array.isArray(m.data?.hidden_menu_keys)?m.data.hidden_menu_keys.filter(key=>key!=='customers'):[];
+        const dbGroups=Array.isArray(m.data?.sidebar_groups)?m.data.sidebar_groups.filter(g=>g&&g.id&&g.name):[];
+        const dbAssignments=m.data?.sidebar_group_assignments&&typeof m.data.sidebar_group_assignments==='object'?m.data.sidebar_group_assignments:{};
+        const hasDbGroups=dbGroups.length>0||Object.keys(dbAssignments).length>0;
+        if(hasDbGroups){sidebarGroups=dbGroups;sidebarGroupAssignments=dbAssignments;persistSidebarGroups({database:false});sidebarGroupsLoadedFromDatabase=true;}
+        else {
+          // Migrate legacy groups from this browser's localStorage on the original device.
+          const hadLocalGroups=sidebarGroups.length>0||Object.keys(sidebarGroupAssignments).length>0;
+          if(hadLocalGroups){persistSidebarGroups();}
+          else {sidebarGroups=[];sidebarGroupAssignments={};persistSidebarGroups({database:false});}
+        }
+        renderMenuSettings();
+        if(!sidebarGroupsLoadedFromDatabase&&!sidebarGroups.length)document.getElementById('menuSettingsStatus').textContent='Cloud Settings Loaded · పాత కంప్యూటర్‌లో Groups ఉంటే అక్కడ ఒకసారి Login చేసి Menu Management తెరిచి Save చేయండి.';
+      }
       else document.getElementById('menuSettingsStatus').textContent='Load failed: '+(m.error||'Unknown error');
     }
     if(m.type==='DK_SAVE_ADMIN_MENU_SETTINGS_RESULT'){
@@ -2247,7 +2273,16 @@
       button.disabled=false;
       button.textContent='Save Menu Settings';
       setMenuSaveFeedback(m.success?'✓ Menu Settings Database‌లో Save అయ్యాయి. Refresh చేసి నిర్ధారించండి.':'Save కాలేదు: '+(m.error||'Unknown error'),!!m.success);
-      if(m.success){hiddenAdminMenuKeys=Array.isArray(m.data?.hidden_menu_keys)?m.data.hidden_menu_keys.filter(key=>key!=='customers'):hiddenAdminMenuKeys;renderMenuSettings();}
+      if(m.success){
+        hiddenAdminMenuKeys=Array.isArray(m.data?.hidden_menu_keys)?m.data.hidden_menu_keys.filter(key=>key!=='customers'):hiddenAdminMenuKeys;
+        if(Array.isArray(m.data?.sidebar_groups))sidebarGroups=m.data.sidebar_groups.filter(g=>g&&g.id&&g.name);
+        if(m.data?.sidebar_group_assignments&&typeof m.data.sidebar_group_assignments==='object')sidebarGroupAssignments=m.data.sidebar_group_assignments;
+        persistSidebarGroups({database:false});renderMenuSettings();
+      }
+    }
+    if(m.type==='DK_SAVE_ADMIN_MENU_SETTINGS_RESULT' && !document.getElementById('saveMenuSettings')?.disabled){
+      if(m.success){if(Array.isArray(m.data?.sidebar_groups))sidebarGroups=m.data.sidebar_groups;if(m.data?.sidebar_group_assignments&&typeof m.data.sidebar_group_assignments==='object')sidebarGroupAssignments=m.data.sidebar_group_assignments;persistSidebarGroups({database:false});renderSidebarGroups();const status=document.getElementById('menuSettingsStatus');if(status)status.textContent='✓ Menu & Sidebar Groups అన్ని కంప్యూటర్లకు Sync అయ్యాయి.';}
+      else {const status=document.getElementById('menuSettingsStatus');if(status)status.textContent='Group Save కాలేదు: '+(m.error||'Unknown error');}
     }
     if(m.type==='DK_LIST_PRODUCT_CATEGORIES_RESULT'){document.getElementById('productCategoryMessage').textContent=m.success?'Categories: '+(m.data||[]).length:'Category Load failed: '+(m.error||'Unknown');if(m.success)renderProductCategories(m.data||[]);}
     if(m.type==='DK_SAVE_PRODUCT_CATEGORY_RESULT'){document.getElementById('saveProductCategory').disabled=false;document.getElementById('productCategoryMessage').textContent=m.success?'✓ Category Save అయింది.':'Category Save కాలేదు: '+(m.error||'Unknown');if(m.success){resetProductCategoryForm();loadProductCategories();loadProductAdmin();}}
