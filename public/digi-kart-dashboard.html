@@ -1559,7 +1559,7 @@
       const c=Array.isArray(l.customer)?l.customer[0]:l.customer||{};
       const hay=[l.lead_code,l.id,c.full_name,c.mobile_number,l.product_category,l.product_brand_model].some(v=>String(v||'').toLowerCase().includes(q));
       const day=l.created_at?new Date(l.created_at).toISOString().slice(0,10):'';
-      return (!q||hay)&&(!status||String(l.status||'')===status)&&(!source||String(l.lead_source||'')===source)&&(!category||String(l.product_category||'')===category)&&(!owner||String(l.original_lead_owner_id||'')===owner)&&(!from||day>=from)&&(!to||day<=to);
+      return (!q||hay)&&(!status||String(l.status||'')===status)&&(!source||String(l.lead_source||'')===source)&&(!category||String(l.product_category||'')===category)&&(!owner||String(l.original_lead_owner_id||l.lead_owner_id||l.owner_id||'')===owner)&&(!from||day>=from)&&(!to||day<=to);
     });
     sel.innerHTML='<option value="">Lead ఎంచుకోండి ('+filtered.length+' / '+leadHistoryLeads.length+')</option>';
     filtered.forEach(l=>{const c=Array.isArray(l.customer)?l.customer[0]:l.customer||{};sel.add(new Option((l.lead_code||l.id)+' · '+(c.full_name||'Customer')+' · '+(c.mobile_number||'')+' · '+(l.status||''),l.id));});
@@ -1573,8 +1573,17 @@
     fill('leadHistorySourceFilter',unique('lead_source'),'All Sources');
     fill('leadHistoryCategoryFilter',unique('product_category'),'All Categories');
     const ownerEl=document.getElementById('leadHistoryOwnerFilter'),old=ownerEl.value;ownerEl.innerHTML='';ownerEl.add(new Option('All Owners',''));
-    const emps=new Map((performanceData?.employees||[]).map(e=>[e.id,e.full_name||e.employee_code||e.id]));
-    Array.from(new Set(leadHistoryLeads.map(l=>l.original_lead_owner_id).filter(Boolean))).forEach(id=>ownerEl.add(new Option(emps.get(id)||id,id)));
+    const emps=new Map((performanceData?.employees||[]).map(e=>[String(e.id),e.full_name||e.name||e.employee_name||e.employee_code||'']));
+    const ownerLabel=(lead,id)=>{
+      const relation=lead.original_lead_owner||lead.lead_owner||lead.owner||lead.employee||{};
+      const embedded=Array.isArray(relation)?relation[0]:relation;
+      const direct=lead.original_lead_owner_name||lead.lead_owner_name||lead.owner_name||lead.employee_name||
+        embedded?.full_name||embedded?.name||embedded?.employee_name||embedded?.employee_code;
+      return direct||emps.get(String(id))||'Employee name unavailable';
+    };
+    const owners=new Map();
+    leadHistoryLeads.forEach(l=>{const id=l.original_lead_owner_id||l.lead_owner_id||l.owner_id;if(id&&!owners.has(String(id)))owners.set(String(id),ownerLabel(l,id));});
+    Array.from(owners.entries()).sort((a,b)=>a[1].localeCompare(b[1])).forEach(([id,name])=>ownerEl.add(new Option(name,id)));
     if(Array.from(ownerEl.options).some(o=>o.value===old))ownerEl.value=old;
   }
 
