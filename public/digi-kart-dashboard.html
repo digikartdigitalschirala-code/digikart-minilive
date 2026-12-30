@@ -650,6 +650,14 @@
         <label>To Date<input type="date" id="gpsRouteTo"></label>
         <button class="as-btn" type="button" id="loadGpsRouteHistory">Load GPS History</button>
       </div>
+      <div class="employee-panel" style="margin-top:14px;border:1px solid #f2c879;background:#fffaf0">
+        <div class="employee-head"><div><h3>⚠ GPS Live Monitoring & Alerts</h3><p class="sub">Active Check-In ఉన్న Employeeకి 10 నిమిషాలు GPS Update రాకపోతే Alert · తిరిగి GPS వస్తే Recovered</p></div><button class="as-btn" type="button" id="refreshGpsTrackingStatus">↻ Refresh GPS Status</button></div>
+        <div class="admin-status" id="gpsTrackingStatusMessage" role="status" aria-live="polite">GPS Monitoring Status లోడ్ అవుతోంది…</div>
+        <div id="gpsTrackingCurrent" class="admin-list"></div>
+        <h4 style="margin:14px 0 8px">GPS Alert / Recovery History</h4>
+        <div id="gpsTrackingHistory" class="admin-list"></div>
+        <p class="employee-note">గమనిక: Admin Dashboard తెరిచి ఉన్నప్పుడు ప్రతి 60 సెకన్లకు Status Refresh అవుతుంది. Chrome/Employee Browser మూసి ఉన్నప్పుడు GPS రాదు; తదుపరి Admin Refreshలో 10 నిమిషాల Gap గుర్తించబడుతుంది.</p>
+      </div>
       <div class="admin-status" id="gpsRouteStatus">GPS Route History చూడటానికి తేదీలు ఎంచుకుని Load నొక్కండి.</div>
       <div id="gpsRouteSummary" class="admin-list"></div>
       <div id="gpsRoutePoints" class="admin-list"></div>
@@ -1037,6 +1045,47 @@
     document.getElementById('gpsRoutePoints').innerHTML='';
     sendToApp('DK_HR_GPS_ROUTE_HISTORY',{employeeId:document.getElementById('gpsRouteEmployee').value||null,fromDate:from||null,toDate:to||null});
   }
+  function loadGpsTrackingStatus(){
+    const status=document.getElementById('gpsTrackingStatusMessage');
+    if(status)status.textContent='GPS Live Status పరిశీలిస్తోంది…';
+    sendToApp('DK_HR_GPS_TRACKING_STATUS',{});
+  }
+  function renderGpsTrackingStatus(data){
+    const currentRoot=document.getElementById('gpsTrackingCurrent');
+    const historyRoot=document.getElementById('gpsTrackingHistory');
+    if(!currentRoot||!historyRoot)return;
+    currentRoot.innerHTML='';historyRoot.innerHTML='';
+    const current=Array.isArray(data?.current)?data.current:[];
+    const history=Array.isArray(data?.history)?data.history:[];
+    const alertCount=current.filter(r=>r.gps_status==='delayed').length;
+    document.getElementById('gpsTrackingStatusMessage').textContent='Active Duty: '+current.length+' · GPS Alerts: '+alertCount+' · Last checked: '+new Date().toLocaleTimeString('en-IN');
+    if(!current.length)currentRoot.textContent='ప్రస్తుతం Active Check-In GPS Tracking Sessions లేవు.';
+    current.forEach(r=>{
+      const card=document.createElement('article');card.className='gps-route-card';
+      const title=document.createElement('strong');title.textContent=(r.employee_code||'Employee')+' · '+(r.full_name||'');
+      const meta=document.createElement('div');meta.className='employee-meta';
+      const last=r.last_captured_at?new Date(r.last_captured_at).toLocaleString('en-IN'):'GPS Point ఇంకా రాలేదు';
+      const mins=r.minutes_since_last_point==null?'—':Math.max(0,Math.floor(Number(r.minutes_since_last_point)))+' నిమిషాలు';
+      meta.textContent='Duty Check-In: '+(r.check_in_at?new Date(r.check_in_at).toLocaleString('en-IN'):'—')+' · Last GPS: '+last+' · Gap: '+mins;
+      const badge=document.createElement('span');badge.className='badge';badge.textContent=r.gps_status==='delayed'?'⚠ GPS DELAYED':'✓ GPS ACTIVE';
+      badge.style.background=r.gps_status==='delayed'?'#fff0f0':'#eaf8ef';badge.style.color=r.gps_status==='delayed'?'#b42318':'#067647';
+      card.append(title,badge,meta);
+      if(r.latitude!=null&&r.longitude!=null){const a=document.createElement('a');a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(r.latitude+','+r.longitude);a.target='_blank';a.rel='noopener noreferrer';a.textContent='View Last Location';card.append(a);}
+      currentRoot.append(card);
+    });
+    if(!history.length)historyRoot.textContent='ఇంకా GPS Alert / Recovery History లేదు.';
+    history.forEach(r=>{
+      const row=document.createElement('article');row.className='gps-route-card';
+      const title=document.createElement('strong');title.textContent=(r.employee_code||'Employee')+' · '+(r.full_name||'')+' · '+(r.recovered_at?'RECOVERED':'GPS LOST');
+      const meta=document.createElement('div');meta.className='employee-meta';
+      meta.textContent='Alert: '+(r.alert_started_at?new Date(r.alert_started_at).toLocaleString('en-IN'):'—')+' · Recovery: '+(r.recovered_at?new Date(r.recovered_at).toLocaleString('en-IN'):'Pending')+' · Last GPS: '+(r.last_seen_at?new Date(r.last_seen_at).toLocaleString('en-IN'):'None');
+      row.append(title,meta);historyRoot.append(row);
+    });
+  }
+  document.getElementById('refreshGpsTrackingStatus')?.addEventListener('click',loadGpsTrackingStatus);
+  // Dashboard-side polling: the employee browser may be closed; server-side timestamps still reveal the gap.
+  loadGpsTrackingStatus();
+  const gpsMonitoringTimer=window.setInterval(loadGpsTrackingStatus,60000);
   function renderGpsRouteHistory(rows){
     const root=document.getElementById('gpsRoutePoints');root.innerHTML='';
     const groups=new Map();(rows||[]).forEach(r=>{const key=(r.employee_id||'')+'|'+(r.attendance_date||'');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);});
@@ -2013,6 +2062,7 @@
     if(msg.type==='DK_HR_SELFIE_HISTORY_RESULT'){if(msg.success){window.dkHrSelfieRows=msg.data||[];populateHrSelfieEmployeeFilter();renderHrSelfieHistory(window.dkHrSelfieRows);}else document.getElementById('hrSelfieHistoryMessage').textContent='Selfie History Load కాలేదు: '+(msg.error||'Unknown error');}
     if(msg.type==='DK_HR_CREATE_SELFIE_REQUEST_RESULT'){if(msg.success){document.getElementById('hrSelfieHistoryMessage').textContent='✓ '+(msg.data?.created||0)+' Selfie Request(s) పంపబడ్డాయి. Employee App తెరిచి Refresh చేయండి.';loadHrSelfieHistory();}else{document.getElementById('hrSelfieHistoryMessage').textContent='Request పంపలేకపోయాం: '+(msg.error||'Unknown error');}}
     if(msg.type==='DK_HR_GPS_ROUTE_HISTORY_RESULT'){if(msg.success){gpsRouteRows=msg.data||[];renderGpsRouteHistory(gpsRouteRows);}else document.getElementById('gpsRouteStatus').textContent='GPS History Error: '+(msg.error||'Unknown error');}
+    if(msg.type==='DK_HR_GPS_TRACKING_STATUS_RESULT'){if(msg.success)renderGpsTrackingStatus(msg.data||{});else document.getElementById('gpsTrackingStatusMessage').textContent='GPS Status Error: '+(msg.error||'Unknown error');}
     if(msg.type==='DK_HR_LIST_STORES_RESULT'){if(msg.success){window.dkHrStoreRows=msg.data||[];document.getElementById('hrStoreMessage').textContent='మొత్తం Store Locations: '+window.dkHrStoreRows.length;renderHrStores(window.dkHrStoreRows);}else document.getElementById('hrStoreMessage').textContent='Store Locations Load కాలేదు: '+(msg.error||'Unknown error');}
     if(msg.type==='DK_HR_STORE_MUTATION_RESULT'){document.getElementById('hrStoreMessage').textContent=msg.success?'✓ Store Location Save అయింది.':'Save కాలేదు: '+(msg.error||'Unknown error');if(msg.success){resetHrStoreForm();loadHrStores();}}
     if(msg.type==='DK_LIST_EMPLOYEES_RESULT'){
