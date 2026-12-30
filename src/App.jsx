@@ -982,7 +982,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     let incentiveRecords = [];
     const incentiveIds = [...new Set((allocationResult.data || []).map(x => x.incentive_record_id).filter(Boolean))];
     if (incentiveIds.length) {
-      const ir = await supabase.from('incentive_records').select('id,sale_item_id,rate_id,incentive_base,total_incentive,lead_owner_id,sale_closer_id,calculation_status,payment_status,calculated_at,reopen_incentive_mode,special_bonus_amount,item:sale_items(id,product_name,product_category,brand,model,quantity,sale:sales(sale_code,sale_date,customer_id,customer:customers(full_name,mobile_number,address)))').in('id', incentiveIds).limit(300);
+      const ir = await supabase.from('incentive_records').select('id,sale_item_id,rate_id,incentive_base,total_incentive,lead_owner_id,sale_closer_id,calculation_status,payment_status,calculated_at,reopen_incentive_mode,special_bonus_amount,item:sale_items(id,product_name,product_category,brand,model,quantity,sale:sales(sale_code,sale_date,lead_id,customer_id,customer:customers(full_name,mobile_number,address)))').in('id', incentiveIds).limit(300);
       if (!ir.error) incentiveRecords = ir.data || [];
       else setNotice('Incentive Records చదవడంలో సమస్య: ' + ir.error.message);
     }
