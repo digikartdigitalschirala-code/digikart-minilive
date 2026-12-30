@@ -7,6 +7,32 @@ import "./App.css";
 const ADMIN_AUTH_ID = "bcc12aef-2827-471c-a0fe-4bab52377ec1";
 const ADMIN_EMAIL = "dkadmin1@digikart.local";
 
+const DK_GPS_QUEUE_DB = 'digikart-gps-queue-v1';
+const DK_GPS_QUEUE_STORE = 'points';
+function dkOpenGpsQueueDb() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) return reject(new Error('Offline GPS Queue కోసం IndexedDB అందుబాటులో లేదు.'));
+    const req = indexedDB.open(DK_GPS_QUEUE_DB, 1);
+    req.onupgradeneeded = () => { const db=req.result; if(!db.objectStoreNames.contains(DK_GPS_QUEUE_STORE)) db.createObjectStore(DK_GPS_QUEUE_STORE,{keyPath:'captured_at'}); };
+    req.onsuccess=()=>resolve(req.result); req.onerror=()=>reject(req.error || new Error('IndexedDB open కాలేదు.'));
+  });
+}
+async function dkGpsQueuePut(point) {
+  const db=await dkOpenGpsQueueDb();
+  await new Promise((resolve,reject)=>{const tx=db.transaction(DK_GPS_QUEUE_STORE,'readwrite');tx.objectStore(DK_GPS_QUEUE_STORE).put(point);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+  db.close();
+}
+async function dkGpsQueueList() {
+  const db=await dkOpenGpsQueueDb();
+  const rows=await new Promise((resolve,reject)=>{const tx=db.transaction(DK_GPS_QUEUE_STORE,'readonly');const req=tx.objectStore(DK_GPS_QUEUE_STORE).getAll();req.onsuccess=()=>resolve(req.result||[]);req.onerror=()=>reject(req.error);});
+  db.close(); return rows.sort((a,b)=>String(a.captured_at).localeCompare(String(b.captured_at)));
+}
+async function dkGpsQueueDelete(capturedAt) {
+  const db=await dkOpenGpsQueueDb();
+  await new Promise((resolve,reject)=>{const tx=db.transaction(DK_GPS_QUEUE_STORE,'readwrite');tx.objectStore(DK_GPS_QUEUE_STORE).delete(capturedAt);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+  db.close();
+}
+
 
 function toLocalDateTimeInput(value) {
   if (!value) return '';
@@ -346,10 +372,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     return () => { cancelled = true; };
   }, [active]);
 
-  // GPS route tracking: capture immediately for an open attendance session,
-  // then attempt one fresh point every 5 minutes until Check-Out.
-  // Store Duty and both Hybrid work modes use the same route recorder.
-  // Browser background execution remains best-effort.
+  // Browser GPS tracking: foreground best-effort every 5 minutes, IndexedDB queue on network/RPC failure,
+  // and immediate recovery/queue sync whenever the page becomes visible or connectivity returns.
   useEffect(() => {
     const employee = employeeAttendanceSalary?.employee;
     const rows = employeeAttendanceSalary?.attendance || [];
@@ -357,42 +381,67 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
     const openPunch = rows.find(r => String(r.attendance_date)===today && r.check_in_at && !r.check_out_at);
     if (!openPunch) {
-      setGpsRouteStatus({state:'idle',lastSavedAt:null,error:''});
+      setGpsRouteStatus({state:'idle',lastSavedAt:null,error:'డ్యూటీ Check-In active లేదు.'});
       gpsRouteLastCaptureRef.current = 0;
       return;
     }
-
-    let stopped = false;
+    let stopped=false;
+    let captureTimer=null;
+    let retryTimer=null;
     setGpsRouteStatus(v=>({...v,state:'active',error:''}));
-    const capture = async () => {
-      if (stopped || gpsRouteCaptureInFlightRef.current || !navigator.geolocation) return;
-      const now = Date.now();
-      // Avoid duplicate points immediately after Check-In / tab visibility changes.
-      if (gpsRouteLastCaptureRef.current && now - gpsRouteLastCaptureRef.current < 4 * 60 * 1000) return;
-      gpsRouteCaptureInFlightRef.current = true;
-      try {
-        const position = await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:25000,maximumAge:0}));
-        if (stopped) return;
-        const {error} = await supabase.rpc('employee_record_gps_route_point',{
-          p_latitude:position.coords.latitude,
-          p_longitude:position.coords.longitude,
-          p_accuracy_m:position.coords.accuracy,
-          p_captured_at:new Date(position.timestamp||Date.now()).toISOString()
-        });
-        if (error) throw error;
-        gpsRouteLastCaptureRef.current = Date.now();
-        setGpsRouteStatus({state:'active',lastSavedAt:new Date().toISOString(),error:''});
-      } catch (err) {
-        setGpsRouteStatus(v=>({...v,state:'error',error:err?.message||'GPS point save కాలేదు.'}));
-      } finally { gpsRouteCaptureInFlightRef.current = false; }
+    const savePoint = async point => {
+      const {error}=await supabase.rpc('employee_record_gps_route_point',{
+        p_latitude:point.latitude,p_longitude:point.longitude,p_accuracy_m:point.accuracy_m,p_captured_at:point.captured_at
+      });
+      if(error) throw error;
     };
-
-    // Do not wait five minutes for the first point after page load/reopen.
-    capture();
-    const timer = window.setInterval(capture,5*60*1000);
-    const onVisible = () => { if (document.visibilityState==='visible') capture(); };
+    const flushQueue = async () => {
+      if(stopped || !navigator.onLine) return;
+      try {
+        const queued=await dkGpsQueueList();
+        for(const point of queued) {
+          if(stopped) return;
+          try { await savePoint(point); await dkGpsQueueDelete(point.captured_at); }
+          catch(err) {
+            // A server validation error (e.g. duty already checked out) must not block newer points forever.
+            if(/No active Check-In|earlier than Check-In|Invalid GPS capture time/i.test(err?.message||'')) await dkGpsQueueDelete(point.captured_at);
+            else break;
+          }
+        }
+      } catch(err) { setGpsRouteStatus(v=>({...v,state:'queued',error:err?.message||'Offline Queue చదవలేకపోయాం.'})); }
+    };
+    const capture = async force => {
+      if(stopped || gpsRouteCaptureInFlightRef.current || !navigator.geolocation) return;
+      const now=Date.now();
+      if(!force && gpsRouteLastCaptureRef.current && now-gpsRouteLastCaptureRef.current<4*60*1000) return;
+      gpsRouteCaptureInFlightRef.current=true;
+      try {
+        const position=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:25000,maximumAge:0}));
+        if(stopped) return;
+        if(position.coords.accuracy>100) throw new Error('GPS Accuracy 100 మీటర్ల కంటే ఎక్కువ. మెరుగైన GPS కోసం బయట ప్రదేశంలో ప్రయత్నించండి.');
+        const point={latitude:position.coords.latitude,longitude:position.coords.longitude,accuracy_m:position.coords.accuracy,captured_at:new Date(position.timestamp||Date.now()).toISOString()};
+        try {
+          if(!navigator.onLine) throw new Error('Internet లేదు. GPS Queueలో భద్రపరిచాం.');
+          await savePoint(point);
+          gpsRouteLastCaptureRef.current=Date.now();
+          setGpsRouteStatus({state:'active',lastSavedAt:point.captured_at,error:''});
+        } catch(saveError) {
+          await dkGpsQueuePut(point);
+          setGpsRouteStatus({state:'queued',lastSavedAt:null,error:'GPS Offline Queueలో ఉంది; Internet వచ్చినప్పుడు Sync అవుతుంది.'});
+        }
+        await flushQueue();
+      } catch(err) {
+        setGpsRouteStatus(v=>({...v,state:'error',error:err?.message||'GPS Location పొందలేకపోయాం.'}));
+      } finally { gpsRouteCaptureInFlightRef.current=false; }
+    };
+    const onVisible=()=>{if(document.visibilityState==='visible'){flushQueue();capture(true);}};
+    const onOnline=()=>{flushQueue();capture(true);};
+    capture(true);
+    captureTimer=window.setInterval(()=>capture(false),5*60*1000);
+    retryTimer=window.setInterval(()=>{if(document.visibilityState==='visible')flushQueue();},60*1000);
     document.addEventListener('visibilitychange',onVisible);
-    return () => { stopped=true; window.clearInterval(timer); document.removeEventListener('visibilitychange',onVisible); };
+    window.addEventListener('online',onOnline);
+    return ()=>{stopped=true;if(captureTimer)window.clearInterval(captureTimer);if(retryTimer)window.clearInterval(retryTimer);document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('online',onOnline);};
   }, [employeeAttendanceSalary?.employee?.id, employeeAttendanceSalary?.attendance]);
   const loadHourlySelfieRequests = async () => {
     if (!employeeAttendanceSalary?.employee?.id) return;
@@ -5135,7 +5184,7 @@ export default function App() {
       if (event.source !== dashboardFrame.current?.contentWindow) return;
       const request = event.data || {};
       if(request.type==='DK_OPEN_CUSTOMER_MASTER_EDITOR' && profileState.admin){setAdminCustomerMasterTargetId(request.customerId||null);setAdminCustomerMasterOpen(true);return;}
-      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_GET_INCENTIVE_LEAD_HISTORY','DK_REVIEW_CONTACT_ATTEMPT_PROOF','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_HR_SELFIE_HISTORY','DK_HR_CREATE_SELFIE_REQUEST','DK_HR_GPS_ROUTE_HISTORY','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_UPDATE_EMPLOYEE_HR_SETTINGS','DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_CUSTOMERS_MASTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_PRODUCT_CATEGORIES','DK_SAVE_PRODUCT_CATEGORY','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY','DK_ADMIN_IMPORT_EXISTING_CUSTOMERS'];
+      const supported = ['DK_CREATE_EMPLOYEE','DK_LIST_REOPEN_REQUESTS','DK_DECIDE_REOPEN_REQUEST','DK_DECIDE_INCENTIVE','DK_GET_LEAD_HISTORY','DK_GET_INCENTIVE_LEAD_HISTORY','DK_REVIEW_CONTACT_ATTEMPT_PROOF','DK_LIST_LEAD_HISTORY_LEADS','DK_GET_PERFORMANCE','DK_OPEN_EMPLOYEE_PERMISSIONS','DK_LIST_EMPLOYEES','DK_UPDATE_EMPLOYEE_SELFIE_SETTING','DK_HR_SELFIE_HISTORY','DK_HR_CREATE_SELFIE_REQUEST','DK_HR_GPS_ROUTE_HISTORY','DK_HR_GPS_TRACKING_STATUS','DK_UPDATE_EMPLOYEE_DUTY_TYPE','DK_UPDATE_EMPLOYEE_HR_SETTINGS','DK_HR_LIST_STORES','DK_HR_SAVE_STORE','DK_HR_DEACTIVATE_STORE','DK_RESET_EMPLOYEE_PASSWORD','DK_LIST_OFFERS','DK_SAVE_OFFER','DK_DELETE_OFFER','DK_LIST_OFFER_CATEGORIES','DK_SAVE_OFFER_CATEGORY','DK_LIST_OFFER_PRODUCTS','DK_SAVE_OFFER_PRODUCT','DK_LIST_OFFER_SHARES','DK_LIST_OFFER_ENQUIRIES','DK_LIST_SERVICE_CENTERS','DK_SAVE_SERVICE_CENTER','DK_DELETE_SERVICE_CENTER','DK_LIST_CUSTOMERS_MASTER','DK_LIST_PRODUCTS','DK_SAVE_PRODUCT','DK_LIST_PRODUCT_CATEGORIES','DK_SAVE_PRODUCT_CATEGORY','DK_LIST_RATE_AUDIT','DK_SEND_NOTIFICATION','DK_LIST_NOTIFICATIONS','DK_UPDATE_PRODUCT_RATE','DK_LIST_TEAM_CHAT','DK_DELETE_TEAM_CHAT','DK_GET_ADMIN_MENU_SETTINGS','DK_SAVE_ADMIN_MENU_SETTINGS','DK_LIST_DELETE_CANDIDATES','DK_ADMIN_SOFT_DELETE_RECORD','DK_LIST_DELETED_RECORDS','DK_ADMIN_RESTORE_RECORD','DK_AUCTION_ADMIN_LIST','DK_AUCTION_PENDING_DEPOSITS','DK_AUCTION_CREATE','DK_AUCTION_VERIFY_DEPOSIT','DK_AUCTION_CLOSE','DK_ATTENDANCE_LOAD','DK_ATTENDANCE_SAVE','DK_SALARY_GENERATE','DK_SALARY_LIST','DK_SALARY_APPROVE','DK_SALARY_MARK_PAID','DK_SALARY_SETTINGS_GET','DK_SALARY_SETTINGS_SAVE','DK_LATE_PENALTY_APPLY','DK_ADMIN_IMPORT_EXISTING_CUSTOMERS'];
       if (!supported.includes(request.type)) return;
 
 
@@ -6115,6 +6164,17 @@ export default function App() {
           if(error)throw error;
           reply(true,Array.isArray(data)?data:(Array.isArray(data?.points)?data.points:[]),null);
         } catch(error){reply(false,null,error.message||'GPS Route History లోడ్ కాలేదు.');}
+        return;
+      }
+
+      if (request.type === 'DK_HR_GPS_TRACKING_STATUS') {
+        const reply=(success,data,error)=>dashboardFrame.current?.contentWindow?.postMessage({type:'DK_HR_GPS_TRACKING_STATUS_RESULT',requestId:request.requestId,success,data:data||null,error:error||null},window.location.origin);
+        if(!session||!profileState.admin){reply(false,null,'Admin అనుమతి అవసరం.');return;}
+        try {
+          const {data,error}=await supabase.rpc('admin_get_gps_tracking_status');
+          if(error)throw error;
+          reply(true,data||{current:[],history:[]},null);
+        } catch(error){reply(false,null,error.message||'GPS Tracking Status లోడ్ కాలేదు.');}
         return;
       }
 
