@@ -394,13 +394,25 @@
 
 <section class="product-admin-view" id="productAdminView" aria-label="Product and Incentive Management">
  <div class="employee-head"><div><h2>▣ Product Master & Incentive Setup</h2><p>Product Create / Edit Admin‌కు మాత్రమే · Incentive Rate‌ను తర్వాత కూడా జోడించవచ్చు</p></div><button class="employee-btn secondary" id="refreshProductAdmin" type="button">↻ Refresh</button></div>
+ <div class="employee-panel" style="margin-bottom:14px">
+  <div class="cardtitle"><h3 style="margin:0">＋ Product Category Management</h3><span class="sub">Product Category Create / Edit</span></div>
+  <form id="productCategoryForm" class="admin-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;align-items:end">
+   <input id="productCategoryId" type="hidden">
+   <div><label for="productCategoryName">Category Name *</label><input id="productCategoryName" required maxlength="80" placeholder="ఉదా: SMART TV"></div>
+   <div><label for="productCategoryStatus">Status</label><select id="productCategoryStatus"><option value="true">Active</option><option value="false">Inactive</option></select></div>
+   <div class="admin-actions"><button class="employee-btn" id="saveProductCategory" type="submit">Save Category</button><button class="employee-btn secondary" id="clearProductCategory" type="button">Clear</button></div>
+  </form>
+  <div class="admin-status" id="productCategoryMessage">Categories లోడ్ చేయండి.</div>
+  <div id="productCategoryList" class="admin-list"><div class="employee-empty">Refresh క్లిక్ చేయండి.</div></div>
+ </div>
  <div class="admin-grid">
   <div class="employee-panel">
    <h3 id="productFormTitle" style="margin-top:0">＋ Create New Product</h3>
    <form id="productMasterForm" class="admin-form">
     <input id="productMasterId" type="hidden">
     <label>Product Name *</label><input id="productMasterName" required maxlength="150" placeholder="ఉదా: 43 inch Smart TV">
-    <label>Category *</label><input id="productMasterCategory" required maxlength="80" placeholder="TV / AC / Washing Machine">
+    <label>Category *</label><select id="productMasterCategory" required><option value="">ముందుగా Category Create చేయండి</option></select>
+    <div class="sub" style="margin-top:-3px">Category Manager‌లో ముందుగా Category Create చేయాలి. తరువాత మాత్రమే Product Save అవుతుంది.</div>
     <label>Brand</label><input id="productMasterBrand" maxlength="100" placeholder="Brand">
     <label>Model</label><input id="productMasterModel" maxlength="100" placeholder="Model Number">
     <label>Status</label><select id="productMasterStatus"><option value="true">Active – Employee Lead Entryలో చూపించాలి</option><option value="false">Inactive – కొత్త Lead Entryలో చూపించకూడదు</option></select>
@@ -746,6 +758,7 @@
   let requestCounter = 0;
   const pendingCallbacks = new Map();
   let productMasterRecords = [];
+  let productCategoryRecords = [];
   let offerPosterDataUrl = null;
   function readMediaFiles(files){
     const list=Array.from(files||[]);
@@ -965,8 +978,13 @@
   function renderHrStores(rows){const root=document.getElementById('hrStoreList');root.innerHTML='';if(!rows.length){root.textContent='ఇంకా Store Locations లేవు.';return;}rows.forEach(function(row){const card=document.createElement('article');card.className='employee-record';const title=document.createElement('strong');title.textContent=row.store_name+(row.is_default?' · DEFAULT':'');const meta=document.createElement('div');meta.className='employee-meta';meta.textContent='GPS: '+row.latitude+', '+row.longitude+' · Radius: '+row.radius_meters+'m · '+(row.is_active?'Active':'Inactive');const link=document.createElement('a');link.href=row.google_maps_url;link.target='_blank';link.rel='noopener';link.textContent='Open Google Maps';link.style.display='inline-block';link.style.margin='8px 0';const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px;flex-wrap:wrap';const edit=document.createElement('button');edit.type='button';edit.className='employee-btn secondary';edit.textContent='Edit';edit.onclick=function(){document.getElementById('hrStoreId').value=row.id;document.getElementById('hrStoreName').value=row.store_name;document.getElementById('hrStoreMaps').value=row.google_maps_url;document.getElementById('hrStoreLat').value=row.latitude;document.getElementById('hrStoreLng').value=row.longitude;document.getElementById('hrStoreRadius').value=row.radius_meters;document.getElementById('hrStoreDefault').checked=row.is_default;document.getElementById('hrStoreActive').checked=row.is_active;document.getElementById('hrStoreSave').textContent='Update Store Location';document.getElementById('hrStoreForm').scrollIntoView({behavior:'smooth',block:'center'});};const del=document.createElement('button');del.type='button';del.className='employee-btn secondary';del.textContent='Deactivate';del.disabled=!row.is_active;del.onclick=function(){if(confirm('ఈ Store Location‌ను Deactivate చేయాలా? పాత History అలాగే ఉంటుంది.'))sendToApp('DK_HR_DEACTIVATE_STORE',{id:row.id});};actions.append(edit,del);card.append(title,meta,link,actions);root.append(card);});}
   document.getElementById('hrStoreForm')?.addEventListener('submit',function(e){e.preventDefault();const payload={id:document.getElementById('hrStoreId').value||null,storeName:document.getElementById('hrStoreName').value.trim(),googleMapsUrl:document.getElementById('hrStoreMaps').value.trim(),latitude:Number(document.getElementById('hrStoreLat').value),longitude:Number(document.getElementById('hrStoreLng').value),radiusMeters:Number(document.getElementById('hrStoreRadius').value),isDefault:document.getElementById('hrStoreDefault').checked,isActive:document.getElementById('hrStoreActive').checked};if(!/^https:\/\/(www\.)?google\.com\/maps\//i.test(payload.googleMapsUrl)&&!/^https:\/\/maps\.app\.goo\.gl\//i.test(payload.googleMapsUrl)){document.getElementById('hrStoreMessage').textContent='సరైన Google Maps URL ఇవ్వండి.';return;}sendToApp('DK_HR_SAVE_STORE',payload);});
   document.getElementById('hrStoreReset')?.addEventListener('click',resetHrStoreForm);
+  function loadProductCategories(){document.getElementById('productCategoryMessage').textContent='Categories లోడ్ అవుతున్నాయి…';sendToApp('DK_LIST_PRODUCT_CATEGORIES',{});}
+  function resetProductCategoryForm(){document.getElementById('productCategoryForm').reset();document.getElementById('productCategoryId').value='';document.getElementById('saveProductCategory').textContent='Save Category';}
+  function renderProductCategoryOptions(selectedValue){const select=document.getElementById('productMasterCategory');const current=selectedValue!==undefined?selectedValue:select.value;select.innerHTML='';select.appendChild(new Option(productCategoryRecords.some(c=>c.is_active!==false)?'Select Category':'ముందుగా Category Create చేయండి',''));productCategoryRecords.filter(c=>c.is_active!==false).forEach(c=>select.appendChild(new Option(c.category_name,c.category_name)));if(current&&productCategoryRecords.some(c=>c.is_active!==false&&c.category_name===current))select.value=current;}
+  function renderProductCategories(rows){productCategoryRecords=Array.isArray(rows)?rows:[];renderProductCategoryOptions();const root=document.getElementById('productCategoryList');root.innerHTML='';if(!productCategoryRecords.length){root.appendChild(node('div','employee-empty','ఇంకా Product Categories లేవు. ముందుగా Category Create చేయండి.'));return;}productCategoryRecords.forEach(c=>{const card=node('article','admin-record');card.append(node('h4','',c.category_name+' · '+(c.is_active?'Active':'Inactive')));const actions=node('div','admin-actions');const edit=node('button','secondary','Edit');edit.type='button';edit.addEventListener('click',()=>{document.getElementById('productCategoryId').value=c.id;document.getElementById('productCategoryName').value=c.category_name;document.getElementById('productCategoryStatus').value=String(c.is_active!==false);document.getElementById('saveProductCategory').textContent='Update Category';document.getElementById('productCategoryForm').scrollIntoView({behavior:'smooth',block:'center'});});actions.append(edit);card.append(actions);root.appendChild(card);});}
   function loadProductAdmin(){
     document.getElementById('productAdminMessage').textContent='Product Master లోడ్ అవుతోంది…';
+    loadProductCategories();
     sendToApp('DK_LIST_PRODUCTS',{});
     sendToApp('DK_LIST_RATE_AUDIT',{});
   }
@@ -1009,7 +1027,7 @@
       edit.addEventListener('click',()=>{
         document.getElementById('productMasterId').value=item.id||'';
         document.getElementById('productMasterName').value=item.product_name||'';
-        document.getElementById('productMasterCategory').value=item.product_category||'';
+        renderProductCategoryOptions(item.product_category||'');
         document.getElementById('productMasterBrand').value=item.brand||'';
         document.getElementById('productMasterModel').value=item.model||'';
         document.getElementById('productMasterStatus').value=String(item.is_active!==false);
@@ -1062,7 +1080,7 @@
     if(page === 'reopens') loadReopens();
     if(page === 'service-centers') loadServiceCenters();
     if(page === 'employees') loadEmployees();
-    if(page === 'products') loadProductAdmin();
+    if(page === 'products') loadProductAdmin();loadProductCategories();
     if(page === 'notifications') { loadAdminNotifications(); loadNotificationEmployees(); }
     if(page === 'team-chat') loadAdminChat();
     if(page === 'menu-settings') loadMenuSettings();
@@ -1964,6 +1982,8 @@
       setMenuSaveFeedback(m.success?'✓ Menu Settings Database‌లో Save అయ్యాయి. Refresh చేసి నిర్ధారించండి.':'Save కాలేదు: '+(m.error||'Unknown error'),!!m.success);
       if(m.success){hiddenAdminMenuKeys=Array.isArray(m.data?.hidden_menu_keys)?m.data.hidden_menu_keys:hiddenAdminMenuKeys;renderMenuSettings();}
     }
+    if(m.type==='DK_LIST_PRODUCT_CATEGORIES_RESULT'){document.getElementById('productCategoryMessage').textContent=m.success?'Categories: '+(m.data||[]).length:'Category Load failed: '+(m.error||'Unknown');if(m.success)renderProductCategories(m.data||[]);}
+    if(m.type==='DK_SAVE_PRODUCT_CATEGORY_RESULT'){document.getElementById('saveProductCategory').disabled=false;document.getElementById('productCategoryMessage').textContent=m.success?'✓ Category Save అయింది.':'Category Save కాలేదు: '+(m.error||'Unknown');if(m.success){resetProductCategoryForm();loadProductCategories();loadProductAdmin();}}
     if(m.type==='DK_LIST_PRODUCTS_RESULT'){document.getElementById('productAdminMessage').textContent=m.success?'Products: '+(m.data||[]).length:'Load failed: '+(m.error||'Unknown');if(m.success){renderProductMaster(m.data||[]);renderOfferProductMasterOptions(m.data||[]);}else{document.getElementById('offerProductSelectionList').textContent='Product Master Load కాలేదు: '+(m.error||'Unknown');}}
     if(m.type==='DK_SAVE_PRODUCT_RESULT'){document.getElementById('saveProductMaster').disabled=false;document.getElementById('productAdminMessage').textContent=m.success?'✓ Product Master Save అయింది. Lead Entryలో Product refresh అవుతుంది.':'Save కాలేదు: '+(m.error||'Unknown');if(m.success){resetProductMasterForm();loadProductAdmin();}}
     if(m.type==='DK_LIST_RATE_AUDIT_RESULT'&&m.success)renderRateAudit(m.data||[]);
@@ -2213,12 +2233,15 @@
   document.getElementById('resetMenuSettings').addEventListener('click',function(){hiddenAdminMenuKeys=[];renderMenuSettings();saveMenuSettings();});
   document.getElementById('backFromMenuSettings').addEventListener('click',function(){showPage('dashboard');});
 
+  document.getElementById('productCategoryForm').addEventListener('submit',function(e){e.preventDefault();const name=document.getElementById('productCategoryName').value.trim();if(!name)return;const duplicate=productCategoryRecords.find(c=>c.category_name.toLowerCase()===name.toLowerCase()&&String(c.id)!==document.getElementById('productCategoryId').value);if(duplicate){document.getElementById('productCategoryMessage').textContent='ఈ Category ఇప్పటికే ఉంది.';return;}document.getElementById('saveProductCategory').disabled=true;document.getElementById('productCategoryMessage').textContent='Category Save అవుతోంది…';sendToApp('DK_SAVE_PRODUCT_CATEGORY',{id:document.getElementById('productCategoryId').value||null,category_name:name,is_active:document.getElementById('productCategoryStatus').value==='true'});});
+  document.getElementById('clearProductCategory').addEventListener('click',resetProductCategoryForm);
   document.getElementById('refreshProductAdmin').addEventListener('click',loadProductAdmin);
+  document.getElementById('refreshProductAdmin').addEventListener('click',loadProductCategories);
   document.getElementById('clearProductMaster').addEventListener('click',resetProductMasterForm);
   document.getElementById('productMasterForm').addEventListener('submit',function(e){
     e.preventDefault();
     const payload={id:document.getElementById('productMasterId').value||null,product_name:document.getElementById('productMasterName').value.trim(),product_category:document.getElementById('productMasterCategory').value.trim(),brand:document.getElementById('productMasterBrand').value.trim()||null,model:document.getElementById('productMasterModel').value.trim()||null,is_active:document.getElementById('productMasterStatus').value==='true'};
-    if(!payload.product_name||!payload.product_category)return;
+    if(!payload.product_name||!payload.product_category){document.getElementById('productAdminMessage').textContent='Product Save చేయడానికి ముందుగా Active Category Create చేసి Select చేయండి.';return;}if(!productCategoryRecords.some(c=>c.is_active!==false&&c.category_name===payload.product_category)){document.getElementById('productAdminMessage').textContent='ఎంచుకున్న Category Activeలో లేదు. Category Managerలో తనిఖీ చేయండి.';return;}
     const button=document.getElementById('saveProductMaster');button.disabled=true;document.getElementById('productAdminMessage').textContent='Product Save అవుతోంది…';sendToApp('DK_SAVE_PRODUCT',payload);
   });
   document.getElementById('backFromProducts').addEventListener('click',function(){showPage('dashboard');});
