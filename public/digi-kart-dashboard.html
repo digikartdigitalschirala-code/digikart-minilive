@@ -701,7 +701,7 @@
 <section id="customersMasterView" style="display:none;padding:25px 28px 38px;max-width:1800px;margin:auto" aria-label="Customers">
  <div class="employee-head"><div><h2>♙ Customers</h2><p>Customer Masterలో ఉన్న అన్ని Customer రికార్డులు · Search / View / Edit</p></div><div class="admin-actions"><button class="employee-btn secondary" id="refreshCustomersMaster" type="button">↻ Refresh</button></div></div>
  <div class="employee-panel">
-  <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:center"><input id="customersMasterSearch" type="search" placeholder="Name / Mobile / Address Search" style="flex:1;min-width:220px;padding:11px;border:1px solid #cbd5e1;border-radius:9px"><span id="customersMasterCount" class="sub">Customers లోడ్ చేయండి.</span></div>
+  <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:center"><input id="customersMasterSearch" type="search" placeholder="Name / Mobile / Address Search" style="flex:1;min-width:220px;padding:11px;border:1px solid #cbd5e1;border-radius:9px"><select id="customersMasterSourceFilter" style="padding:11px;border:1px solid #cbd5e1;border-radius:9px"><option value="all">All Customer Sources</option><option value="existing_customer_import">Imported Existing Customers</option><option value="reference">Reference Customers</option><option value="other">Other Customers</option></select><span id="customersMasterCount" class="sub">Customers లోడ్ చేయండి.</span></div>
   <div id="customersMasterStatus" class="admin-status" aria-live="polite" style="margin-top:10px">Customer Master Data లోడ్ చేయడానికి Refresh క్లిక్ చేయండి.</div>
   <div id="customersMasterList" style="display:grid;gap:9px;margin-top:12px"></div>
  </div>
@@ -1061,21 +1061,32 @@
   function renderCustomersMaster(rows){
     customersMasterRows=Array.isArray(rows)?rows:[];
     const query=(document.getElementById('customersMasterSearch')?.value||'').trim().toLowerCase();
-    const filtered=customersMasterRows.filter(r=>[r.full_name,r.mobile_number,r.address].some(v=>String(v||'').toLowerCase().includes(query)));
+    const sourceFilter=document.getElementById('customersMasterSourceFilter')?.value||'all';
+    const filtered=customersMasterRows.filter(r=>{
+      const matchesText=[r.full_name,r.mobile_number,r.address,r.customer_code].some(v=>String(v||'').toLowerCase().includes(query));
+      const source=String(r.customer_source||'').toLowerCase();
+      const matchesSource=sourceFilter==='all'||(sourceFilter==='other'?!['existing_customer_import','reference'].includes(source):source===sourceFilter);
+      return matchesText&&matchesSource;
+    });
     const root=document.getElementById('customersMasterList');root.innerHTML='';
-    document.getElementById('customersMasterCount').textContent=`మొత్తం ${customersMasterRows.length} · కనిపిస్తున్నవి ${filtered.length}`;
-    if(!filtered.length){root.appendChild(node('div','employee-empty','Customer రికార్డులు లేవు.'));return;}
+    document.getElementById('customersMasterCount').textContent=`మొత్తం ${customersMasterRows.length} · Filterలో ${filtered.length}`;
+    if(!filtered.length){root.appendChild(node('div','employee-empty','ఈ Filterకు Customer రికార్డులు లేవు.'));return;}
     filtered.forEach(r=>{
       const card=node('article','admin-record');
-      card.append(node('h4','',(r.full_name||'Name లేదు')+' · '+(r.mobile_number||'Mobile లేదు')));
-      card.append(node('p','',[r.address,r.email,r.city,r.state,r.pincode].filter(Boolean).join(' · ')||'Address వివరాలు లేవు'));
-      const meta=Object.entries(r).filter(([k,v])=>!['id','full_name','mobile_number','address','created_at','updated_at','created_by','created_by_employee_id','lead_owner_id','original_lead_owner_id','owner_id','photo_path'].includes(k)&&v!==null&&v!==''&&typeof v!=='object').map(([k,v])=>k.replace(/_/g,' ')+': '+String(v));
-      if(meta.length)card.append(node('p','sub',meta.join(' · ')));
-      const actions=node('div','admin-actions');const edit=node('button','employee-btn','Edit Customer');edit.type='button';edit.addEventListener('click',()=>{window.parent.postMessage({type:'DK_OPEN_CUSTOMER_MASTER_EDITOR',customerId:r.id},window.location.origin);});actions.append(edit);card.append(actions);root.append(card);
+      card.style.cssText='padding:14px 16px;display:grid;gap:6px';
+      const name=node('h4','',(r.full_name||'Name లేదు')+'  ·  '+(r.mobile_number||'Mobile లేదు'));
+      name.style.margin='0';card.append(name);
+      card.append(node('p','',[r.address,r.city,r.state,r.pincode].filter(Boolean).join(' · ')||'Address వివరాలు లేవు'));
+      const sourceLabel=String(r.customer_source||'not specified').replace(/_/g,' ');
+      card.append(node('p','sub',`Customer Code: ${r.customer_code||'—'}  ·  Source: ${sourceLabel}  ·  Registered: ${r.created_at?new Date(r.created_at).toLocaleDateString('en-IN'):'—'}`));
+      const actions=node('div','admin-actions');
+      const edit=node('button','employee-btn','View / Edit Details');edit.type='button';edit.addEventListener('click',()=>{window.parent.postMessage({type:'DK_OPEN_CUSTOMER_MASTER_EDITOR',customerId:r.id},window.location.origin);});
+      actions.append(edit);card.append(actions);root.append(card);
     });
   }
   document.getElementById('refreshCustomersMaster')?.addEventListener('click',loadCustomersMaster);
   document.getElementById('customersMasterSearch')?.addEventListener('input',()=>renderCustomersMaster(customersMasterRows));
+  document.getElementById('customersMasterSourceFilter')?.addEventListener('change',()=>renderCustomersMaster(customersMasterRows));
   document.querySelectorAll('[data-menu-key="customers"]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage('customers');}));
   function showPage(page){
     const existingImportView=document.getElementById('existingCustomersImportView'); if(existingImportView) existingImportView.style.display='none';
