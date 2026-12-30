@@ -24,25 +24,48 @@ function dkOpenDeviceDb() {
     req.onerror = () => reject(req.error || new Error('Device identity database unavailable'));
   });
 }
+let dkDeviceKeyPromise = null;
 async function dkGetOrCreateDeviceKey() {
-  const db = await dkOpenDeviceDb();
-  try {
-    const existing = await new Promise((resolve,reject) => {
-      const tx=db.transaction(DK_DEVICE_STORE,'readonly'); const req=tx.objectStore(DK_DEVICE_STORE).get('registered-device-key');
-      req.onsuccess=()=>resolve(req.result || ''); req.onerror=()=>reject(req.error);
-    });
-    if (existing) return existing;
-    let key = '';
-    try { key = localStorage.getItem('dk_registered_device_key') || ''; } catch {}
-    if (!key) key = (crypto.randomUUID ? crypto.randomUUID() : `dk-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-    await new Promise((resolve,reject) => {
-      const tx=db.transaction(DK_DEVICE_STORE,'readwrite'); tx.objectStore(DK_DEVICE_STORE).put(key,'registered-device-key');
-      tx.oncomplete=resolve; tx.onerror=()=>reject(tx.error);
-    });
-    try { localStorage.setItem('dk_registered_device_key',key); } catch {}
-    return key;
-  } finally { db.close(); }
+  // Reuse one in-flight read/create operation if React triggers auth checks concurrently.
+  if (dkDeviceKeyPromise) return dkDeviceKeyPromise;
+  dkDeviceKeyPromise = (async () => {
+    let localKey = '';
+    try { localKey = localStorage.getItem('dk_registered_device_key') || ''; } catch {}
+
+    let db;
+    try { db = await dkOpenDeviceDb(); }
+    catch (storageError) {
+      // IndexedDB may be temporarily unavailable in Chrome. Keep the already-issued
+      // local key rather than generating a different key and causing a false Admin request.
+      if (localKey) return localKey;
+      throw storageError;
+    }
+
+    try {
+      const indexedKey = await new Promise((resolve,reject) => {
+        const tx = db.transaction(DK_DEVICE_STORE,'readonly');
+        const req = tx.objectStore(DK_DEVICE_STORE).get('registered-device-key');
+        req.onsuccess = () => resolve(req.result || '');
+        req.onerror = () => reject(req.error || new Error('Device key read failed'));
+      });
+      // Prefer the existing local key if the IDB record is absent. This preserves
+      // identity for installations created before IndexedDB storage was added.
+      const key = indexedKey || localKey || (crypto.randomUUID ? crypto.randomUUID() : `dk-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      await new Promise((resolve,reject) => {
+        const tx = db.transaction(DK_DEVICE_STORE,'readwrite');
+        tx.objectStore(DK_DEVICE_STORE).put(key,'registered-device-key');
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error || new Error('Device key save failed'));
+        tx.onabort = () => reject(tx.error || new Error('Device key save aborted'));
+      });
+      try { localStorage.setItem('dk_registered_device_key',key); } catch {}
+      return key;
+    } finally { db.close(); }
+  })();
+  try { return await dkDeviceKeyPromise; }
+  finally { dkDeviceKeyPromise = null; }
 }
+
 const DK_GPS_QUEUE_DB = 'digikart-gps-queue-v1';
 const DK_GPS_QUEUE_STORE = 'points';
 function dkOpenGpsQueueDb() {
