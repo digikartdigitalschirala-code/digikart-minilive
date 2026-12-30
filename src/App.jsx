@@ -207,7 +207,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   // Keep the employee on the same module after browser refresh/reload.
   // sessionStorage is tab-scoped and does not change authentication or permissions.
   const [active, setActive] = useState(() => {
-    try { return window.sessionStorage.getItem('dk_employee_active_tab') || 'dashboard'; }
+    try { return window.localStorage.getItem(`dk_employee_active_tab_${profile?.id || profile?.employee_code || 'employee'}`) || 'dashboard'; }
     catch { return 'dashboard'; }
   });
   const [leads, setLeads] = useState([]);
@@ -580,7 +580,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [teamChatNotice, setTeamChatNotice] = useState('');
   const [querySubject, setQuerySubject] = useState('');
   const [queryMessage, setQueryMessage] = useState('');
-  const [leadForm, setLeadForm] = useState({surname:'', name:'', mobile:'', alternate:'', address:'', category:'TV', product_master_id:'', brand:'', details:'', source:'field_visit', expected:'', expectedTime:'', budget:'', priority:'medium', remarks:''});
+  const emptyLeadForm = {surname:'', name:'', mobile:'', alternate:'', address:'', category:'TV', product_master_id:'', brand:'', details:'', source:'field_visit', expected:'', expectedTime:'', budget:'', priority:'medium', remarks:''};
+  const [leadForm, setLeadForm] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_lead_form`, emptyLeadForm);
   const splitCustomerName = (value='') => { const parts=String(value||'').trim().split(/\s+/).filter(Boolean); return {surname:parts.length>1?parts[0]:'', name:parts.length>1?parts.slice(1).join(' '):(parts[0]||'')}; };
   const combinedLeadCustomerName = `${String(leadForm.surname||'').trim()} ${String(leadForm.name||'').trim()}`.trim();
   const [myLeadSearch, setMyLeadSearch] = useState('');
@@ -588,8 +589,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [myLeadFromDate, setMyLeadFromDate] = useState('');
   const [myLeadToDate, setMyLeadToDate] = useState('');
   const [myLeadStatus, setMyLeadStatus] = useState('all');
-  const [leadMobileChecked, setLeadMobileChecked] = useState(false);
-  const [leadCustomerMatch, setLeadCustomerMatch] = useState(null);
+  const [leadMobileChecked, setLeadMobileChecked] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_lead_mobile_checked`, false);
+  const [leadCustomerMatch, setLeadCustomerMatch] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_lead_customer_match`, null);
   const [leadCustomerHistory, setLeadCustomerHistory] = useState(null);
   const [customerPopupOpen, setCustomerPopupOpen] = useState(false);
   const [customerPhotoFile, setCustomerPhotoFile] = useState(null);
@@ -597,7 +598,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [customerPhotoUploading, setCustomerPhotoUploading] = useState(false);
   const [customerPhotoStatus, setCustomerPhotoStatus] = useState('');
   const [leadMobileSearching, setLeadMobileSearching] = useState(false);
-  const [followForm, setFollowForm] = useState({lead_id:'', scheduled_at:'', response:'', notes:''});
+  const emptyFollowForm = {lead_id:'', scheduled_at:'', response:'', notes:''};
+  const [followForm, setFollowForm] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_quick_followup_form`, emptyFollowForm);
   const [rescheduleDrafts, setRescheduleDrafts] = useState({});
   const [rescheduleHistoryPreview, setRescheduleHistoryPreview] = useState(null);
   const [customerHistoryLeadId, setCustomerHistoryLeadId] = useState('');
@@ -621,7 +623,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       document.documentElement.style.overscrollBehavior = previousHtmlOverscroll;
     };
   }, [customerHistoryLeadId]);
-  const [expandedFollowupLead, setExpandedFollowupLead] = useState({});
+  const [expandedFollowupLead, setExpandedFollowupLead] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_expanded_quick_followup`, {});
   const [offerShareLeadId, setOfferShareLeadId] = useState('');
   const [offerShareCategoryByLead, setOfferShareCategoryByLead] = useState({});
   const emptySaleItem = () => ({category:'', product:'', product_master_id:'', brand:'', model:'', quantity:1, unit_price:'', down_payment:'0', installation:false, service_center_id:'', service_center_name:'', service_center_phone:'', serial:'', order_ref:'', contact:'', installation_address:'', remarks:'', exchange:false, old_product_name:'', old_brand_model:'', old_condition:'', old_description:'', old_received:false, exchange_due_at:'', wifi_required:false, wifi_provider:'', wifi_provider_name:'', wifi_provider_phone:'', wifi_price:'', wifi_location_url:'', wifi_remarks:''});
@@ -694,7 +696,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   }, [canLeads, canSales, canInstall, canService, canExchange, canIncentives, active]);
 
   useEffect(() => {
-    try { window.sessionStorage.setItem('dk_employee_active_tab', active); }
+    try { window.localStorage.setItem(`dk_employee_active_tab_${profile?.id || profile?.employee_code || 'employee'}`, active); }
     catch { /* Storage may be unavailable; navigation still works in memory. */ }
   }, [active]);
 
@@ -2025,8 +2027,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         }
       }
       autoFollowupMessage = [alternateSaveMessage, productLinkMessage, autoFollowupMessage].filter(Boolean).join(' ');
-      setLeadForm({surname:'',name:'',mobile:'',alternate:'',address:'',category:officialProductCategories[0] || '',product_master_id:'',brand:'',details:'',source:'field_visit',expected:'',expectedTime:'',budget:'',priority:'medium',remarks:''});
-      setLeadMobileChecked(false); setLeadCustomerMatch(null); setLeadCustomerHistory(null); closeCustomer360(); setCustomerPhotoFile(null); setCustomerPhotoPreview('');
+      setLeadForm({...emptyLeadForm, category:officialProductCategories[0] || ''});
+      setLeadMobileChecked(false); setLeadCustomerMatch(null);
+      setLeadCustomerHistory(null); closeCustomer360(); setCustomerPhotoFile(null); setCustomerPhotoPreview('');
       setNotice('');
       setLeadSuccess({
         leadCode: rpcResult.lead_code || '',
