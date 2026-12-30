@@ -305,6 +305,16 @@
  <div class="employee-panel" style="margin-top:14px"><div class="cardtitle"><h3>Previously Reviewed Incentives</h3></div><div id="incentiveReviewedList" class="admin-list"><div class="employee-empty">ఇంకా Reviewed Records లేవు.</div></div></div>
 </section>
 
+<div id="incentive360Modal" style="display:none;position:fixed;inset:0;z-index:100050;background:#071b49bb;padding:16px;overflow:auto">
+ <section style="background:#f5f8fd;max-width:1180px;margin:18px auto;border-radius:16px;padding:18px;max-height:calc(100vh - 36px);overflow:auto;box-shadow:0 18px 60px #0005">
+  <div class="employee-head" style="position:sticky;top:-18px;background:#f5f8fd;z-index:2;padding:8px 0">
+   <div><h2 style="margin:0">🔎 Incentive 360° Review</h2><p id="incentive360Subtitle">Lead, Sale, Owner, Calls & Proofs</p></div>
+   <div class="admin-actions"><button class="employee-btn secondary" id="closeIncentive360" type="button">Close</button></div>
+  </div>
+  <div id="incentive360Summary" class="employee-panel">360° వివరాలు లోడ్ అవుతున్నాయి…</div>
+  <div id="incentive360History"></div>
+ </section>
+</div>
 <section class="employee-view" id="reportsView" aria-label="Admin Master Reports Center">
   <div class="employee-head"><div><h2>▤ Admin Master Reports Center</h2><p>Business Records · Complete Master Data · Search · Date Filters · CSV Export</p></div><button class="employee-btn secondary" id="backFromReports" type="button">← Dashboard</button></div>
   <div class="card" id="ownerReportsPanel" style="margin:14px 0;border:1px solid #dbe6f5">
@@ -1739,6 +1749,11 @@
       else reopenMessage.textContent='Load failed: '+(msg.error||'Unknown error');
     }
     if(msg.type==='DK_LIST_LEAD_HISTORY_LEADS_RESULT'){const el=document.getElementById('leadHistoryMessage');if(msg.success){leadHistoryLeads=msg.data||[];renderLeadHistoryLeadOptions();el.textContent='మొత్తం Leads: '+leadHistoryLeads.length+' · ఒక Lead ఎంచుకుని History చూడండి.';}else el.textContent='Leads Load కాలేదు: '+(msg.error||'Unknown error');}
+    if(msg.type==='DK_GET_INCENTIVE_LEAD_HISTORY_RESULT'){
+      const target=document.getElementById('incentive360History');
+      if(msg.success){target.innerHTML='';renderLeadHistory(msg.data||{},'incentive360History');}
+      else target.textContent='360° History Load కాలేదు: '+(msg.error||'Unknown error');
+    }
     if(msg.type==='DK_GET_LEAD_HISTORY_RESULT'){const el=document.getElementById('leadHistoryMessage');if(msg.success){el.textContent='✓ ఈ Lead IDకి సంబంధించిన History లోడ్ అయింది.';renderLeadHistory(msg.data||{});}else el.textContent='History Load కాలేదు: '+(msg.error||'Unknown error');}
     if(msg.type==='DK_REVIEW_CONTACT_ATTEMPT_PROOF_RESULT'){const el=document.getElementById('leadHistoryMessage');if(msg.success){el.textContent='✓ Screenshot Proof Review Save అయింది. Latest status చూడటానికి Lead History మళ్లీ Load చేయండి.';}else{el.textContent='Proof Review Save కాలేదు: '+(msg.error||'Unknown error');}}
     if(msg.type==='DK_DECIDE_REOPEN_REQUEST_RESULT'){
@@ -1783,9 +1798,10 @@
         card.append(node('p','',`Status: ${String(r.calculation_status||'—').replaceAll('_',' ').toUpperCase()} · Payment: ${String(r.payment_status||'—').replaceAll('_',' ').toUpperCase()}`));
         if(isPending){
           const actions=node('div','admin-actions');
+          const review=node('button','secondary','🔎 360° Review');review.type='button';review.addEventListener('click',()=>openIncentive360(r));
           const yes=node('button','approve','✓ Approve');yes.addEventListener('click',()=>decideIncentive(r.id,'approved'));
           const no=node('button','reject','✕ Reject');no.addEventListener('click',()=>decideIncentive(r.id,'rejected'));
-          actions.append(yes,no);card.append(actions);
+          actions.append(review,yes,no);card.append(actions);
         }
         root.appendChild(card);
       });
@@ -1794,6 +1810,40 @@
     render('incentiveReviewedList',[...approved,...paid,...records.filter(r=>r.calculation_status==='rejected')],false);
     document.getElementById('incentiveApprovalMessage').textContent='Live records: '+records.length+' · Pending review: '+pending.length;
   }
+  let incentive360Current=null;
+  function openIncentive360(record){
+    const item=Array.isArray(record.item)?record.item[0]:record.item;
+    const sale=Array.isArray(item?.sale)?item.sale[0]:item?.sale;
+    const leadId=sale?.lead_id||record.lead_id||null;
+    incentive360Current=record;
+    const modal=document.getElementById('incentive360Modal');
+    modal.style.display='block';document.body.style.overflow='hidden';
+    document.getElementById('incentive360Subtitle').textContent=(sale?.sale_code||'Sale')+' · '+(item?.product_name||item?.product_category||'Product');
+    const summary=document.getElementById('incentive360Summary');summary.innerHTML='';
+    const money=v=>'₹'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+    const employees=(performanceData?.employees||[]);
+    const emp=id=>{const e=employees.find(x=>x.id===id);return e?(e.full_name||e.employee_code):'—';};
+    const created=record.calculated_at?new Date(record.calculated_at):null;
+    const status='Claim timestamp / imported-customer exemption must be verified from Lead claim data';
+    const details=[
+      ['Lead ID',leadId||'Not linked / unavailable'],
+      ['Lead Owner',emp(record.lead_owner_id)],
+      ['Sale Closer',emp(record.sale_closer_id)],
+      ['Sale',sale?.sale_code||'—'],
+      ['Sale Date',sale?.sale_date?new Date(sale.sale_date).toLocaleString('en-IN'):'—'],
+      ['Incentive',money(record.total_incentive)],
+      ['Allocation Total',money((performanceData?.incentiveAllocations||[]).filter(a=>a.incentive_record_id===record.id).reduce((s,a)=>s+Number(a.amount||0),0))],
+      ['Calculated At',created?created.toLocaleString('en-IN'):'—'],
+      ['168-hour eligibility',status]
+    ];
+    details.forEach(([label,value])=>{const p=node('p','',label+': '+value);p.style.margin='6px 0';summary.append(p);});
+    if(!leadId){document.getElementById('incentive360History').innerHTML='<div class="employee-panel">ఈ Incentive recordకు Saleలో Lead ID link లేదు. Lead History ఆటోమేటిక్‌గా తెరవలేము. Sale / Lead linkను పరిశీలించండి.</div>';return;}
+    document.getElementById('incentive360History').innerHTML='<div class="employee-panel">Lead History, Follow-ups, Calls, Call Screenshots, Status History, Reopen History, Linked Sales లోడ్ అవుతున్నాయి…</div>';
+    sendToApp('DK_GET_INCENTIVE_LEAD_HISTORY',{leadId,incentiveId:record.id});
+  }
+  function closeIncentive360(){document.getElementById('incentive360Modal').style.display='none';document.body.style.overflow='';incentive360Current=null;}
+  document.getElementById('closeIncentive360').addEventListener('click',closeIncentive360);
+  document.getElementById('incentive360Modal').addEventListener('click',e=>{if(e.target.id==='incentive360Modal')closeIncentive360();});
   function decideIncentive(id,decision){
     if(!id||!['approved','rejected'].includes(decision))return;
     if(!confirm(decision==='approved'?'ఈ Incentive‌ను Approve చేయాలా?':'ఈ Incentive‌ను Reject చేయాలా?'))return;
