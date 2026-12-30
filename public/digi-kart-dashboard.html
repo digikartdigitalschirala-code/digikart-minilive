@@ -1138,14 +1138,34 @@
   document.querySelectorAll('.sidebar .nav a').forEach(link=>link.addEventListener('click',()=>closeMobileAdminMenu()));
   document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMobileAdminMenu();});
 
+  // Keep this registry in sync with every actual Sidebar navigation item.
+  // Dashboard and Menu Management remain fixed and are intentionally not configurable here.
   const adminMenuItems = [
-    ['customers','Customers'],['leads','Leads & Enquiries'],['followups','Follow-ups'],
-    ['sales','Sales & Payments'],['incentives','Incentives'],['service-records','Service Records'],
-    ['installation','Installation'],['service-centers','Service Centers'],['campaigns','Campaigns'],['offers','Offers & Posters'],
-    ['employees','Employees (HR)'],['reopens','Lead Reopen Approvals'],['lead-history','Lead History & Lifecycle'],['data-management','Data Management'],['products','Product & Incentive Setup'],
-    ['notifications-history','Notifications & History'],['team-chat-moderation','Team Chat Moderation'],
-    ['attendance','Attendance & Salary'],['reports','Reports & Analytics'],['training','Training & Motivation'],
-    ['team-chat','Team Chat'],['notifications','Notifications']
+    ['customers','Customers'],
+    ['existing-customers','Existing Customers Upload'],
+    ['leads','Leads & Enquiries'],
+    ['followups','Follow-ups'],
+    ['sales','Sales & Payments'],
+    ['incentives','Incentive Approvals'],
+    ['service-records','Service Records'],
+    ['installation','Installation'],
+    ['service-centers','Service Centers'],
+    ['campaigns','Campaigns'],
+    ['offers','Offers & Posters'],
+    ['offer-catalog','Offer Product Catalog'],
+    ['auction-zone','Auction Zone'],
+    ['employees','Employees (HR)'],
+    ['reopens','Lead Reopen Approvals'],
+    ['lead-history','Lead History & Lifecycle'],
+    ['data-management','Data Management'],
+    ['products','Product & Incentive Setup'],
+    ['notifications-history','Notifications & History'],
+    ['team-chat-moderation','Team Chat Moderation'],
+    ['attendance','Attendance & Salary'],
+    ['reports','Reports & Analytics'],
+    ['training','Training & Motivation'],
+    ['team-chat','Team Chat'],
+    ['notifications','Notifications']
   ];
   let hiddenAdminMenuKeys = [];
   const SIDEBAR_GROUPS_KEY = 'dk_admin_sidebar_groups_v1';
