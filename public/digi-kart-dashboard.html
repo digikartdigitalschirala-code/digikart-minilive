@@ -267,7 +267,7 @@
 <body><div class="app">
 <aside class="sidebar"><div class="brand"><div class="brandmark">DK</div><div><b>Digi Kart Digitals</b><small>Lead & Sales Management System</small></div></div><nav class="nav"><a data-menu-key="dashboard" class="active" href="#" data-page="dashboard"><span class="ico">▦</span> Dashboard</a><a data-menu-key="customers" href="#"><span class="ico">♙</span> Customers</a><a data-menu-key="existing-customers" href="#" data-page="existing-customers"><span class="ico">⬆</span> Existing Customers Upload</a><a data-menu-key="leads" href="#"><span class="ico">⚑</span> Leads & Enquiries</a><a data-menu-key="followups" href="#"><span class="ico">☎</span> Follow-ups</a><a data-menu-key="sales" href="#"><span class="ico">🛒</span> Sales & Payments</a><a data-menu-key="incentives" href="#" data-page="incentives"><span class="ico">🎁</span> Incentive Approvals</a><a data-menu-key="service-records" href="#"><span class="ico">🛠</span> Service Records</a><a data-menu-key="installation" href="#"><span class="ico">▣</span> Installation</a><a data-menu-key="service-centers" href="#" data-page="service-centers"><span class="ico">☎</span> Service Centers</a><a data-menu-key="campaigns" href="#"><span class="ico">♧</span> Campaigns</a><a data-menu-key="offers" href="#" data-page="offers"><span class="ico">🖼</span> Offers & Posters</a> <a data-menu-key="offer-catalog" href="#" data-page="offer-catalog"><span class="ico">🛍</span> Offer Product Catalog</a><a data-menu-key="auction-zone" href="#" data-page="auction-zone"><span class="ico">🔨</span> Auction Zone</a><a data-menu-key="employees" href="#" data-page="employees"><span class="ico">♟</span> Employees (HR)</a><a data-menu-key="reopens" href="#" data-page="reopens"><span class="ico">↻</span> Lead Reopen Approvals</a><a data-menu-key="lead-history" href="#" data-page="lead-history"><span class="ico">▤</span> Lead History & Lifecycle</a><a data-menu-key="data-management" href="#" data-page="data-management"><span class="ico">▤</span> Delete Records</a><a data-menu-key="products" href="#" data-page="products"><span class="ico">▣</span> Product & Incentive Setup</a><a data-menu-key="notifications-history" href="#" data-page="notifications"><span class="ico">♧</span> Notifications & History</a><a data-menu-key="team-chat-moderation" href="#" data-page="team-chat"><span class="ico">☏</span> Team Chat Moderation</a><a data-menu-key="reports" href="#" data-page="reports"><span class="ico">▤</span> Reports & Analytics</a><a data-menu-key="training" href="#"><span class="ico">◉</span> Training & Motivation</a><a data-menu-key="notifications" href="#"><span class="ico">♧</span> Notifications</a><a data-menu-key="menu-settings" href="#" data-page="menu-settings"><span class="ico">⚙</span> Menu Management</a></nav><div class="sidefoot">Digi Kart Digitals · Corporate Workspace<br>Responsive UI Concept</div></aside>
 <div class="mobile-menu-backdrop" id="mobileMenuBackdrop" aria-hidden="true"></div>
-<main class="main"><header class="topbar"><button class="mobile-menu-toggle" id="mobileMenuToggle" type="button" aria-label="Open admin menu" aria-expanded="false">☰</button><div class="brandmobile"><div class="brandmark">DK</div>Digi Kart Digitals</div><div class="search">⌕ &nbsp; Search customer, lead, sale, service, IMEI…</div><div class="topright"><button class="circlebtn">＋</button><button class="circlebtn">♧<span class="dot">12</span></button><button class="circlebtn">▤<span class="dot" style="background:#0b9d58">3</span></button><div class="profile"><img src="admin-avatar.png" alt="Admin profile"><span>Admin<br><small style="color:#8290a6;font-weight:500">Super Admin</small></span>⌄</div></div></header>
+<main class="main"><header class="topbar"><button class="mobile-menu-toggle" id="mobileMenuToggle" type="button" aria-label="Open admin menu" aria-expanded="false">☰</button><div class="brandmobile"><div class="brandmark">DK</div>Digi Kart Digitals</div><div class="topright"><button class="circlebtn">＋</button><button class="circlebtn">♧<span class="dot">12</span></button><button class="circlebtn">▤<span class="dot" style="background:#0b9d58">3</span></button><div class="profile"><img src="admin-avatar.png" alt="Admin profile"><span>Admin<br><small style="color:#8290a6;font-weight:500">Super Admin</small></span>⌄</div></div></header>
 <div id="dashboardLeadReportModal" style="display:none;position:fixed;inset:0;z-index:210000;background:rgba(6,20,48,.76);padding:18px;overflow:auto">
  <section style="max-width:1320px;margin:12px auto;background:#f4f7fc;border-radius:18px;padding:20px;max-height:calc(100vh - 40px);overflow:auto;box-shadow:0 20px 70px #0005">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h2 style="margin:0;color:#173b70">📊 Enquiry / Lead Live Report</h2><p id="dashboardLeadReportMeta" class="sub">Live Supabase data</p></div><button class="employee-btn secondary" id="closeDashboardLeadReport" type="button">Close</button></div>
@@ -756,10 +756,31 @@
 </section>
 <section id="customersMasterView" style="display:none;padding:25px 28px 38px;max-width:1800px;margin:auto" aria-label="Customers">
  <div class="employee-head"><div><h2>♙ Customers</h2><p>Customer Masterలో ఉన్న అన్ని Customer రికార్డులు · Search / View / Edit</p></div><div class="admin-actions"><button class="employee-btn secondary" id="refreshCustomersMaster" type="button">↻ Refresh</button></div></div>
- <div class="employee-panel">
-  <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:center"><input id="customersMasterSearch" type="search" placeholder="Name / Mobile / Address Search" style="flex:1;min-width:220px;padding:11px;border:1px solid #cbd5e1;border-radius:9px"><select id="customersMasterSourceFilter" style="padding:11px;border:1px solid #cbd5e1;border-radius:9px"><option value="all">All Customer Sources</option><option value="existing_customer_import">Imported Existing Customers</option><option value="reference">Reference Customers</option><option value="other">Other Customers</option></select><span id="customersMasterCount" class="sub">Customers లోడ్ చేయండి.</span></div>
-  <div id="customersMasterStatus" class="admin-status" aria-live="polite" style="margin-top:10px">Customer Master Data లోడ్ చేయడానికి Refresh క్లిక్ చేయండి.</div>
-  <div id="customersMasterList" style="display:grid;gap:9px;margin-top:12px"></div>
+ <div class="employee-panel" style="display:grid;gap:14px">
+  <div class="admin-grid" style="grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px">
+   <div class="employee-panel" style="padding:13px;background:#f8fbff"><div class="sub">Total Customers</div><strong id="cmTotal" style="font-size:25px;color:#123b70">—</strong></div>
+   <div class="employee-panel" style="padding:13px;background:#f0fdf4"><div class="sub">Imported Existing</div><strong id="cmImported" style="font-size:25px;color:#15803d">—</strong></div>
+   <div class="employee-panel" style="padding:13px;background:#eff6ff"><div class="sub">Reference</div><strong id="cmReference" style="font-size:25px;color:#1d4ed8">—</strong></div>
+   <div class="employee-panel" style="padding:13px;background:#fff7ed"><div class="sub">Other Sources</div><strong id="cmOther" style="font-size:25px;color:#c2410c">—</strong></div>
+  </div>
+  <div style="display:grid;grid-template-columns:minmax(230px,2fr) repeat(3,minmax(145px,1fr));gap:10px;align-items:end">
+   <label style="display:grid;gap:5px;font-size:12px;font-weight:750">Search Customers<input id="customersMasterSearch" type="search" placeholder="Name, mobile, customer code or address" style="width:100%;box-sizing:border-box;padding:11px;border:1px solid #cbd5e1;border-radius:9px"></label>
+   <label style="display:grid;gap:5px;font-size:12px;font-weight:750">Customer Source<select id="customersMasterSourceFilter" style="width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:9px"><option value="all">All Sources</option><option value="existing_customer_import">Imported Existing</option><option value="reference">Reference</option><option value="direct_walkin">Direct Walk-in</option><option value="other">Other Sources</option></select></label>
+   <label style="display:grid;gap:5px;font-size:12px;font-weight:750">Registered From<input id="customersMasterFrom" type="date" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #cbd5e1;border-radius:9px"></label>
+   <label style="display:grid;gap:5px;font-size:12px;font-weight:750">Registered To<input id="customersMasterTo" type="date" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #cbd5e1;border-radius:9px"></label>
+  </div>
+  <div style="display:flex;gap:9px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+   <div id="customersMasterCount" class="sub">Customers లోడ్ చేయండి.</div>
+   <div class="admin-actions"><label class="sub">Rows <select id="customersMasterPageSize" style="padding:7px;border:1px solid #cbd5e1;border-radius:8px"><option>25</option><option>50</option><option>100</option></select></label><button class="employee-btn secondary" id="clearCustomersMasterFilters" type="button">Clear Filters</button><button class="employee-btn secondary" id="exportCustomersMasterCsv" type="button">⬇ Export CSV</button></div>
+  </div>
+  <div id="customersMasterStatus" class="admin-status" aria-live="polite">Customer Master Data లోడ్ చేయడానికి Refresh క్లిక్ చేయండి.</div>
+  <div style="overflow-x:auto;border:1px solid #e2e8f0;border-radius:12px">
+   <table style="width:100%;border-collapse:collapse;min-width:850px;background:#fff">
+    <thead style="background:#f1f5f9"><tr><th style="text-align:left;padding:12px">Customer</th><th style="text-align:left;padding:12px">Mobile</th><th style="text-align:left;padding:12px">Location</th><th style="text-align:left;padding:12px">Source</th><th style="text-align:left;padding:12px">Registered</th><th style="text-align:left;padding:12px">Actions</th></tr></thead>
+    <tbody id="customersMasterList"><tr><td colspan="6" style="padding:22px;text-align:center;color:#64748b">Refresh క్లిక్ చేసి Customer Records లోడ్ చేయండి.</td></tr></tbody>
+   </table>
+  </div>
+  <div id="customersMasterPagination" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"></div>
  </div>
 </section>
 <section id="existingCustomersImportView" style="display:none;padding:25px 28px 38px;max-width:1800px;margin:auto" aria-label="Existing Customers Upload">
@@ -1113,36 +1134,68 @@
   function loadNotificationEmployees(){sendToApp('DK_LIST_EMPLOYEES',{});}
   function renderAdminNotifications(rows){const root=document.getElementById('adminNotificationList');root.innerHTML='';if(!rows||!rows.length){root.appendChild(node('div','employee-empty','గత 30 రోజుల్లో Notifications లేవు.'));return;}rows.forEach(r=>{const card=node('article','admin-record');card.append(node('h4','',r.title));card.append(node('p','',r.message));card.append(node('p','','To: '+(r.target_employee_id||'All Employees')+' · '+new Date(r.created_at).toLocaleString('en-IN')));root.appendChild(card);});}
   let customersMasterRows=[];
+  let customersMasterPage=1;
   function loadCustomersMaster(){const status=document.getElementById('customersMasterStatus');if(status)status.textContent='Customer Master Data లోడ్ అవుతోంది…';sendToApp('DK_LIST_CUSTOMERS_MASTER',{});}
-  function renderCustomersMaster(rows){
-    customersMasterRows=Array.isArray(rows)?rows:[];
+  function cmDate(value){if(!value)return '';const d=new Date(value);return Number.isNaN(d.getTime())?'':d.toISOString().slice(0,10);}
+  function cmSource(value){const s=String(value||'').toLowerCase();if(s==='existing_customer_import')return 'Imported Existing';if(s==='reference')return 'Reference';if(s==='direct_walkin'||s==='direct_walk_in')return 'Direct Walk-in';return s?s.replace(/_/g,' '):'Not specified';}
+  function cmFilteredRows(){
     const query=(document.getElementById('customersMasterSearch')?.value||'').trim().toLowerCase();
     const sourceFilter=document.getElementById('customersMasterSourceFilter')?.value||'all';
-    const filtered=customersMasterRows.filter(r=>{
-      const matchesText=[r.full_name,r.mobile_number,r.address,r.customer_code].some(v=>String(v||'').toLowerCase().includes(query));
+    const from=document.getElementById('customersMasterFrom')?.value||'';
+    const to=document.getElementById('customersMasterTo')?.value||'';
+    return customersMasterRows.filter(r=>{
+      const haystack=[r.full_name,r.mobile_number,r.address,r.city,r.state,r.pincode,r.customer_code,r.customer_source].map(v=>String(v||'').toLowerCase()).join(' ');
       const source=String(r.customer_source||'').toLowerCase();
-      const matchesSource=sourceFilter==='all'||(sourceFilter==='other'?!['existing_customer_import','reference'].includes(source):source===sourceFilter);
-      return matchesText&&matchesSource;
-    });
-    const root=document.getElementById('customersMasterList');root.innerHTML='';
-    document.getElementById('customersMasterCount').textContent=`మొత్తం ${customersMasterRows.length} · Filterలో ${filtered.length}`;
-    if(!filtered.length){root.appendChild(node('div','employee-empty','ఈ Filterకు Customer రికార్డులు లేవు.'));return;}
-    filtered.forEach(r=>{
-      const card=node('article','admin-record');
-      card.style.cssText='padding:14px 16px;display:grid;gap:6px';
-      const name=node('h4','',(r.full_name||'Name లేదు')+'  ·  '+(r.mobile_number||'Mobile లేదు'));
-      name.style.margin='0';card.append(name);
-      card.append(node('p','',[r.address,r.city,r.state,r.pincode].filter(Boolean).join(' · ')||'Address వివరాలు లేవు'));
-      const sourceLabel=String(r.customer_source||'not specified').replace(/_/g,' ');
-      card.append(node('p','sub',`Customer Code: ${r.customer_code||'—'}  ·  Source: ${sourceLabel}  ·  Registered: ${r.created_at?new Date(r.created_at).toLocaleDateString('en-IN'):'—'}`));
-      const actions=node('div','admin-actions');
-      const edit=node('button','employee-btn','View / Edit Details');edit.type='button';edit.addEventListener('click',()=>{window.parent.postMessage({type:'DK_OPEN_CUSTOMER_MASTER_EDITOR',customerId:r.id},window.location.origin);});
-      actions.append(edit);card.append(actions);root.append(card);
+      const matchesText=!query||haystack.includes(query);
+      const matchesSource=sourceFilter==='all'||(sourceFilter==='other'?!['existing_customer_import','reference','direct_walkin','direct_walk_in'].includes(source):sourceFilter==='direct_walkin'?['direct_walkin','direct_walk_in'].includes(source):source===sourceFilter);
+      const registered=cmDate(r.created_at);
+      return matchesText&&matchesSource&&(!from||(registered&&registered>=from))&&(!to||(registered&&registered<=to));
     });
   }
+  function renderCustomersMaster(rows){
+    customersMasterRows=Array.isArray(rows)?rows:[];
+    const countSource=key=>customersMasterRows.filter(r=>String(r.customer_source||'').toLowerCase()===key).length;
+    document.getElementById('cmTotal').textContent=customersMasterRows.length.toLocaleString('en-IN');
+    document.getElementById('cmImported').textContent=countSource('existing_customer_import').toLocaleString('en-IN');
+    document.getElementById('cmReference').textContent=countSource('reference').toLocaleString('en-IN');
+    document.getElementById('cmOther').textContent=customersMasterRows.filter(r=>!['existing_customer_import','reference','direct_walkin','direct_walk_in'].includes(String(r.customer_source||'').toLowerCase())).length.toLocaleString('en-IN');
+    const filtered=cmFilteredRows(),size=Math.max(1,Number(document.getElementById('customersMasterPageSize')?.value||25)),pages=Math.max(1,Math.ceil(filtered.length/size));
+    customersMasterPage=Math.min(Math.max(1,customersMasterPage),pages);
+    const visible=filtered.slice((customersMasterPage-1)*size,customersMasterPage*size),root=document.getElementById('customersMasterList');root.innerHTML='';
+    document.getElementById('customersMasterCount').textContent=`మొత్తం ${customersMasterRows.length.toLocaleString('en-IN')} · Filter ఫలితాలు ${filtered.length.toLocaleString('en-IN')} · Page ${customersMasterPage}/${pages}`;
+    if(!visible.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=6;td.style.cssText='padding:26px;text-align:center;color:#64748b';td.textContent='ఈ Search / Filter‌కు Customer రికార్డులు లేవు.';tr.append(td);root.append(tr);}
+    visible.forEach(r=>{
+      const tr=document.createElement('tr');tr.style.borderTop='1px solid #e2e8f0';
+      const customer=document.createElement('td');customer.style.padding='12px';const name=document.createElement('strong');name.textContent=r.full_name||'Name లేదు';const code=document.createElement('div');code.className='sub';code.style.marginTop='4px';code.textContent=r.customer_code||'Customer ID లేదు';customer.append(name,code);
+      const mobile=document.createElement('td');mobile.style.padding='12px';mobile.textContent=r.mobile_number||'—';
+      const location=document.createElement('td');location.style.padding='12px';location.textContent=[r.address,r.city,r.state,r.pincode].filter(Boolean).join(', ')||'—';
+      const source=document.createElement('td');source.style.padding='12px';const badge=document.createElement('span');badge.textContent=cmSource(r.customer_source);badge.style.cssText='display:inline-block;padding:5px 9px;border-radius:20px;background:#eff6ff;color:#1d4ed8;font-size:11px;font-weight:750';source.append(badge);
+      const registered=document.createElement('td');registered.style.padding='12px';registered.textContent=r.created_at?new Date(r.created_at).toLocaleDateString('en-IN'):'—';
+      const actions=document.createElement('td');actions.style.padding='12px';const wrap=document.createElement('div');wrap.style.cssText='display:flex;gap:6px;flex-wrap:wrap';
+      const view=document.createElement('button');view.type='button';view.className='employee-btn';view.textContent='View / Edit';view.addEventListener('click',()=>window.parent.postMessage({type:'DK_OPEN_CUSTOMER_MASTER_EDITOR',customerId:r.id},window.location.origin));wrap.append(view);
+      const phone=String(r.mobile_number||'').replace(/\D/g,'');
+      if(phone.length>=10){const call=document.createElement('a');call.href='tel:'+phone;call.textContent='Call';call.className='employee-btn secondary';call.style.textDecoration='none';wrap.append(call);const wa=document.createElement('a');wa.href='https://wa.me/'+(phone.length===10?'91':'')+phone;wa.target='_blank';wa.rel='noopener noreferrer';wa.textContent='WhatsApp';wa.className='employee-btn secondary';wa.style.textDecoration='none';wrap.append(wa);}
+      actions.append(wrap);tr.append(customer,mobile,location,source,registered,actions);root.append(tr);
+    });
+    const pagination=document.getElementById('customersMasterPagination');pagination.innerHTML='';
+    const info=document.createElement('span');info.className='sub';info.textContent=filtered.length?`Showing ${(customersMasterPage-1)*size+1}–${Math.min(customersMasterPage*size,filtered.length)} of ${filtered.length}`:'No records';
+    const controls=document.createElement('div');controls.className='admin-actions';
+    const prev=document.createElement('button');prev.type='button';prev.className='employee-btn secondary';prev.textContent='← Previous';prev.disabled=customersMasterPage<=1;prev.addEventListener('click',()=>{customersMasterPage--;renderCustomersMaster(customersMasterRows);});
+    const next=document.createElement('button');next.type='button';next.className='employee-btn secondary';next.textContent='Next →';next.disabled=customersMasterPage>=pages;next.addEventListener('click',()=>{customersMasterPage++;renderCustomersMaster(customersMasterRows);});
+    controls.append(prev,next);pagination.append(info,controls);
+  }
+  function exportCustomersMasterCsv(){
+    const rows=cmFilteredRows();if(!rows.length){alert('Export చేయడానికి Customer Records లేవు.');return;}
+    const columns=[['Customer Code','customer_code'],['Name','full_name'],['Mobile','mobile_number'],['Address','address'],['City','city'],['State','state'],['Pincode','pincode'],['Source','customer_source'],['Registered','created_at']];
+    const quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+    const csv=[columns.map(c=>quote(c[0])).join(','),...rows.map(r=>columns.map(c=>quote(r[c[1]])).join(','))].join('\r\n');
+    const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download='DigiKart_Customers_'+new Date().toISOString().slice(0,10)+'.csv';document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
+  }
   document.getElementById('refreshCustomersMaster')?.addEventListener('click',loadCustomersMaster);
-  document.getElementById('customersMasterSearch')?.addEventListener('input',()=>renderCustomersMaster(customersMasterRows));
-  document.getElementById('customersMasterSourceFilter')?.addEventListener('change',()=>renderCustomersMaster(customersMasterRows));
+  ['customersMasterSearch','customersMasterSourceFilter','customersMasterFrom','customersMasterTo','customersMasterPageSize'].forEach(id=>document.getElementById(id)?.addEventListener(id==='customersMasterSearch'?'input':'change',()=>{customersMasterPage=1;renderCustomersMaster(customersMasterRows);}));
+  document.getElementById('clearCustomersMasterFilters')?.addEventListener('click',()=>{['customersMasterSearch','customersMasterFrom','customersMasterTo'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});document.getElementById('customersMasterSourceFilter').value='all';customersMasterPage=1;renderCustomersMaster(customersMasterRows);});
+  document.getElementById('exportCustomersMasterCsv')?.addEventListener('click',exportCustomersMasterCsv);
   document.querySelectorAll('[data-menu-key="customers"]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage('customers');}));
   function dashboardMoney(value){return '₹'+Number(value||0).toLocaleString('en-IN',{maximumFractionDigits:0});}
   function dashboardDate(value){return value?new Date(value).toLocaleDateString('en-IN'):'—';}
