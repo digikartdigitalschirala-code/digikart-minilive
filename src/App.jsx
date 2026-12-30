@@ -5306,15 +5306,23 @@ export default function App() {
         if (!session || !profileState.admin) { reply(false,null,'Admin అనుమతి అవసరం.'); return; }
         try {
           if (request.type === 'DK_GET_ADMIN_MENU_SETTINGS') {
-            const {data,error} = await supabase.from('dk_admin_ui_preferences').select('hidden_menu_keys').eq('user_id',session.user.id).maybeSingle();
+            const {data,error} = await supabase.from('dk_admin_ui_preferences').select('hidden_menu_keys,sidebar_groups,sidebar_group_assignments').eq('user_id',session.user.id).maybeSingle();
             if (error) throw error;
-            reply(true,{hidden_menu_keys:data?.hidden_menu_keys||[]},null);
+            reply(true,{hidden_menu_keys:data?.hidden_menu_keys||[],sidebar_groups:Array.isArray(data?.sidebar_groups)?data.sidebar_groups:[],sidebar_group_assignments:data?.sidebar_group_assignments&&typeof data.sidebar_group_assignments==='object'?data.sidebar_group_assignments:{}},null);
           } else {
             const allowed = new Set(['customers','leads','followups','sales','incentives','service-records','installation','service-centers','campaigns','employees','reopens','lead-history','data-management','products','notifications-history','team-chat-moderation','auction-zone','attendance','reports','training','team-chat','notifications']);
             const hidden = Array.isArray(request.payload?.hidden_menu_keys) ? [...new Set(request.payload.hidden_menu_keys.filter(k=>allowed.has(k)))] : [];
-            const {data,error} = await supabase.from('dk_admin_ui_preferences').upsert({user_id:session.user.id,hidden_menu_keys:hidden,updated_at:new Date().toISOString()},{onConflict:'user_id'}).select('hidden_menu_keys').single();
+            const rawGroups=Array.isArray(request.payload?.sidebar_groups)?request.payload.sidebar_groups:[];
+            const groups=rawGroups.filter(g=>g&&typeof g.id==='string'&&typeof g.name==='string'&&g.id.trim()&&g.name.trim()).slice(0,100).map(g=>({id:g.id.trim().slice(0,80),name:g.name.trim().slice(0,40)}));
+            const groupIds=new Set(groups.map(g=>g.id));
+            const rawAssignments=request.payload?.sidebar_group_assignments&&typeof request.payload.sidebar_group_assignments==='object'?request.payload.sidebar_group_assignments:{};
+            const assignments={};
+            for (const [key,value] of Object.entries(rawAssignments)) {
+              if (allowed.has(key)&&typeof value==='string'&&groupIds.has(value)) assignments[key]=value;
+            }
+            const {data,error} = await supabase.from('dk_admin_ui_preferences').upsert({user_id:session.user.id,hidden_menu_keys:hidden,sidebar_groups:groups,sidebar_group_assignments:assignments,updated_at:new Date().toISOString()},{onConflict:'user_id'}).select('hidden_menu_keys,sidebar_groups,sidebar_group_assignments').single();
             if (error) throw error;
-            reply(true,{hidden_menu_keys:data.hidden_menu_keys||[]},null);
+            reply(true,{hidden_menu_keys:data.hidden_menu_keys||[],sidebar_groups:Array.isArray(data.sidebar_groups)?data.sidebar_groups:[],sidebar_group_assignments:data.sidebar_group_assignments&&typeof data.sidebar_group_assignments==='object'?data.sidebar_group_assignments:{}},null);
           }
         } catch(error) { reply(false,null,error.message||'Menu Settings operation failed'); }
         return;
