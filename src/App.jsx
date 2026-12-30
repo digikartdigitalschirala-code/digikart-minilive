@@ -5310,7 +5310,7 @@ export default function App() {
             if (error) throw error;
             reply(true,{hidden_menu_keys:data?.hidden_menu_keys||[],sidebar_groups:Array.isArray(data?.sidebar_groups)?data.sidebar_groups:[],sidebar_group_assignments:data?.sidebar_group_assignments&&typeof data.sidebar_group_assignments==='object'?data.sidebar_group_assignments:{}},null);
           } else {
-            const allowed = new Set(['customers','leads','followups','sales','incentives','service-records','installation','service-centers','campaigns','employees','reopens','lead-history','data-management','products','notifications-history','team-chat-moderation','auction-zone','attendance','reports','training','team-chat','notifications']);
+            const allowed = new Set(['customers','existing-customers','leads','followups','sales','incentives','service-records','installation','service-centers','campaigns','offers','offer-catalog','auction-zone','employees','reopens','lead-history','data-management','products','notifications-history','team-chat-moderation','reports','training','notifications']);
             const hidden = Array.isArray(request.payload?.hidden_menu_keys) ? [...new Set(request.payload.hidden_menu_keys.filter(k=>allowed.has(k)))] : [];
             const rawGroups=Array.isArray(request.payload?.sidebar_groups)?request.payload.sidebar_groups:[];
             const groups=rawGroups.filter(g=>g&&typeof g.id==='string'&&typeof g.name==='string'&&g.id.trim()&&g.name.trim()).slice(0,100).map(g=>({id:g.id.trim().slice(0,80),name:g.name.trim().slice(0,40)}));
