@@ -5497,6 +5497,7 @@ export default function App() {
             reply(true,rows,null); return;
           }
           if (request.type === 'DK_SAVE_OFFER_PRODUCT') {
+            throw new Error('Catalog‌లో Product Create / Edit నిలిపివేయబడింది. Product & Incentive Setupలో మాత్రమే Product నమోదు చేయండి.');
             const productName = String(p.product_name || '').trim();
             if (!productName || !p.category_id) throw new Error('Product పేరు మరియు Category తప్పనిసరి.');
             const productType = p.product_type === 'used' ? 'used' : 'new';
