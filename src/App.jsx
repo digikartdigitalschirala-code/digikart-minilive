@@ -346,26 +346,29 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     return () => { cancelled = true; };
   }, [active]);
 
-  // Field-duty GPS route tracking: one point every 5 minutes while an attendance session is open.
-  // Browser background execution is best-effort; the server validates the active punch and duty type.
+  // GPS route tracking: capture immediately for an open attendance session,
+  // then attempt one fresh point every 5 minutes until Check-Out.
+  // Store Duty and both Hybrid work modes use the same route recorder.
+  // Browser background execution remains best-effort.
   useEffect(() => {
     const employee = employeeAttendanceSalary?.employee;
     const rows = employeeAttendanceSalary?.attendance || [];
     if (!employee?.id) return;
     const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date());
     const openPunch = rows.find(r => String(r.attendance_date)===today && r.check_in_at && !r.check_out_at);
-    const dutyRaw = String(employee.duty_type_override || employee.default_duty_type || employee.duty_type || '').toLowerCase();
-    const isHybrid = dutyRaw === 'hybrid' || dutyRaw.includes('hybrid');
-    if (!openPunch || !isHybrid || String(openPunch.work_mode || '') !== 'field_work') {
+    if (!openPunch) {
       setGpsRouteStatus({state:'idle',lastSavedAt:null,error:''});
+      gpsRouteLastCaptureRef.current = 0;
       return;
     }
+
     let stopped = false;
     setGpsRouteStatus(v=>({...v,state:'active',error:''}));
     const capture = async () => {
       if (stopped || gpsRouteCaptureInFlightRef.current || !navigator.geolocation) return;
       const now = Date.now();
-      if (now - gpsRouteLastCaptureRef.current < 4 * 60 * 1000) return;
+      // Avoid duplicate points immediately after Check-In / tab visibility changes.
+      if (gpsRouteLastCaptureRef.current && now - gpsRouteLastCaptureRef.current < 4 * 60 * 1000) return;
       gpsRouteCaptureInFlightRef.current = true;
       try {
         const position = await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:25000,maximumAge:0}));
@@ -383,12 +386,14 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         setGpsRouteStatus(v=>({...v,state:'error',error:err?.message||'GPS point save కాలేదు.'}));
       } finally { gpsRouteCaptureInFlightRef.current = false; }
     };
+
+    // Do not wait five minutes for the first point after page load/reopen.
+    capture();
     const timer = window.setInterval(capture,5*60*1000);
     const onVisible = () => { if (document.visibilityState==='visible') capture(); };
     document.addEventListener('visibilitychange',onVisible);
     return () => { stopped=true; window.clearInterval(timer); document.removeEventListener('visibilitychange',onVisible); };
   }, [employeeAttendanceSalary?.employee?.id, employeeAttendanceSalary?.attendance]);
-
   const loadHourlySelfieRequests = async () => {
     if (!employeeAttendanceSalary?.employee?.id) return;
     const { data, error } = await supabase.rpc('employee_get_my_selfie_requests');
@@ -4470,11 +4475,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <div style={{padding:11,borderRadius:10,background:'#fff',border:'1px solid #e4eaf3'}}><small style={{color:'#667085'}}>Today Check-Out</small><b style={{display:'block',marginTop:4,color:checkedOut?'#16803c':'#667085'}}>{checkedOut?new Date(todayRow.check_out_at).toLocaleTimeString('en-IN'):'Not Yet'}</b></div>
               <div style={{padding:11,borderRadius:10,background:'#fff',border:'1px solid #e4eaf3'}}><small style={{color:'#667085'}}>Hourly Selfie Tracking</small><b style={{display:'block',marginTop:4,color:employeeAttendanceSalary.employee?.hourly_selfie_tracking?'#16803c':'#667085'}}>{employeeAttendanceSalary.employee?.hourly_selfie_tracking?'ON':'OFF'}</b></div>
             </div>
-            {String(employeeAttendanceSalary.employee?.default_duty_type||'').toLowerCase()==='hybrid' && todayRow?.work_mode==='field_work' && <div role="status" style={{padding:10,margin:'0 0 12px',borderRadius:9,border:'1px solid #d8e5f5',background:'#fff',fontSize:12}}>
-              <b>GPS Route Tracking: {gpsRouteStatus.state==='active'?'Active':gpsRouteStatus.state==='error'?'Error':'Waiting'}</b>
-              <div>Last Saved: {gpsRouteStatus.lastSavedAt?new Date(gpsRouteStatus.lastSavedAt).toLocaleTimeString('en-IN'):'Not saved yet'}</div>
-              {gpsRouteStatus.error&&<div style={{color:'#b42318'}}>Error: {gpsRouteStatus.error}</div>}
-              <small>Browser backgroundలో ఉండగా tracking తాత్కాలికంగా ఆగవచ్చు.</small>
+            {checkedIn && !checkedOut && <div role="status" style={{padding:10,margin:'0 0 12px',borderRadius:9,border:'1px solid #b9d5f5',background:gpsRouteStatus.state==='error'?'#fff5f5':'#f0f7ff',fontSize:12}}>
+              <b style={{color:gpsRouteStatus.state==='error'?'#b42318':'#174b86'}}>📍 GPS Route Tracking: {gpsRouteStatus.state==='active'?'Active':gpsRouteStatus.state==='error'?'Needs Attention':'Starting'}</b>
+              <div style={{marginTop:4}}>Last Saved: {gpsRouteStatus.lastSavedAt?new Date(gpsRouteStatus.lastSavedAt).toLocaleTimeString('en-IN'):'Waiting for first GPS point'}</div>
+              {gpsRouteStatus.error&&<div style={{color:'#b42318',marginTop:4}}>Save Error: {gpsRouteStatus.error}</div>}
+              <small style={{display:'block',marginTop:4,color:'#667085'}}>Check-In నుంచి Check-Out వరకు ప్రతి 5 నిమిషాలకు GPS point save అవుతుంది. Browser backgroundలో ఉండగా tracking తాత్కాలికంగా ఆగవచ్చు.</small>
             </div>}
             {!checkedOut && <>
               {String(employeeAttendanceSalary.employee?.duty_type_override||employeeAttendanceSalary.employee?.default_duty_type||'').toLowerCase()==='hybrid' && <div style={{margin:'0 0 14px',padding:12,border:'1px solid #c7d7f4',borderRadius:10,background:'#fff'}}>
