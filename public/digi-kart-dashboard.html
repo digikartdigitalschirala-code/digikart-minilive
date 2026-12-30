@@ -698,6 +698,14 @@
  </div>
  <div class="employee-panel" style="margin-top:16px"><div class="employee-head"><div><h3>Pending Deposit Verification</h3><p>PhonePe UTR మరియు బ్యాంక్ క్రెడిట్ ధృవీకరించిన తర్వాత మాత్రమే Approve చేయండి.</p></div><button class="employee-btn secondary" id="refreshAuctionDeposits" type="button">↻ Refresh Deposits</button></div><div class="admin-status" id="auctionDepositStatus">Pending deposits లోడ్ చేయండి.</div><div id="auctionDepositList" class="admin-list"></div></div>
 </section>
+<section id="customersMasterView" style="display:none;padding:25px 28px 38px;max-width:1800px;margin:auto" aria-label="Customers">
+ <div class="employee-head"><div><h2>♙ Customers</h2><p>Customer Masterలో ఉన్న అన్ని Customer రికార్డులు · Search / View / Edit</p></div><div class="admin-actions"><button class="employee-btn secondary" id="refreshCustomersMaster" type="button">↻ Refresh</button></div></div>
+ <div class="employee-panel">
+  <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:center"><input id="customersMasterSearch" type="search" placeholder="Name / Mobile / Address Search" style="flex:1;min-width:220px;padding:11px;border:1px solid #cbd5e1;border-radius:9px"><span id="customersMasterCount" class="sub">Customers లోడ్ చేయండి.</span></div>
+  <div id="customersMasterStatus" class="admin-status" aria-live="polite" style="margin-top:10px">Customer Master Data లోడ్ చేయడానికి Refresh క్లిక్ చేయండి.</div>
+  <div id="customersMasterList" style="display:grid;gap:9px;margin-top:12px"></div>
+ </div>
+</section>
 <section id="existingCustomersImportView" style="display:none;padding:25px 28px 38px;max-width:1800px;margin:auto" aria-label="Existing Customers Upload">
  <div class="employee-head"><div><h2>⬆ Existing Customers Upload</h2><p>Excelలోని Unique Customers షీట్ మాత్రమే Import అవుతుంది. పాత Customer / Lead / Sale డేటా తొలగించబడదు.</p></div><button class="employee-btn secondary" id="existingCustomersBack" type="button">← Dashboard</button></div>
  <div class="admin-grid" style="grid-template-columns:minmax(0,1fr)">
@@ -1048,8 +1056,30 @@
   function renderAdminChat(rows){const root=document.getElementById('adminChatList');root.innerHTML='';if(!rows||!rows.length){root.appendChild(node('div','employee-empty','గత 7 రోజుల్లో Chat Messages లేవు.'));return;}rows.forEach(m=>{const card=node('article','admin-record');card.append(node('h4','',(m.employee?.full_name||m.employee?.employee_code||'Employee')+' · '+new Date(m.created_at).toLocaleString('en-IN')));if(m.message_text)card.append(node('p','',m.message_text));if(m.image_url){const img=document.createElement('img');img.src=m.image_url;img.alt='Chat attachment';img.style.cssText='max-width:240px;max-height:180px;display:block;border-radius:8px';card.append(img);}const actions=node('div','admin-actions');const del=node('button','reject','Delete Message');del.addEventListener('click',()=>{if(confirm('ఈ Chat Message / Photo శాశ్వతంగా Delete చేయాలా?'))sendToApp('DK_DELETE_TEAM_CHAT',{id:m.id,imagePath:m.image_path||null});});actions.append(del);card.append(actions);root.appendChild(card);});}
   function loadNotificationEmployees(){sendToApp('DK_LIST_EMPLOYEES',{});}
   function renderAdminNotifications(rows){const root=document.getElementById('adminNotificationList');root.innerHTML='';if(!rows||!rows.length){root.appendChild(node('div','employee-empty','గత 30 రోజుల్లో Notifications లేవు.'));return;}rows.forEach(r=>{const card=node('article','admin-record');card.append(node('h4','',r.title));card.append(node('p','',r.message));card.append(node('p','','To: '+(r.target_employee_id||'All Employees')+' · '+new Date(r.created_at).toLocaleString('en-IN')));root.appendChild(card);});}
+  let customersMasterRows=[];
+  function loadCustomersMaster(){const status=document.getElementById('customersMasterStatus');if(status)status.textContent='Customer Master Data లోడ్ అవుతోంది…';sendToApp('DK_LIST_CUSTOMERS_MASTER',{});}
+  function renderCustomersMaster(rows){
+    customersMasterRows=Array.isArray(rows)?rows:[];
+    const query=(document.getElementById('customersMasterSearch')?.value||'').trim().toLowerCase();
+    const filtered=customersMasterRows.filter(r=>[r.full_name,r.mobile_number,r.address].some(v=>String(v||'').toLowerCase().includes(query)));
+    const root=document.getElementById('customersMasterList');root.innerHTML='';
+    document.getElementById('customersMasterCount').textContent=`మొత్తం ${customersMasterRows.length} · కనిపిస్తున్నవి ${filtered.length}`;
+    if(!filtered.length){root.appendChild(node('div','employee-empty','Customer రికార్డులు లేవు.'));return;}
+    filtered.forEach(r=>{
+      const card=node('article','admin-record');
+      card.append(node('h4','',(r.full_name||'Name లేదు')+' · '+(r.mobile_number||'Mobile లేదు')));
+      card.append(node('p','',[r.address,r.email,r.city,r.state,r.pincode].filter(Boolean).join(' · ')||'Address వివరాలు లేవు'));
+      const meta=Object.entries(r).filter(([k,v])=>!['id','full_name','mobile_number','address','created_at','updated_at','created_by','created_by_employee_id','lead_owner_id','original_lead_owner_id','owner_id','photo_path'].includes(k)&&v!==null&&v!==''&&typeof v!=='object').map(([k,v])=>k.replace(/_/g,' ')+': '+String(v));
+      if(meta.length)card.append(node('p','sub',meta.join(' · ')));
+      const actions=node('div','admin-actions');const edit=node('button','employee-btn','Edit Customer');edit.type='button';edit.addEventListener('click',()=>{window.parent.postMessage({type:'DK_OPEN_CUSTOMER_MASTER_EDITOR',customerId:r.id},window.location.origin);});actions.append(edit);card.append(actions);root.append(card);
+    });
+  }
+  document.getElementById('refreshCustomersMaster')?.addEventListener('click',loadCustomersMaster);
+  document.getElementById('customersMasterSearch')?.addEventListener('input',()=>renderCustomersMaster(customersMasterRows));
+  document.querySelectorAll('[data-menu-key="customers"]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showPage('customers');}));
   function showPage(page){
     const existingImportView=document.getElementById('existingCustomersImportView'); if(existingImportView) existingImportView.style.display='none';
+    const customersMasterView=document.getElementById('customersMasterView'); if(customersMasterView) customersMasterView.style.display=page==='customers'?'block':'none';
     if(!dashboard || !employees || !reopens || !serviceCenterView || !productAdminView || !notificationAdminView || !teamChatAdminView || !menuSettingsView || !dataManagementView || !offersAdminView || !offerCatalogAdminView || !auctionAdminView || !attendanceSalaryView || !leadHistoryView || !incentiveApprovalView) return;
     dashboard.style.display = page === 'dashboard' ? '' : 'none';
     employees.classList.toggle('show', page === 'employees' || page === 'attendance');
@@ -1077,6 +1107,7 @@
     try { sessionStorage.setItem('dk_admin_dashboard_last_page', page); } catch (e) {}
     refreshHrUnifiedTabs();
     if(page !== 'dashboard') window.scrollTo(0,0);
+    if(page === 'customers') loadCustomersMaster();
     if(page === 'reopens') loadReopens();
     if(page === 'service-centers') loadServiceCenters();
     if(page === 'employees') loadEmployees();
@@ -1214,7 +1245,7 @@
       const row=node('div','menu-setting-row');
       const copy=node('span','', '');
       const title=node('strong','',label);
-      const hint=node('small','', 'Sidebar‌లో '+(hiddenAdminMenuKeys.includes(key)?'దాచబడింది':'కనిపిస్తుంది'));
+      const hint=node('small','', key==='customers'?'Customers పేజీ Sidebarలో ఎప్పుడూ కనిపిస్తుంది':('Sidebar‌లో '+(hiddenAdminMenuKeys.includes(key)?'దాచబడింది':'కనిపిస్తుంది')));
       copy.append(title,hint);
       const controls=node('div','menu-setting-controls');
       const groupSelect=document.createElement('select');groupSelect.setAttribute('aria-label',label+' Group');groupSelect.style.cssText='max-width:190px;padding:8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff';
@@ -1222,11 +1253,11 @@
       sidebarGroups.forEach(g=>{const option=document.createElement('option');option.value=g.id;option.textContent=g.name;groupSelect.appendChild(option);});
       groupSelect.value=sidebarGroupAssignments[key]||'';
       groupSelect.addEventListener('change',()=>{if(groupSelect.value)sidebarGroupAssignments[key]=groupSelect.value;else delete sidebarGroupAssignments[key];persistSidebarGroups();renderSidebarGroups();});
-      const toggle=document.createElement('input');toggle.type='checkbox';toggle.checked=!hiddenAdminMenuKeys.includes(key);toggle.title='Show / Hide';
+      const toggle=document.createElement('input');toggle.type='checkbox';toggle.checked=key==='customers'||!hiddenAdminMenuKeys.includes(key);toggle.title=key==='customers'?'Customers ఎప్పుడూ కనిపిస్తుంది':'Show / Hide';if(key==='customers')toggle.disabled=true;
       toggle.addEventListener('change',()=>{hiddenAdminMenuKeys=toggle.checked?hiddenAdminMenuKeys.filter(x=>x!==key):Array.from(new Set([...hiddenAdminMenuKeys,key]));renderMenuSettings();});
       controls.append(groupSelect,toggle);row.append(copy,controls);root.appendChild(row);
     });
-    document.querySelectorAll('.nav a[data-menu-key]').forEach(link=>{const key=link.dataset.menuKey;if(key==='dashboard'||key==='menu-settings'){link.style.display='';return;}link.style.display=hiddenAdminMenuKeys.includes(key)?'none':'';});
+    document.querySelectorAll('.nav a[data-menu-key]').forEach(link=>{const key=link.dataset.menuKey;if(key==='dashboard'||key==='menu-settings'){link.style.display='';return;}link.style.display=key==='customers'?'':(hiddenAdminMenuKeys.includes(key)?'none':'');});
     renderSidebarGroups();
     document.getElementById('menuSettingsStatus').textContent='Hidden Menus: '+hiddenAdminMenuKeys.length+' · Groups: '+sidebarGroups.length;
   }
@@ -1253,7 +1284,7 @@
     button.disabled=true;
     button.textContent='Saving…';
     setMenuSaveFeedback('మీ Menu Settings Database‌లో Save అవుతున్నాయి…',false);
-    sendToApp('DK_SAVE_ADMIN_MENU_SETTINGS',{hidden_menu_keys:hiddenAdminMenuKeys});
+    hiddenAdminMenuKeys=hiddenAdminMenuKeys.filter(key=>key!=='customers');sendToApp('DK_SAVE_ADMIN_MENU_SETTINGS',{hidden_menu_keys:hiddenAdminMenuKeys});
     menuSaveTimer=setTimeout(()=>{
       menuSaveTimer=null;
       button.disabled=false;
@@ -1990,7 +2021,7 @@
 
     if(m.type==='DK_DECIDE_INCENTIVE_RESULT'){document.getElementById('incentiveApprovalMessage').textContent=m.success?'✓ Decision Saved. Records refresh అవుతున్నాయి…':'Decision Save కాలేదు: '+(m.error||'Unknown error');if(m.success)requestPerformance();}
     if(m.type==='DK_GET_ADMIN_MENU_SETTINGS_RESULT'){
-      if(m.success){hiddenAdminMenuKeys=Array.isArray(m.data?.hidden_menu_keys)?m.data.hidden_menu_keys:[];renderMenuSettings();}
+      if(m.success){hiddenAdminMenuKeys=Array.isArray(m.data?.hidden_menu_keys)?m.data.hidden_menu_keys.filter(key=>key!=='customers'):[];renderMenuSettings();}
       else document.getElementById('menuSettingsStatus').textContent='Load failed: '+(m.error||'Unknown error');
     }
     if(m.type==='DK_SAVE_ADMIN_MENU_SETTINGS_RESULT'){
@@ -1999,10 +2030,11 @@
       button.disabled=false;
       button.textContent='Save Menu Settings';
       setMenuSaveFeedback(m.success?'✓ Menu Settings Database‌లో Save అయ్యాయి. Refresh చేసి నిర్ధారించండి.':'Save కాలేదు: '+(m.error||'Unknown error'),!!m.success);
-      if(m.success){hiddenAdminMenuKeys=Array.isArray(m.data?.hidden_menu_keys)?m.data.hidden_menu_keys:hiddenAdminMenuKeys;renderMenuSettings();}
+      if(m.success){hiddenAdminMenuKeys=Array.isArray(m.data?.hidden_menu_keys)?m.data.hidden_menu_keys.filter(key=>key!=='customers'):hiddenAdminMenuKeys;renderMenuSettings();}
     }
     if(m.type==='DK_LIST_PRODUCT_CATEGORIES_RESULT'){document.getElementById('productCategoryMessage').textContent=m.success?'Categories: '+(m.data||[]).length:'Category Load failed: '+(m.error||'Unknown');if(m.success)renderProductCategories(m.data||[]);}
     if(m.type==='DK_SAVE_PRODUCT_CATEGORY_RESULT'){document.getElementById('saveProductCategory').disabled=false;document.getElementById('productCategoryMessage').textContent=m.success?'✓ Category Save అయింది.':'Category Save కాలేదు: '+(m.error||'Unknown');if(m.success){resetProductCategoryForm();loadProductCategories();loadProductAdmin();}}
+    if(m.type==='DK_LIST_CUSTOMERS_MASTER_RESULT'){document.getElementById('customersMasterStatus').textContent=m.success?'Customer Master Data Loaded':'Load failed: '+(m.error||'Unknown');if(m.success)renderCustomersMaster(m.data||[]);}
     if(m.type==='DK_LIST_PRODUCTS_RESULT'){document.getElementById('productAdminMessage').textContent=m.success?'Products: '+(m.data||[]).length:'Load failed: '+(m.error||'Unknown');if(m.success){renderProductMaster(m.data||[]);renderOfferProductMasterOptions(m.data||[]);}else{document.getElementById('offerProductSelectionList').textContent='Product Master Load కాలేదు: '+(m.error||'Unknown');}}
     if(m.type==='DK_SAVE_PRODUCT_RESULT'){document.getElementById('saveProductMaster').disabled=false;document.getElementById('productAdminMessage').textContent=m.success?'✓ Product Master Save అయింది. Lead Entryలో Product refresh అవుతుంది.':'Save కాలేదు: '+(m.error||'Unknown');if(m.success){resetProductMasterForm();loadProductAdmin();}}
     if(m.type==='DK_LIST_RATE_AUDIT_RESULT'&&m.success)renderRateAudit(m.data||[]);
