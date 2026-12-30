@@ -305,8 +305,8 @@
  <div class="employee-panel" style="margin-top:14px"><div class="cardtitle"><h3>Previously Reviewed Incentives</h3></div><div id="incentiveReviewedList" class="admin-list"><div class="employee-empty">ఇంకా Reviewed Records లేవు.</div></div></div>
 </section>
 
-<div id="incentive360Modal" style="display:none;position:fixed;inset:0;z-index:100050;background:#071b49bb;padding:16px;overflow:auto">
- <section style="background:#f5f8fd;max-width:1180px;margin:18px auto;border-radius:16px;padding:18px;max-height:calc(100vh - 36px);overflow:auto;box-shadow:0 18px 60px #0005">
+<div id="incentive360Modal" style="display:none;position:fixed;inset:0;z-index:200000;background:rgba(7,27,73,.78);padding:24px 16px 40px;overflow:auto">
+ <section style="background:#f5f8fd;max-width:1240px;margin:12px auto;border-radius:18px;padding:22px;max-height:calc(100vh - 48px);overflow:auto;box-shadow:0 18px 60px #0005">
   <div class="employee-head" style="position:sticky;top:-18px;background:#f5f8fd;z-index:2;padding:8px 0">
    <div><h2 style="margin:0">🔎 Incentive 360° Review</h2><p id="incentive360Subtitle">Lead, Sale, Owner, Calls & Proofs</p></div>
    <div class="admin-actions"><button class="employee-btn secondary" id="closeIncentive360" type="button">Close</button></div>
@@ -1544,8 +1544,8 @@
     if(Array.from(sel.options).some(o=>o.value===prev))sel.value=prev;
   }
   const leadHistorySafe=v=>String(v===null||v===undefined||v===''?'—':v);
-  function renderLeadHistory(data){
-    const root=document.getElementById('leadHistoryDetails');root.innerHTML='';
+  function renderLeadHistory(data,targetId='leadHistoryDetails'){
+     const root=document.getElementById(targetId);if(!root)return;if(targetId==='leadHistoryDetails')root.innerHTML='';
     const lead=data.lead||{},customer=Array.isArray(lead.customer)?lead.customer[0]:lead.customer||{},employees=new Map((data.employees||[]).map(e=>[e.id,e]));
     const emp=id=>{const e=employees.get(id);return e?(e.full_name||e.employee_code)+' · '+(e.employee_code||''):(id||'—');};
     const head=node('article','employee-panel');head.append(node('h3','',(lead.lead_code||lead.id)+' · '+(customer.full_name||'Customer')));
@@ -1751,8 +1751,23 @@
     if(msg.type==='DK_LIST_LEAD_HISTORY_LEADS_RESULT'){const el=document.getElementById('leadHistoryMessage');if(msg.success){leadHistoryLeads=msg.data||[];renderLeadHistoryLeadOptions();el.textContent='మొత్తం Leads: '+leadHistoryLeads.length+' · ఒక Lead ఎంచుకుని History చూడండి.';}else el.textContent='Leads Load కాలేదు: '+(msg.error||'Unknown error');}
     if(msg.type==='DK_GET_INCENTIVE_LEAD_HISTORY_RESULT'){
       const target=document.getElementById('incentive360History');
-      if(msg.success){target.innerHTML='';renderLeadHistory(msg.data||{},'incentive360History');}
-      else target.textContent='360° History Load కాలేదు: '+(msg.error||'Unknown error');
+      if(msg.success){
+        const data=msg.data||{},lead=data.lead||{},customer=Array.isArray(lead.customer)?lead.customer[0]:(lead.customer||{});
+        const record=incentive360Current||{},employees=new Map((data.employees||[]).map(e=>[e.id,e]));
+        const emp=id=>{const e=employees.get(id);return e?(e.full_name||e.employee_code)+' · '+(e.employee_code||''):'—';};
+        target.innerHTML='';
+        const overview=node('section','');overview.style.cssText='background:#fff;border:1px solid #d9e4f2;border-radius:14px;padding:16px;margin:0 0 14px';overview.append(node('h3','','👤 Customer & Lead Overview'));
+        const grid=node('div','');grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px';
+        const tile=(label,value,color)=>{const box=node('div','');box.style.cssText='background:#f7faff;border:1px solid #e2eaf5;border-left:4px solid '+color+';border-radius:10px;padding:11px;min-width:0';const a=node('small','',label);a.style.cssText='display:block;color:#667085;font-weight:800;font-size:11px;text-transform:uppercase';const b=node('div','',String(value??'—'));b.style.cssText='color:#172b4d;font-size:14px;font-weight:750;margin-top:5px;overflow-wrap:anywhere';box.append(a,b);grid.append(box);};
+        tile('Customer',customer.full_name||'—','#1765e8');tile('Mobile',customer.mobile_number||'—','#0b9d58');tile('Lead ID',lead.lead_code||lead.id||'—','#7c3aed');tile('Lead Status',lead.status||'—','#d97706');tile('Original Lead Owner',emp(record.lead_owner_id||lead.original_lead_owner_id),'#1765e8');tile('Sale Closer',emp(record.sale_closer_id),'#0b9d58');tile('Lead Source',lead.lead_source||'—','#d97706');
+        overview.append(grid);target.append(overview);
+        const amount=Number(record.total_incentive||0),allocs=(performanceData?.incentiveAllocations||[]).filter(a=>a.incentive_record_id===record.id),ownerAmount=allocs.filter(a=>a.employee_id===record.lead_owner_id).reduce((s,a)=>s+Number(a.amount||0),0),closerAmount=allocs.filter(a=>a.employee_id===record.sale_closer_id).reduce((s,a)=>s+Number(a.amount||0),0),money=v=>'₹'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+        const pay=node('section','');pay.style.cssText='background:#fff;border:1px solid #d9e4f2;border-radius:14px;padding:16px;margin-bottom:14px';pay.append(node('h3','','💰 Incentive & Allocation Check'));const paygrid=node('div','');paygrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px';
+        [['Total Incentive',money(amount)],['Lead Owner Allocation',money(ownerAmount)],['Sale Closer Allocation',money(closerAmount)],['Allocation Rows',String(allocs.length)]].forEach(([k,v])=>{const box=node('div','');box.style.cssText='padding:12px;border-radius:10px;background:#f2f8ff;border:1px solid #dce9f8';box.append(node('small','',k),node('h3','',v));paygrid.append(box);});pay.append(paygrid);target.append(pay);
+        const gate=node('section','');gate.style.cssText='background:#fff8e8;border:1px solid #f2d18a;border-radius:14px;padding:15px;margin-bottom:14px';gate.append(node('h3','','⏱ 168-Hour Eligibility Check'),node('p','','ఈ Lead History responseలో claim timestamp మరియు imported-customer exemption field ఇవ్వబడలేదు. కాబట్టి 168 గంటలు పూర్తయ్యాయని ఈ పేజీ నిర్ధారించదు. Approval ముందు సంబంధిత claim audit recordను తప్పనిసరిగా verify చేయండి.'));target.append(gate);
+        const title=node('h3','','📚 Complete Lead History & Evidence');title.style.cssText='color:#173b70;margin:18px 0 10px';target.append(title);
+        renderLeadHistory(data,'incentive360History');
+      } else target.textContent='360° History Load కాలేదు: '+(msg.error||'Unknown error');
     }
     if(msg.type==='DK_GET_LEAD_HISTORY_RESULT'){const el=document.getElementById('leadHistoryMessage');if(msg.success){el.textContent='✓ ఈ Lead IDకి సంబంధించిన History లోడ్ అయింది.';renderLeadHistory(msg.data||{});}else el.textContent='History Load కాలేదు: '+(msg.error||'Unknown error');}
     if(msg.type==='DK_REVIEW_CONTACT_ATTEMPT_PROOF_RESULT'){const el=document.getElementById('leadHistoryMessage');if(msg.success){el.textContent='✓ Screenshot Proof Review Save అయింది. Latest status చూడటానికి Lead History మళ్లీ Load చేయండి.';}else{el.textContent='Proof Review Save కాలేదు: '+(msg.error||'Unknown error');}}
