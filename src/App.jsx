@@ -48,9 +48,12 @@ async function dkGetOrCreateDeviceKey() {
         req.onsuccess = () => resolve(req.result || '');
         req.onerror = () => reject(req.error || new Error('Device key read failed'));
       });
-      // Prefer the existing local key if the IDB record is absent. This preserves
-      // identity for installations created before IndexedDB storage was added.
-      const key = indexedKey || localKey || (crypto.randomUUID ? crypto.randomUUID() : `dk-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      // The original device-approval implementation stored its approved key in
+      // localStorage. Prefer that legacy key when both stores disagree, otherwise
+      // an older IndexedDB key can replace the already-approved identity and create
+      // a fresh Admin request on every login. After selecting the canonical key,
+      // synchronize both stores so subsequent logins send the same value.
+      const key = localKey || indexedKey || (crypto.randomUUID ? crypto.randomUUID() : `dk-${Date.now()}-${Math.random().toString(36).slice(2)}`);
       await new Promise((resolve,reject) => {
         const tx = db.transaction(DK_DEVICE_STORE,'readwrite');
         tx.objectStore(DK_DEVICE_STORE).put(key,'registered-device-key');
