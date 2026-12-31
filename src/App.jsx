@@ -5127,6 +5127,45 @@ function AdminPermissionManager({ onClose, initialEmployeeId = '' }) {
 
   const current = employees.find(e => e.id === selectedEmployee);
   const chosenRoles = roles.filter(r => selectedRoleIds.includes(r.id));
+  const roleHelp = {
+    manager: 'టీమ్ పనులు, Leads, Attendance మరియు Service పనుల పర్యవేక్షణ',
+    sales: 'Customers, Leads Follow-up మరియు Sales Closing',
+    service: 'Customer Service, Service Requests మరియు Installations',
+    accounts: 'Accounts, Salary మరియు Finance Reports చూడటం',
+  };
+  const permissionHelp = {
+    'announcements.manage':['Announcements','ప్రకటనలు సృష్టించడం / మార్చడం'],
+    'attendance.approve':['Attendance','Leave, Attendance Corrections ఆమోదించడం'],
+    'attendance.manage':['Attendance','Attendance రికార్డులు నిర్వహించడం'],
+    'backup.manage':['System & Security','Database Backup నిర్వహించడం'],
+    'chat.use':['Team Chat','టీమ్ చాట్ ఉపయోగించడం'],
+    'customers.manage':['Customers','Customer వివరాలు జోడించడం / మార్చడం'],
+    'customers.view':['Customers','Customer వివరాలు చూడటం'],
+    'employees.manage':['Employees','ఉద్యోగుల ఖాతాలు నిర్వహించడం'],
+    'incentives.approve':['Incentives','Incentive లెక్కలు ఆమోదించడం'],
+    'incentives.manage_rates':['Incentives','Incentive Rates మార్చడం'],
+    'incentives.view_permitted':['Incentives','అనుమతి ఉన్న Incentive వివరాలు చూడటం'],
+    'installation.manage':['Service & Installation','Installation పనులు నిర్వహించడం'],
+    'leads.approve':['Leads','Lead Reopen / Approval నిర్ణయాలు'],
+    'leads.manage':['Leads','Leads మరియు Follow-ups నిర్వహించడం'],
+    'leads.view_assigned':['Leads','తనకు Assign అయిన Leads చూడటం'],
+    'reports.export':['Reports','Reports Export చేయడం'],
+    'reports.incentives_view':['Reports','Incentive Reports చూడటం'],
+    'reports.salary_view':['Reports','Salary Reports చూడటం'],
+    'reports.view_permitted':['Reports','అనుమతి ఉన్న Reports చూడటం'],
+    'roles.manage':['System & Security','Roles మరియు Permissions మార్చడం'],
+    'salary.approve':['Salary','Salary Approve / Lock చేయడం'],
+    'salary.view_permitted':['Salary','అనుమతి ఉన్న Salary వివరాలు చూడటం'],
+    'sales.create_closing':['Sales','Sales Closing నమోదు చేయడం'],
+    'sales.view_permitted':['Sales','Sales వివరాలు చూడటం'],
+    'service.manage':['Service & Installation','Service Requests నిర్వహించడం'],
+    'settings.manage':['System & Security','System Settings మార్చడం'],
+  };
+  const permissionGroups = Object.entries(permissions.reduce((acc, p) => {
+    const info = permissionHelp[p.permission_code] || [ 'Other Permissions', p.permission_code.replace(/[._]/g,' ').replace(/\b\w/g, c => c.toUpperCase()) ];
+    (acc[info[0]] ||= []).push({ ...p, friendlyLabel: info[1] });
+    return acc;
+  }, {}));
   return <div style={{position:'fixed',inset:0,zIndex:100002,background:'#07152de8',display:'flex',justifyContent:'center',alignItems:'center',padding:12}}>
     <section style={{width:'min(960px,100%)',maxHeight:'94vh',overflow:'auto',background:'#f7f9fd',borderRadius:18,padding:18,boxShadow:'0 20px 70px #0006'}}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
@@ -5147,42 +5186,50 @@ function AdminPermissionManager({ onClose, initialEmployeeId = '' }) {
             <option value="">Employee ఎంచుకోండి</option>{employees.map(e=><option key={e.id} value={e.id}>{e.employee_code} · {e.full_name} · {e.role || 'No Role'}</option>)}
           </select>
         </div>
-        <div><label style={{display:'block',fontWeight:700,fontSize:13,marginBottom:6}}>Employee Roles — Select one or more</label>
-          <div style={{display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:8,background:'#fff',padding:10,border:'1px solid #cbd5e1',borderRadius:9}}>
-            {roles.filter(r => ['sales','service'].includes(String(r.role_code||'').toLowerCase())).map(r=><label key={r.id} style={{display:'flex',alignItems:'center',gap:8,fontSize:13,fontWeight:700}}>
-              <input type="checkbox" checked={selectedRoleIds.includes(r.id)} onChange={e=>{
-                const nextIds=e.target.checked?[...selectedRoleIds,r.id]:selectedRoleIds.filter(id=>id!==r.id);
-                setSelectedRoleIds(nextIds);
-                const nextDraft={};
-                permissions.forEach(p=>{
-                  const direct=grants.find(g=>g.permission_id===p.id&&(!g.starts_at||new Date(g.starts_at)<=new Date())&&(!g.expires_at||new Date(g.expires_at)>new Date()));
-                  nextDraft[p.id]=direct?direct.granted===true:nextIds.some(roleId=>rolePermissions.some(rp=>rp.role_id===roleId&&rp.permission_id===p.id));
-                });
-                setDraft(nextDraft);
-              }} />
-              {r.role_name}
-            </label>)}
+        <div><label style={{display:'block',fontWeight:800,fontSize:13,marginBottom:6}}>ఉద్యోగి పని బాధ్యత (Role) ఎంచుకోండి</label>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:8,background:'#fff',padding:10,border:'1px solid #cbd5e1',borderRadius:10}}>
+            {roles.filter(r => ['manager','sales','service','accounts'].includes(String(r.role_code||'').toLowerCase())).map(r=>{
+              const code=String(r.role_code||'').toLowerCase();
+              const checked=selectedRoleIds.includes(r.id);
+              return <label key={r.id} style={{display:'flex',alignItems:'flex-start',gap:9,padding:10,border:checked?'2px solid #176b43':'1px solid #dbe3ee',borderRadius:9,background:checked?'#effaf3':'#fff',cursor:'pointer'}}>
+                <input type="checkbox" checked={checked} onChange={e=>{
+                  const nextIds=e.target.checked?[...selectedRoleIds,r.id]:selectedRoleIds.filter(id=>id!==r.id);
+                  setSelectedRoleIds(nextIds);
+                  const nextDraft={};
+                  permissions.forEach(p=>{
+                    const direct=grants.find(g=>g.permission_id===p.id&&(!g.starts_at||new Date(g.starts_at)<=new Date())&&(!g.expires_at||new Date(g.expires_at)>new Date()));
+                    nextDraft[p.id]=direct?direct.granted===true:nextIds.some(roleId=>rolePermissions.some(rp=>rp.role_id===roleId&&rp.permission_id===p.id));
+                  });
+                  setDraft(nextDraft);
+                }} style={{marginTop:2,width:18,height:18,accentColor:'#176b43'}} />
+                <span><b style={{display:'block',fontSize:13,color:'#17366f'}}>{r.role_name}</b><small style={{display:'block',fontSize:11,color:'#667085',lineHeight:1.4,marginTop:3}}>{roleHelp[code]||'ఈ Roleకి సంబంధించిన అనుమతులు'}</small></span>
+              </label>;
+            })}
           </div>
-          <small style={{display:'block',color:'#667085',marginTop:5}}>Sales + Service రెండూ ఒకేసారి ఎంచుకోవచ్చు. తరువాత కూడా మార్చవచ్చు.</small>
+          <small style={{display:'block',color:'#667085',marginTop:6}}>ఒక ఉద్యోగికి ఒకటి లేదా అవసరమైతే అంతకంటే ఎక్కువ Roles ఇవ్వవచ్చు. Admin Role ఈ జాబితాలో చూపించబడదు.</small>
         </div>
       </div>
       <div style={{padding:12,borderRadius:10,background:'#eaf1fb',fontSize:13,marginTop:10}}>
         <b>Selected Employee:</b> {current?.full_name || '—'} ({current?.employee_code || '—'})
         <div style={{color:'#52627a',marginTop:3}}>Current Role: {current?.role || '—'} · Selected Roles: {chosenRoles.map(r=>r.role_name).join(' + ') || '—'}</div>
       </div>
-      <h3 style={{margin:'18px 0 8px',color:'#17366f'}}>Effective Permissions — ON / OFF</h3>
-      <p style={{fontSize:12,color:'#667085',marginTop:0}}>Role ద్వారా వచ్చిన Permission‌ను OFF చేస్తే Employee-specific Denyగా Save అవుతుంది. ON చేస్తే Employee-specific Allowగా Save అవుతుంది.</p>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(260px,1fr))',gap:9}}>
-        {permissions.map(p => {
-          const direct = grants.find(g => g.permission_id === p.id && (!g.starts_at || new Date(g.starts_at) <= new Date()) && (!g.expires_at || new Date(g.expires_at) > new Date()));
-          const inherited = rolePermissions.some(rp => selectedRoleIds.includes(rp.role_id) && rp.permission_id === p.id);
-          return <label key={p.id} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,background:'#fff',border:'1px solid #e1e8f0',borderRadius:11,padding:12,cursor:'pointer'}}>
-            <span style={{minWidth:0}}><b style={{fontSize:13,overflowWrap:'anywhere'}}>{p.permission_code}</b>
-              <small style={{display:'block',color:'#7b8794',marginTop:3}}>{direct ? (direct.granted ? 'Employee Allow Override' : 'Employee Deny Override') : inherited ? 'Role Permission' : 'No Role Grant'}</small>
-            </span>
-            <input type="checkbox" checked={draft[p.id] === true} onChange={e=>setDraft(v=>({...v,[p.id]:e.target.checked}))} style={{width:21,height:21,accentColor:'#176b43'}}/>
-          </label>;
-        })}
+      <h3 style={{margin:'18px 0 5px',color:'#17366f'}}>ప్రత్యేక అనుమతులు — ON / OFF</h3>
+      <p style={{fontSize:12,color:'#667085',marginTop:0,lineHeight:1.5}}>పై Role ద్వారా వచ్చే అనుమతులు ఆటోమేటిక్‌గా ON అవుతాయి. ఇక్కడ Admin అవసరాన్ని బట్టి ఒక్కో అనుమతిని అదనంగా ON లేదా OFF చేయవచ్చు. Role Permission నుంచి వచ్చిన ONను OFF చేస్తే ఆ ఉద్యోగికి మాత్రమే నిరాకరణ వర్తిస్తుంది.</p>
+      <div style={{display:'grid',gap:12}}>
+        {permissionGroups.map(([group, items])=><section key={group} style={{background:'#f0f4fa',border:'1px solid #dce5f0',borderRadius:11,padding:10}}>
+          <h4 style={{margin:'2px 2px 8px',fontSize:13,color:'#17366f'}}>{group}</h4>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(245px,1fr))',gap:7}}>
+            {items.map(p=>{
+              const direct=grants.find(g=>g.permission_id===p.id&&(!g.starts_at||new Date(g.starts_at)<=new Date())&&(!g.expires_at||new Date(g.expires_at)>new Date()));
+              const inherited=rolePermissions.some(rp=>selectedRoleIds.includes(rp.role_id)&&rp.permission_id===p.id);
+              const enabled=draft[p.id]===true;
+              return <label key={p.id} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:9,background:'#fff',border:enabled?'1px solid #9bcbb0':'1px solid #e1e8f0',borderRadius:9,padding:10,cursor:'pointer'}}>
+                <span style={{minWidth:0}}><b style={{display:'block',fontSize:12,color:'#243b5a'}}>{p.friendlyLabel}</b><small style={{display:'block',fontSize:10,color:'#8491a3',marginTop:3}}>{p.permission_code}</small><small style={{display:'block',fontSize:10,color:direct?'#8a5a12':inherited?'#176b43':'#778397',marginTop:3}}>{direct?(direct.granted?'Admin ప్రత్యేకంగా ON చేశారు':'Admin ప్రత్యేకంగా OFF చేశారు'):inherited?'ఎంచుకున్న Role ద్వారా అనుమతి':'Role ద్వారా అనుమతి లేదు'}</small></span>
+                <span style={{display:'flex',alignItems:'center',gap:5,whiteSpace:'nowrap'}}><b style={{fontSize:11,color:enabled?'#176b43':'#7b8794'}}>{enabled?'ON':'OFF'}</b><input type="checkbox" checked={enabled} onChange={e=>setDraft(v=>({...v,[p.id]:e.target.checked}))} style={{width:20,height:20,accentColor:'#176b43'}}/></span>
+              </label>;
+            })}
+          </div>
+        </section>)}
       </div>
       <div style={{display:'flex',gap:9,justifyContent:'flex-end',flexWrap:'wrap',marginTop:18}}>
         <button onClick={refresh} disabled={loading} style={{padding:'11px 15px',border:0,borderRadius:9,background:'#e6edf7',color:'#17366f'}}>Refresh</button>
