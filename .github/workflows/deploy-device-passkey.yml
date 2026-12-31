@@ -1,0 +1,36 @@
+
+name: Deploy Employee Device Passkey
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'supabase/functions/employee-device-passkey/**'
+      - '.github/workflows/deploy-device-passkey.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to Supabase
+    runs-on: ubuntu-latest
+
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_ID: xpvtzjrrowkzsnbrtpsu
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Deploy device passkey function
+        run: |
+          supabase functions deploy employee-device-passkey --project-ref "$SUPABASE_PROJECT_ID" --use-api
