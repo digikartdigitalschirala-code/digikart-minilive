@@ -578,8 +578,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
       else { setHourlySelfieRequests(Array.isArray(data) ? data : []); setHourlySelfieRequestMessage(''); }
     };
     refresh();
-    const timer = window.setInterval(refresh, 30000);
-    return () => { cancelled = true; window.clearInterval(timer); };
+    const timer = window.setInterval(refresh, 10000);
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { cancelled = true; window.clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', onVisible); };
   }, [active, employeeAttendanceSalary?.employee?.id]);
 
   const submitHourlySelfieRequest = async (request) => {
@@ -4628,14 +4631,15 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
         </div>
         {employeeAttendanceSalary.tab!=='salary' && !employeeAttendanceSalary.error && <div style={{border:'1px solid #f0d59a',borderRadius:12,padding:14,margin:'12px 0',background:'#fffbeb'}}>
           <div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center',flexWrap:'wrap'}}><b style={{color:'#92400e'}}>📸 Admin Hourly Selfie Requests</b><button type="button" onClick={loadHourlySelfieRequests} style={{...btn,background:'#b7791f'}}>Refresh Requests</button></div>
-          <p style={{fontSize:12,color:'#78521a',margin:'7px 0'}}>Admin పంపిన Request వచ్చినప్పుడు ఇక్కడ కనిపిస్తుంది. Due Time లోపు Live Camera Selfie + GPS Submit చేయండి.</p>
+          <p style={{fontSize:12,color:'#78521a',margin:'7px 0'}}>Admin Manual Request లేదా ఆటోమేటిక్ Hourly Request ఇక్కడ కనిపిస్తుంది. Request వచ్చిన 15 నిమిషాల్లో Live Camera Selfie + GPS Submit చేయండి. ప్రతి గంటకు Request రావాలంటే Admin Tracking ON చేసి ఉంచాలి.</p>
           {hourlySelfieRequests.filter(r=>r.status==='pending').map(r=><div key={r.id} style={{background:'#fff',border:'1px solid #f2d49a',borderRadius:10,padding:12,marginTop:9}}>
             <b>Selfie Request · {r.request_type==='hourly'?'Hourly':'Admin Manual'}</b><div style={{fontSize:12,color:'#667085',marginTop:5}}>Requested: {new Date(r.requested_at).toLocaleString('en-IN')} · Due: {new Date(r.due_at).toLocaleString('en-IN')}</div>
             {attendanceCameraActive ? <div style={{marginTop:9}}><video ref={attendanceVideoRef} autoPlay playsInline muted style={{width:'100%',maxWidth:300,aspectRatio:'1/1',objectFit:'cover',borderRadius:10,background:'#111',transform:'scaleX(-1)'}}/><div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:8}}><button type="button" onClick={captureAttendanceLiveSelfie} style={{...btn,background:'#16803c'}}>Capture Selfie</button><button type="button" onClick={stopAttendanceCamera} style={{...btn,background:'#667085'}}>Close Camera</button></div></div> : <button type="button" onClick={startAttendanceCamera} style={{...btn,marginTop:9}}>📷 Open Live Camera</button>}
             {attendanceSelfieFile&&<div style={{marginTop:8,fontSize:12,color:'#16803c'}}>Live Selfie Captured ✓</div>}
             <button type="button" disabled={!attendanceSelfieFile||hourlySelfieRequestBusy} onClick={()=>submitHourlySelfieRequest(r)} style={{...btn,background:'#16803c',marginTop:9,opacity:(!attendanceSelfieFile||hourlySelfieRequestBusy)?0.5:1}}>{hourlySelfieRequestBusy?'Submitting…':'Submit Selfie + GPS'}</button>
           </div>)}
-          {!hourlySelfieRequests.some(r=>r.status==='pending')&&<p style={{fontSize:12,color:'#667085',marginBottom:0}}>ప్రస్తుతం Pending Selfie Requests లేవు.</p>}
+          {!hourlySelfieRequests.some(r=>r.status==='pending')&&<p style={{fontSize:12,color:'#667085',marginBottom:0}}>ప్రస్తుతం Pending Selfie Requests లేవు. కొత్త Request వచ్చినప్పుడు ఈ పేజీలో ఆటోమేటిక్‌గా కనిపిస్తుంది.</p>}
+          {hourlySelfieRequests.filter(r=>r.status==='overdue').map(r=><div key={'overdue-'+r.id} style={{marginTop:8,padding:9,borderRadius:8,background:'#fff1f2',color:'#b42318',fontSize:12}}>గడువు ముగిసిన Selfie Request · {new Date(r.requested_at).toLocaleString('en-IN')} · Adminకు Overdueగా కనిపిస్తుంది.</div>)}
           {hourlySelfieRequestMessage&&<p role="status" style={{fontSize:12,marginBottom:0,color:hourlySelfieRequestMessage.startsWith('✓')?'#16803c':'#b54708'}}>{hourlySelfieRequestMessage}</p>}
         </div>}
         {employeeAttendanceSalary.tab!=='salary' && !employeeAttendanceSalary.error && (()=>{
