@@ -4,6 +4,62 @@ import { supabase } from "./supabase";
 import "./attendance-salary-rules.js";
 import "./App.css";
 
+
+// WebAuthn helpers: browser-native credential APIs (no extra frontend npm dependency).
+function dkBase64UrlToBytes(value) {
+  const input = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+  const padded = input + '='.repeat((4 - (input.length % 4)) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+function dkBytesToBase64Url(value) {
+  const bytes = value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(value || []);
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+function dkPrepareWebAuthnOptions(options, mode) {
+  if (!options || typeof options !== 'object') throw new Error('WebAuthn Options అందలేదు.');
+  const prepared = { ...options, challenge: dkBase64UrlToBytes(options.challenge) };
+  if (mode === 'create' && options.user) prepared.user = { ...options.user, id: dkBase64UrlToBytes(options.user.id) };
+  for (const key of ['allowCredentials', 'excludeCredentials']) {
+    if (Array.isArray(options[key])) prepared[key] = options[key].map((item) => ({ ...item, id: dkBase64UrlToBytes(item.id) }));
+  }
+  return prepared;
+}
+function dkSerializeWebAuthnCredential(credential, mode) {
+  if (!credential || !credential.response) throw new Error('Fingerprint verification cancelled or no credential returned.');
+  const response = credential.response;
+  const common = {
+    id: credential.id,
+    rawId: dkBytesToBase64Url(credential.rawId),
+    type: credential.type,
+    authenticatorAttachment: credential.authenticatorAttachment || null,
+    clientExtensionResults: credential.getClientExtensionResults ? credential.getClientExtensionResults() : {},
+  };
+  if (mode === 'create') {
+    return {
+      ...common,
+      response: {
+        clientDataJSON: dkBytesToBase64Url(response.clientDataJSON),
+        attestationObject: dkBytesToBase64Url(response.attestationObject),
+        transports: response.getTransports ? response.getTransports() : [],
+      },
+    };
+  }
+  return {
+    ...common,
+    response: {
+      authenticatorData: dkBytesToBase64Url(response.authenticatorData),
+      clientDataJSON: dkBytesToBase64Url(response.clientDataJSON),
+      signature: dkBytesToBase64Url(response.signature),
+      userHandle: response.userHandle ? dkBytesToBase64Url(response.userHandle) : null,
+    },
+  };
+}
+
 const ADMIN_AUTH_ID = "bcc12aef-2827-471c-a0fe-4bab52377ec1";
 const ADMIN_EMAIL = "dkadmin1@digikart.local";
 
@@ -5148,6 +5204,9 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [profileState, setProfileState] = useState({ loading: false, admin: false, profile: null, permissions: {}, rolePending: false, permissionWarning: false, error: "" });
+  const [passkeyGate, setPasskeyGate] = useState(null);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyMessage, setPasskeyMessage] = useState("");
   const dashboardFrame = useRef(null);
   const [adminQueryOpen, setAdminQueryOpen] = useState(false);
   const [adminCorrectionOpen, setAdminCorrectionOpen] = useState(false);
@@ -5156,6 +5215,29 @@ export default function App() {
   const [adminCustomerMasterTargetId, setAdminCustomerMasterTargetId] = useState(null);
   const [adminPermissionOpen, setAdminPermissionOpen] = useState(false);
   const [permissionTargetEmployeeId, setPermissionTargetEmployeeId] = useState('');
+
+  async function completeEmployeeProfile(employee) {
+    const permissionCodes = [...new Set(EMPLOYEE_MODULES.flatMap((item) => item.anyOf))];
+    const permissionResults = await Promise.all(permissionCodes.map(async (permissionCode) => {
+      const result = await supabase.rpc("has_permission", { required_permission: permissionCode });
+      return { permissionCode, allowed: result.data === true && !result.error, error: !!result.error };
+    }));
+    const permissions = {};
+    permissionResults.forEach(({ permissionCode, allowed }) => { permissions[permissionCode] = allowed; });
+    const permissionWarning = permissionResults.some((item) => item.error);
+    const anyPermission = Object.values(permissions).some(Boolean);
+    setPasskeyGate(null);
+    setPasskeyMessage("");
+    setProfileState({
+      loading: false,
+      admin: false,
+      profile: employee,
+      permissions,
+      rolePending: !anyPermission && !permissionWarning,
+      permissionWarning,
+      error: ""
+    });
+  }
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -5170,6 +5252,8 @@ export default function App() {
 
     async function loadProfile() {
       if (!session?.user) {
+        setPasskeyGate(null);
+        setPasskeyMessage("");
         setProfileState({ loading: false, admin: false, profile: null, permissions: {}, rolePending: false, permissionWarning: false, error: "" });
         return;
       }
@@ -5180,6 +5264,8 @@ export default function App() {
         return;
       }
 
+      setPasskeyGate(null);
+      setPasskeyMessage("");
       setProfileState({ loading: true, admin: false, profile: null, permissions: {}, rolePending: false, permissionWarning: false, error: "" });
 
       const { data: employeeIdFromAuth, error: employeeIdError } = await supabase.rpc("current_employee_id");
@@ -5212,8 +5298,23 @@ export default function App() {
         if (!cancelled) setProfileState({ loading:false,admin:false,profile:null,permissions:{},rolePending:false,permissionWarning:false,error:'Digi Kart Employee App కోసం Google Chrome మాత్రమే ఉపయోగించండి. Chromeలో తిరిగి Login చేయండి.' });
         return;
       }
-      // Store the device key in IndexedDB and request persistent storage. This helps against
-      // automatic storage eviction, but explicit Chrome site-data clearing still removes it.
+      // If this employee already has a passkey bound to an Admin-approved device,
+      // authenticate it first. This survives Chrome site-data clearing because the
+      // private credential remains in the phone's platform authenticator.
+      const { data: passkeyStatus, error: passkeyStatusError } = await supabase.functions.invoke('employee-device-passkey', { body: { action: 'status' } });
+      if (cancelled) return;
+      if (passkeyStatusError) {
+        setProfileState({ loading:false,admin:false,profile:null,permissions:{},rolePending:false,permissionWarning:false,error:`Fingerprint Service అందుబాటులో లేదు: ${passkeyStatusError.message || 'Supabase Edge Function Deploy చేయండి.'}` });
+        return;
+      }
+      if (passkeyStatus?.available === true) {
+        setPasskeyGate({ mode:'verify', employee });
+        setProfileState({ loading:false,admin:false,profile:null,permissions:{},rolePending:false,permissionWarning:false,error:'' });
+        return;
+      }
+
+      // First-time setup: continue using the existing Admin-approved device key,
+      // then require the employee to register a platform passkey before workspace access.
       let deviceKey = '';
       try {
         if (navigator.storage?.persist) await navigator.storage.persist().catch(()=>false);
@@ -5230,26 +5331,13 @@ export default function App() {
         return;
       }
 
-      const permissionCodes = [...new Set(EMPLOYEE_MODULES.flatMap((item) => item.anyOf))];
-      const permissionResults = await Promise.all(permissionCodes.map(async (permissionCode) => {
-        const result = await supabase.rpc("has_permission", { required_permission: permissionCode });
-        return { permissionCode, allowed: result.data === true && !result.error, error: !!result.error };
-      }));
+      if (!deviceResult.device_session_id) {
+        setProfileState({ loading:false,admin:false,profile:null,permissions:{},rolePending:false,permissionWarning:false,error:'Device Approval RPC నుండి Device Session ID రాలేదు. Device Approval SQL Migration‌ను మళ్లీ అమలు చేయండి.' });
+        return;
+      }
       if (cancelled) return;
-
-      const permissions = {};
-      permissionResults.forEach(({ permissionCode, allowed }) => { permissions[permissionCode] = allowed; });
-      const permissionWarning = permissionResults.some((item) => item.error);
-      const anyPermission = Object.values(permissions).some(Boolean);
-      setProfileState({
-        loading: false,
-        admin: false,
-        profile: employee,
-        permissions,
-        rolePending: !anyPermission && !permissionWarning,
-        permissionWarning,
-        error: ""
-      });
+      setPasskeyGate({ mode:'register', employee, deviceSessionId:deviceResult.device_session_id });
+      setProfileState({ loading:false,admin:false,profile:null,permissions:{},rolePending:false,permissionWarning:false,error:'' });
     }
 
     loadProfile();
@@ -6403,6 +6491,82 @@ export default function App() {
     setLoading(false);
   }
 
+  async function handlePasskeyVerify() {
+    if (!passkeyGate?.employee || passkeyBusy) return;
+    setPasskeyBusy(true); setPasskeyMessage('మీ ఫోన్ Fingerprint / Screen Lock verification‌ను పూర్తి చేయండి.');
+    try {
+      if (!window.isSecureContext || !navigator.credentials?.get) throw new Error('ఈ Browserలో Secure WebAuthn support లేదు. HTTPS Chrome ఉపయోగించండి.');
+      const { data: optionsData, error: optionsError } = await supabase.functions.invoke('employee-device-passkey', { body: { action: 'authentication-options' } });
+      if (optionsError) throw optionsError;
+      if (!optionsData?.options) throw new Error(optionsData?.message || 'Fingerprint credential కనుగొనబడలేదు. Admin‌ను సంప్రదించండి.');
+      const credential = await navigator.credentials.get({ publicKey: dkPrepareWebAuthnOptions(optionsData.options, 'get') });
+      const response = dkSerializeWebAuthnCredential(credential, 'get');
+      const { data: verifyData, error: verifyError } = await supabase.functions.invoke('employee-device-passkey', { body: { action: 'authentication-verify', response } });
+      if (verifyError) throw verifyError;
+      if (verifyData?.verified !== true || !verifyData?.device_session_id) throw new Error(verifyData?.message || 'Fingerprint verification విఫలమైంది.');
+      const { data: approvalData, error: approvalError } = await supabase.rpc('employee_confirm_device_session', { p_device_session_id: verifyData.device_session_id });
+      if (approvalError) throw approvalError;
+      if (approvalData?.status !== 'approved') throw new Error('ఈ మొబైల్ Admin Approval ప్రస్తుతం Active‌లో లేదు. Admin‌ను సంప్రదించండి.');
+      await completeEmployeeProfile(passkeyGate.employee);
+    } catch (error) {
+      setPasskeyMessage(error?.name === 'NotAllowedError' ? 'Fingerprint verification Cancel అయింది లేదా పూర్తి కాలేదు. మళ్లీ ప్రయత్నించండి.' : (error.message || 'Fingerprint verification విఫలమైంది.'));
+    } finally { setPasskeyBusy(false); }
+  }
+
+  async function handleRequestNewDeviceApproval() {
+    if (!passkeyGate?.employee || passkeyBusy) return;
+    setPasskeyBusy(true); setPasskeyMessage('ఈ Browser Device‌ను Admin Approval కోసం నమోదు చేస్తున్నాం.');
+    try {
+      if (navigator.storage?.persist) await navigator.storage.persist().catch(() => false);
+      const deviceKey = await dkGetOrCreateDeviceKey();
+      if (!deviceKey) throw new Error('ఈ Browserలో Device Identity నిల్వ చేయలేకపోయాం.');
+      const deviceLabel = `Google Chrome · ${navigator.platform || 'Device'} · ${navigator.userAgent.slice(0,80)}`;
+      const { data, error } = await supabase.rpc('employee_check_device_approval', { p_device_key: deviceKey, p_device_label: deviceLabel });
+      if (error) throw error;
+      if (data?.status === 'approved' && data?.device_session_id) {
+        setPasskeyGate({ mode:'register', employee:passkeyGate.employee, deviceSessionId:data.device_session_id });
+        setPasskeyMessage('ఈ Device ఇప్పటికే Admin Approved. ఇప్పుడు Fingerprint నమోదు చేయండి.');
+        return;
+      }
+      if (data?.status === 'pending') {
+        setMessage('కొత్త Browser / Mobile Approval Request Admin‌కు పంపబడింది. Admin Approval వచ్చిన తర్వాత మళ్లీ Login చేయండి.');
+        setPasskeyGate(null);
+        await supabase.auth.signOut();
+        return;
+      }
+      if (data?.status === 'rejected') throw new Error('ఈ Device Request Admin తిరస్కరించారు. Admin‌ను సంప్రదించండి.');
+      throw new Error('Device Approval Request స్థితి తెలియలేదు.');
+    } catch (error) {
+      setPasskeyMessage(error.message || 'కొత్త Device Approval Request పంపలేకపోయాం.');
+    } finally { setPasskeyBusy(false); }
+  }
+
+  async function handlePasskeyRegister() {
+    if (!passkeyGate?.employee || !passkeyGate?.deviceSessionId || passkeyBusy) return;
+    setPasskeyBusy(true); setPasskeyMessage('ఈ Admin Approved మొబైల్‌లో Fingerprint Passkey నమోదు చేయండి.');
+    try {
+      if (!window.isSecureContext || !navigator.credentials?.create) throw new Error('ఈ Browserలో Secure WebAuthn support లేదు. HTTPS Chrome ఉపయోగించండి.');
+      if (window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable) {
+        const available = await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+        if (!available) throw new Error('ఈ మొబైల్‌లో Fingerprint / Screen Lock Platform Authenticator అందుబాటులో లేదు.');
+      }
+      const { data: optionsData, error: optionsError } = await supabase.functions.invoke('employee-device-passkey', { body: { action: 'registration-options', device_session_id: passkeyGate.deviceSessionId } });
+      if (optionsError) throw optionsError;
+      if (!optionsData?.options) throw new Error(optionsData?.message || 'Passkey Registration Options అందలేదు.');
+      const credential = await navigator.credentials.create({ publicKey: dkPrepareWebAuthnOptions(optionsData.options, 'create') });
+      const response = dkSerializeWebAuthnCredential(credential, 'create');
+      const { data: verifyData, error: verifyError } = await supabase.functions.invoke('employee-device-passkey', { body: { action: 'registration-verify', device_session_id: passkeyGate.deviceSessionId, response } });
+      if (verifyError) throw verifyError;
+      if (verifyData?.verified !== true) throw new Error(verifyData?.message || 'Fingerprint Registration విఫలమైంది.');
+      const { data: approvalData, error: approvalError } = await supabase.rpc('employee_confirm_device_session', { p_device_session_id: passkeyGate.deviceSessionId });
+      if (approvalError) throw approvalError;
+      if (approvalData?.status !== 'approved') throw new Error('ఈ Device Approval Active‌లో లేదు. Admin‌ను సంప్రదించండి.');
+      await completeEmployeeProfile(passkeyGate.employee);
+    } catch (error) {
+      setPasskeyMessage(error?.name === 'NotAllowedError' ? 'Fingerprint Registration Cancel అయింది. మళ్లీ ప్రయత్నించండి.' : (error.message || 'Fingerprint Registration విఫలమైంది.'));
+    } finally { setPasskeyBusy(false); }
+  }
+
   // Service Desk drafts are intentionally retained across manual and automatic logout.
   // Employees clear them explicitly with the Clear buttons on the relevant forms.
   async function handleLogout() {
@@ -6411,6 +6575,7 @@ export default function App() {
   }
 
   if (session) {
+    if (passkeyGate) return <div style={{ minHeight:'100vh',display:'grid',placeItems:'center',background:'linear-gradient(135deg,#071b49,#174b91,#e87518)',padding:20,fontFamily:'Noto Sans Telugu, Nirmala UI, Gautami, sans-serif' }}><section style={{width:'100%',maxWidth:430,background:'#fff',padding:26,borderRadius:18,boxShadow:'0 15px 45px #0004',boxSizing:'border-box',textAlign:'center'}}><div style={{fontSize:48,marginBottom:8}}>🫆</div><h2 style={{color:'#102653',margin:'4px 0 8px'}}>Digi Kart Fingerprint Verification</h2><p style={{color:'#52627a',fontSize:14,lineHeight:1.6}}>{passkeyGate.mode==='verify'?'ఈ Employee IDకు ఇప్పటికే Admin Approved Fingerprint Passkey ఉంది. అదే మొబైల్‌లో Verify చేయండి.':'మీ మొబైల్‌కు Admin Approval ఉంది. ఇకపై పునరావృత Admin Approval నివారించడానికి Fingerprint Passkey నమోదు చేయండి.'}</p><p style={{fontWeight:800,color:'#17366f',margin:'12px 0'}}>{passkeyGate.employee?.full_name || ''}</p>{passkeyMessage&&<p role="status" aria-live="polite" style={{background:'#fff7e8',color:'#8a4b08',padding:11,borderRadius:9,fontSize:13}}>{passkeyMessage}</p>}{passkeyGate.mode==='verify'?<><button disabled={passkeyBusy} onClick={handlePasskeyVerify} style={{width:'100%',padding:14,border:0,borderRadius:10,background:'#e87518',color:'#fff',fontSize:16,fontWeight:800}}>{passkeyBusy?'Verifying...':'☝️ Fingerprint తో Verify చేయండి'}</button><button disabled={passkeyBusy} onClick={handleRequestNewDeviceApproval} style={{width:'100%',padding:11,marginTop:9,border:'1px solid #174b91',borderRadius:9,background:'#fff',color:'#174b91',fontWeight:700}}>ఇది కొత్త మొబైల్ అయితే · Admin Approval Request</button></>:<button disabled={passkeyBusy} onClick={handlePasskeyRegister} style={{width:'100%',padding:14,border:0,borderRadius:10,background:'#176b43',color:'#fff',fontSize:16,fontWeight:800}}>{passkeyBusy?'Registering...':'☝️ Fingerprint నమోదు చేయండి'}</button>}<p style={{fontSize:11,color:'#7b8794',lineHeight:1.5,marginTop:13}}>ఫోన్ Fingerprint లేదా Screen Lock ద్వారా Local Verification చేస్తుంది. మీ Fingerprint Data Digi Kart Server‌కు పంపబడదు.</p><button disabled={passkeyBusy} onClick={handleLogout} style={{marginTop:10,padding:'9px 16px',border:'1px solid #ccd4df',borderRadius:8,background:'#fff',color:'#344054'}}>Logout</button></section></div>;
     if (profileState.loading) return <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", fontFamily: "Noto Sans Telugu, Nirmala UI, Gautami, sans-serif" }}>మీ Account వివరాలు పరిశీలిస్తున్నాం...</div>;
     if (profileState.error) return <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#f3f6fb", fontFamily: "Noto Sans Telugu, Nirmala UI, Gautami, sans-serif", padding: 20 }}><div style={{ background: "white", padding: 24, borderRadius: 14, maxWidth: 480 }}><h3>Login వివరాలు</h3><p>{profileState.error}</p><button onClick={handleLogout}>Logout</button></div></div>;
     if (profileState.admin) {
