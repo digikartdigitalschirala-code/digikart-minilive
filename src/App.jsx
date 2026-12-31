@@ -431,8 +431,9 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     return () => { cancelled = true; };
   }, [active]);
 
-  // Browser GPS tracking: foreground best-effort every 5 minutes, IndexedDB queue on network/RPC failure,
-  // and immediate recovery/queue sync whenever the page becomes visible or connectivity returns.
+  // GPS route tracking: capture immediately at/after Check-In, then check every 30 seconds
+  // and capture when five minutes have elapsed. A short watchdog recovers from delayed timers
+  // when the browser returns to the foreground. Browser background execution is still best-effort.
   useEffect(() => {
     const employee = employeeAttendanceSalary?.employee;
     const rows = employeeAttendanceSalary?.attendance || [];
@@ -447,6 +448,8 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     let stopped=false;
     let captureTimer=null;
     let retryTimer=null;
+    // A fresh page load must take a point immediately; later attempts are measured from the last capture.
+    if (!gpsRouteLastCaptureRef.current) gpsRouteLastCaptureRef.current = 0;
     setGpsRouteStatus(v=>({...v,state:'active',error:''}));
     const savePoint = async point => {
       const {error}=await supabase.rpc('employee_record_gps_route_point',{
@@ -462,7 +465,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           if(stopped) return;
           try { await savePoint(point); await dkGpsQueueDelete(point.captured_at); }
           catch(err) {
-            // A server validation error (e.g. duty already checked out) must not block newer points forever.
+            // Expired points after Check-Out should be discarded; transient failures remain queued.
             if(/No active Check-In|earlier than Check-In|Invalid GPS capture time/i.test(err?.message||'')) await dkGpsQueueDelete(point.captured_at);
             else break;
           }
@@ -472,32 +475,34 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     const capture = async force => {
       if(stopped || gpsRouteCaptureInFlightRef.current || !navigator.geolocation) return;
       const now=Date.now();
-      if(!force && gpsRouteLastCaptureRef.current && now-gpsRouteLastCaptureRef.current<4*60*1000) return;
+      if(!force && gpsRouteLastCaptureRef.current && now-gpsRouteLastCaptureRef.current<5*60*1000) return;
       gpsRouteCaptureInFlightRef.current=true;
       try {
         const position=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:25000,maximumAge:0}));
         if(stopped) return;
         if(position.coords.accuracy>100) throw new Error('GPS Accuracy 100 మీటర్ల కంటే ఎక్కువ. మెరుగైన GPS కోసం బయట ప్రదేశంలో ప్రయత్నించండి.');
         const point={latitude:position.coords.latitude,longitude:position.coords.longitude,accuracy_m:position.coords.accuracy,captured_at:new Date(position.timestamp||Date.now()).toISOString()};
+        // Mark the capture time even if upload is offline, preventing duplicate queue points every 30 seconds.
+        gpsRouteLastCaptureRef.current=Date.now();
         try {
           if(!navigator.onLine) throw new Error('Internet లేదు. GPS Queueలో భద్రపరిచాం.');
           await savePoint(point);
-          gpsRouteLastCaptureRef.current=Date.now();
           setGpsRouteStatus({state:'active',lastSavedAt:point.captured_at,error:''});
         } catch(saveError) {
           await dkGpsQueuePut(point);
-          setGpsRouteStatus({state:'queued',lastSavedAt:null,error:'GPS Offline Queueలో ఉంది; Internet వచ్చినప్పుడు Sync అవుతుంది.'});
+          setGpsRouteStatus({state:'queued',lastSavedAt:point.captured_at,error:'GPS Offline Queueలో భద్రపరిచాం; Internet వచ్చినప్పుడు Sync అవుతుంది.'});
         }
         await flushQueue();
       } catch(err) {
-        setGpsRouteStatus(v=>({...v,state:'error',error:err?.message||'GPS Location పొందలేకపోయాం.'}));
+        setGpsRouteStatus(v=>({...v,state:'error',error:err?.message||'GPS Location పొందలేకపోయాం. 30 సెకన్లలో మళ్లీ ప్రయత్నిస్తాం.'}));
       } finally { gpsRouteCaptureInFlightRef.current=false; }
     };
     const onVisible=()=>{if(document.visibilityState==='visible'){flushQueue();capture(true);}};
     const onOnline=()=>{flushQueue();capture(true);};
     capture(true);
-    captureTimer=window.setInterval(()=>capture(false),5*60*1000);
-    retryTimer=window.setInterval(()=>{if(document.visibilityState==='visible')flushQueue();},60*1000);
+    // 30-second watchdog checks whether a full 5-minute interval has elapsed; it does not save every 30 seconds.
+    captureTimer=window.setInterval(()=>{if(document.visibilityState==='visible')capture(false);},30*1000);
+    retryTimer=window.setInterval(()=>{if(document.visibilityState==='visible')flushQueue();},30*1000);
     document.addEventListener('visibilitychange',onVisible);
     window.addEventListener('online',onOnline);
     return ()=>{stopped=true;if(captureTimer)window.clearInterval(captureTimer);if(retryTimer)window.clearInterval(retryTimer);document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('online',onOnline);};
@@ -4584,7 +4589,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
               <div style={{padding:11,borderRadius:10,background:'#fff',border:'1px solid #e4eaf3'}}><small style={{color:'#667085'}}>Hourly Selfie Tracking</small><b style={{display:'block',marginTop:4,color:employeeAttendanceSalary.employee?.hourly_selfie_tracking?'#16803c':'#667085'}}>{employeeAttendanceSalary.employee?.hourly_selfie_tracking?'ON':'OFF'}</b></div>
             </div>
             {checkedIn && !checkedOut && <div role="status" style={{padding:10,margin:'0 0 12px',borderRadius:9,border:'1px solid #b9d5f5',background:gpsRouteStatus.state==='error'?'#fff5f5':'#f0f7ff',fontSize:12}}>
-              <b style={{color:gpsRouteStatus.state==='error'?'#b42318':'#174b86'}}>📍 GPS Route Tracking: {gpsRouteStatus.state==='active'?'Active':gpsRouteStatus.state==='error'?'Needs Attention':'Starting'}</b>
+              <b style={{color:gpsRouteStatus.state==='error'?'#b42318':'#174b86'}}>📍 GPS Route Tracking: {gpsRouteStatus.state==='active'?'Active':gpsRouteStatus.state==='queued'?'Waiting to Sync':gpsRouteStatus.state==='error'?'Needs Attention':'Starting'}</b>
               <div style={{marginTop:4}}>Last Saved: {gpsRouteStatus.lastSavedAt?new Date(gpsRouteStatus.lastSavedAt).toLocaleTimeString('en-IN'):'Waiting for first GPS point'}</div>
               {gpsRouteStatus.error&&<div style={{color:'#b42318',marginTop:4}}>Save Error: {gpsRouteStatus.error}</div>}
               <small style={{display:'block',marginTop:4,color:'#667085'}}>Check-In నుంచి Check-Out వరకు ప్రతి 5 నిమిషాలకు GPS point save అవుతుంది. Browser backgroundలో ఉండగా tracking తాత్కాలికంగా ఆగవచ్చు.</small>
