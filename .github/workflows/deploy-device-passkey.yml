@@ -33,4 +33,4 @@ jobs:
 
       - name: Deploy device passkey function
         run: |
-          supabase functions deploy employee-device-passkey --project-ref "$SUPABASE_PROJECT_ID" --use-api
+          supabase functions deploy employee-device-passkey --remote="$SUPABASE_PROJECT_ID" --use-api --yes
