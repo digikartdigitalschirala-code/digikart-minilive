@@ -5245,7 +5245,6 @@ export default function App() {
   const [passkeyGate, setPasskeyGate] = useState(null);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyMessage, setPasskeyMessage] = useState("");
-  const [newDeviceApprovalConfirmOpen, setNewDeviceApprovalConfirmOpen] = useState(false);
   const dashboardFrame = useRef(null);
   const [adminQueryOpen, setAdminQueryOpen] = useState(false);
   const [adminCorrectionOpen, setAdminCorrectionOpen] = useState(false);
@@ -5347,6 +5346,31 @@ export default function App() {
         return;
       }
       if (passkeyStatus?.available === true) {
+        // Keep the successful verification for this exact Supabase auth session across reloads.
+        // The stored device session is revalidated with the server on every app bootstrap.
+        let restoredVerification = false;
+        try {
+          const payload = JSON.parse(atob(String(session.access_token || '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+          const authSessionId = String(payload.session_id || '');
+          const verificationKey = `dk_passkey_verified:${session.user.id}`;
+          const saved = JSON.parse(sessionStorage.getItem(verificationKey) || 'null');
+          if (authSessionId && saved?.authSessionId === authSessionId && saved?.deviceSessionId) {
+            const { data: approvalCheck, error: approvalCheckError } = await supabase.rpc(
+              'employee_confirm_device_session',
+              { p_device_session_id: saved.deviceSessionId }
+            );
+            if (!approvalCheckError && approvalCheck?.status === 'approved') {
+              restoredVerification = true;
+              await completeEmployeeProfile(employee);
+            } else {
+              sessionStorage.removeItem(verificationKey);
+            }
+          }
+        } catch (_) {
+          // Missing/invalid session marker always falls back to a fresh WebAuthn verification.
+        }
+        if (cancelled) return;
+        if (restoredVerification) return;
         setPasskeyGate({ mode:'verify', employee });
         setProfileState({ loading:false,admin:false,profile:null,permissions:{},rolePending:false,permissionWarning:false,error:'' });
         return;
@@ -6490,29 +6514,56 @@ export default function App() {
     return () => window.removeEventListener("message", handleDashboardMessage);
   }, [session, profileState.admin]);
 
-  // Keep the existing 15-minute inactivity logout behavior.
+  // 30-minute inactivity logout. The last-activity timestamp survives page refreshes
+  // within this browser tab, so refreshing cannot reset the security window.
   useEffect(() => {
     if (!session) return;
+    const activityKey = `dk_last_activity:${session.user.id}`;
     let inactivityTimer;
-    const resetTimer = () => {
-      clearTimeout(inactivityTimer);
-      inactivityTimer = setTimeout(async () => {
-        await supabase.auth.signOut();
-        setPassword("");
-        alert("15 నిమిషాలుగా ఎలాంటి Activity లేదు. భద్రత కోసం మీరు Logout అయ్యారు.");
-      }, 15 * 60 * 1000);
+    let loggingOut = false;
+    const logoutForInactivity = async () => {
+      if (loggingOut) return;
+      loggingOut = true;
+      sessionStorage.removeItem(`dk_passkey_verified:${session.user.id}`);
+      sessionStorage.removeItem(activityKey);
+      await supabase.auth.signOut();
+      setPassword("");
+      alert("30 నిమిషాలుగా ఎలాంటి Activity లేదు. భద్రత కోసం మీరు Logout అయ్యారు.");
     };
+    const checkIdle = () => {
+      const lastActivity = Number(sessionStorage.getItem(activityKey) || 0);
+      if (lastActivity && Date.now() - lastActivity >= 30 * 60 * 1000) {
+        void logoutForInactivity();
+        return;
+      }
+      clearTimeout(inactivityTimer);
+      const remaining = lastActivity
+        ? Math.max(0, 30 * 60 * 1000 - (Date.now() - lastActivity))
+        : 30 * 60 * 1000;
+      inactivityTimer = setTimeout(logoutForInactivity, remaining);
+    };
+    const recordActivity = () => {
+      if (loggingOut) return;
+      sessionStorage.setItem(activityKey, String(Date.now()));
+      checkIdle();
+    };
+    if (!sessionStorage.getItem(activityKey)) {
+      sessionStorage.setItem(activityKey, String(Date.now()));
+    }
     const events = ["mousemove", "mousedown", "keydown", "scroll", "touchstart", "click"];
-    events.forEach((event) => window.addEventListener(event, resetTimer));
+    events.forEach((event) => window.addEventListener(event, recordActivity, { passive: true }));
     const frameDocument = dashboardFrame.current?.contentDocument;
-    if (frameDocument) events.forEach((event) => frameDocument.addEventListener(event, resetTimer));
-    resetTimer();
+    if (frameDocument) events.forEach((event) => frameDocument.addEventListener(event, recordActivity, { passive: true }));
+    checkIdle();
+    const visibilityHandler = () => { if (!document.hidden) checkIdle(); };
+    document.addEventListener("visibilitychange", visibilityHandler);
     return () => {
       clearTimeout(inactivityTimer);
       events.forEach((event) => {
-        window.removeEventListener(event, resetTimer);
-        frameDocument?.removeEventListener(event, resetTimer);
+        window.removeEventListener(event, recordActivity);
+        frameDocument?.removeEventListener(event, recordActivity);
       });
+      document.removeEventListener("visibilitychange", visibilityHandler);
     };
   }, [session, profileState.admin]);
 
@@ -6546,6 +6597,13 @@ export default function App() {
       const { data: approvalData, error: approvalError } = await supabase.rpc('employee_confirm_device_session', { p_device_session_id: verifyData.device_session_id });
       if (approvalError) throw approvalError;
       if (approvalData?.status !== 'approved') throw new Error('ఈ మొబైల్ Admin Approval ప్రస్తుతం Active‌లో లేదు. Admin‌ను సంప్రదించండి.');
+      const jwtPayload = JSON.parse(atob(String(session?.access_token || '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      if (!jwtPayload.session_id) throw new Error('Login Session ID అందలేదు. మళ్లీ Login చేసి ప్రయత్నించండి.');
+      sessionStorage.setItem(`dk_passkey_verified:${session.user.id}`, JSON.stringify({
+        authSessionId: String(jwtPayload.session_id),
+        deviceSessionId: verifyData.device_session_id,
+        verifiedAt: Date.now()
+      }));
       await completeEmployeeProfile(passkeyGate.employee);
     } catch (error) {
       setPasskeyMessage(error?.name === 'NotAllowedError' ? 'Fingerprint verification Cancel అయింది లేదా పూర్తి కాలేదు. మళ్లీ ప్రయత్నించండి.' : (error.message || 'Fingerprint verification విఫలమైంది.'));
@@ -6600,6 +6658,13 @@ export default function App() {
       const { data: approvalData, error: approvalError } = await supabase.rpc('employee_confirm_device_session', { p_device_session_id: passkeyGate.deviceSessionId });
       if (approvalError) throw approvalError;
       if (approvalData?.status !== 'approved') throw new Error('ఈ Device Approval Active‌లో లేదు. Admin‌ను సంప్రదించండి.');
+      const jwtPayload = JSON.parse(atob(String(session?.access_token || '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      if (!jwtPayload.session_id) throw new Error('Login Session ID అందలేదు. మళ్లీ Login చేసి ప్రయత్నించండి.');
+      sessionStorage.setItem(`dk_passkey_verified:${session.user.id}`, JSON.stringify({
+        authSessionId: String(jwtPayload.session_id),
+        deviceSessionId: passkeyGate.deviceSessionId,
+        verifiedAt: Date.now()
+      }));
       await completeEmployeeProfile(passkeyGate.employee);
     } catch (error) {
       setPasskeyMessage(error?.name === 'NotAllowedError' ? 'Fingerprint Registration Cancel అయింది. మళ్లీ ప్రయత్నించండి.' : (error.message || 'Fingerprint Registration విఫలమైంది.'));
@@ -6609,12 +6674,16 @@ export default function App() {
   // Service Desk drafts are intentionally retained across manual and automatic logout.
   // Employees clear them explicitly with the Clear buttons on the relevant forms.
   async function handleLogout() {
+    if (session?.user?.id) {
+      sessionStorage.removeItem(`dk_passkey_verified:${session.user.id}`);
+      sessionStorage.removeItem(`dk_last_activity:${session.user.id}`);
+    }
     await supabase.auth.signOut();
     setPassword("");
   }
 
   if (session) {
-    if (passkeyGate) return <div style={{ minHeight:'100vh',display:'grid',placeItems:'center',background:'linear-gradient(135deg,#071b49,#174b91,#e87518)',padding:20,fontFamily:'Noto Sans Telugu, Nirmala UI, Gautami, sans-serif' }}><section style={{width:'100%',maxWidth:430,background:'#fff',padding:26,borderRadius:18,boxShadow:'0 15px 45px #0004',boxSizing:'border-box',textAlign:'center'}}><div style={{fontSize:48,marginBottom:8}}>🫆</div><h2 style={{color:'#102653',margin:'4px 0 8px'}}>Digi Kart Fingerprint Verification</h2><p style={{color:'#52627a',fontSize:14,lineHeight:1.6}}>{passkeyGate.mode==='verify'?'ఈ Employee IDకు ఇప్పటికే Admin Approved Fingerprint Passkey ఉంది. అదే మొబైల్‌లో Verify చేయండి.':'మీ మొబైల్‌కు Admin Approval ఉంది. ఇకపై పునరావృత Admin Approval నివారించడానికి Fingerprint Passkey నమోదు చేయండి.'}</p><p style={{fontWeight:800,color:'#17366f',margin:'12px 0'}}>{passkeyGate.employee?.full_name || ''}</p>{passkeyMessage&&<p role="status" aria-live="polite" style={{background:'#fff7e8',color:'#8a4b08',padding:11,borderRadius:9,fontSize:13}}>{passkeyMessage}</p>}{passkeyGate.mode==='verify'?<><button disabled={passkeyBusy} onClick={handlePasskeyVerify} style={{width:'100%',padding:14,border:0,borderRadius:10,background:'#e87518',color:'#fff',fontSize:16,fontWeight:800}}>{passkeyBusy?'Verifying...':'☝️ Fingerprint తో Verify చేయండి'}</button><div style={{display:'flex',justifyContent:'flex-end',marginTop:12}}><button type="button" disabled={passkeyBusy} onClick={()=>setNewDeviceApprovalConfirmOpen(true)} style={{border:0,background:'transparent',color:'#526b91',fontSize:11,fontWeight:600,textDecoration:'underline',padding:'5px 2px',cursor:passkeyBusy?'not-allowed':'pointer'}}>కొత్త మొబైల్? Admin Approval Request</button></div></>:<button disabled={passkeyBusy} onClick={handlePasskeyRegister} style={{width:'100%',padding:14,border:0,borderRadius:10,background:'#176b43',color:'#fff',fontSize:16,fontWeight:800}}>{passkeyBusy?'Registering...':'☝️ Fingerprint నమోదు చేయండి'}</button>}<p style={{fontSize:11,color:'#7b8794',lineHeight:1.5,marginTop:13}}>ఫోన్ Fingerprint లేదా Screen Lock ద్వారా Local Verification చేస్తుంది. మీ Fingerprint Data Digi Kart Server‌కు పంపబడదు.</p><button disabled={passkeyBusy} onClick={handleLogout} style={{marginTop:10,padding:'9px 16px',border:'1px solid #ccd4df',borderRadius:8,background:'#fff',color:'#344054'}}>Logout</button>{newDeviceApprovalConfirmOpen&&<div role="presentation" onClick={()=>{if(!passkeyBusy)setNewDeviceApprovalConfirmOpen(false);}} style={{position:'fixed',inset:0,zIndex:100020,background:'#07152dcc',display:'grid',placeItems:'center',padding:18}}><section role="dialog" aria-modal="true" aria-labelledby="dk-new-device-confirm-title" onClick={e=>e.stopPropagation()} style={{width:'min(360px,100%)',background:'#fff',borderRadius:14,padding:20,boxShadow:'0 18px 55px #0005',textAlign:'left'}}><h3 id="dk-new-device-confirm-title" style={{margin:'0 0 9px',fontSize:17,color:'#17366f'}}>కొత్త మొబైల్ Approval Request?</h3><p style={{margin:'0 0 16px',fontSize:13,lineHeight:1.6,color:'#52627a'}}>ఈ మొబైల్‌లో Login కొనసాగించడానికి Admin‌కు Device Approval Request పంపాలా? Admin Approval వచ్చే వరకు ఈ Device‌లో Login పూర్తి కాదు.</p><div style={{display:'flex',justifyContent:'flex-end',gap:9}}><button type="button" disabled={passkeyBusy} onClick={()=>setNewDeviceApprovalConfirmOpen(false)} style={{padding:'9px 13px',border:'1px solid #cbd5e1',borderRadius:8,background:'#fff',color:'#344054'}}>వద్దు</button><button type="button" disabled={passkeyBusy} onClick={()=>{setNewDeviceApprovalConfirmOpen(false);handleRequestNewDeviceApproval();}} style={{padding:'9px 13px',border:0,borderRadius:8,background:'#174b91',color:'#fff',fontWeight:750}}>అవును, Request పంపండి</button></div></section></div>}</section></div>;
+    if (passkeyGate) return <div style={{ minHeight:'100vh',display:'grid',placeItems:'center',background:'linear-gradient(135deg,#071b49,#174b91,#e87518)',padding:20,fontFamily:'Noto Sans Telugu, Nirmala UI, Gautami, sans-serif' }}><section style={{width:'100%',maxWidth:430,background:'#fff',padding:26,borderRadius:18,boxShadow:'0 15px 45px #0004',boxSizing:'border-box',textAlign:'center'}}><div style={{fontSize:48,marginBottom:8}}>🫆</div><h2 style={{color:'#102653',margin:'4px 0 8px'}}>Digi Kart Fingerprint Verification</h2><p style={{color:'#52627a',fontSize:14,lineHeight:1.6}}>{passkeyGate.mode==='verify'?'ఈ Employee IDకు ఇప్పటికే Admin Approved Fingerprint Passkey ఉంది. అదే మొబైల్‌లో Verify చేయండి.':'మీ మొబైల్‌కు Admin Approval ఉంది. ఇకపై పునరావృత Admin Approval నివారించడానికి Fingerprint Passkey నమోదు చేయండి.'}</p><p style={{fontWeight:800,color:'#17366f',margin:'12px 0'}}>{passkeyGate.employee?.full_name || ''}</p>{passkeyMessage&&<p role="status" aria-live="polite" style={{background:'#fff7e8',color:'#8a4b08',padding:11,borderRadius:9,fontSize:13}}>{passkeyMessage}</p>}{passkeyGate.mode==='verify'?<><button disabled={passkeyBusy} onClick={handlePasskeyVerify} style={{width:'100%',padding:14,border:0,borderRadius:10,background:'#e87518',color:'#fff',fontSize:16,fontWeight:800}}>{passkeyBusy?'Verifying...':'☝️ Fingerprint తో Verify చేయండి'}</button><button disabled={passkeyBusy} onClick={handleRequestNewDeviceApproval} style={{width:'100%',padding:11,marginTop:9,border:'1px solid #174b91',borderRadius:9,background:'#fff',color:'#174b91',fontWeight:700}}>ఇది కొత్త మొబైల్ అయితే · Admin Approval Request</button></>:<button disabled={passkeyBusy} onClick={handlePasskeyRegister} style={{width:'100%',padding:14,border:0,borderRadius:10,background:'#176b43',color:'#fff',fontSize:16,fontWeight:800}}>{passkeyBusy?'Registering...':'☝️ Fingerprint నమోదు చేయండి'}</button>}<p style={{fontSize:11,color:'#7b8794',lineHeight:1.5,marginTop:13}}>ఫోన్ Fingerprint లేదా Screen Lock ద్వారా Local Verification చేస్తుంది. మీ Fingerprint Data Digi Kart Server‌కు పంపబడదు.</p><button disabled={passkeyBusy} onClick={handleLogout} style={{marginTop:10,padding:'9px 16px',border:'1px solid #ccd4df',borderRadius:8,background:'#fff',color:'#344054'}}>Logout</button></section></div>;
     if (profileState.loading) return <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", fontFamily: "Noto Sans Telugu, Nirmala UI, Gautami, sans-serif" }}>మీ Account వివరాలు పరిశీలిస్తున్నాం...</div>;
     if (profileState.error) return <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#f3f6fb", fontFamily: "Noto Sans Telugu, Nirmala UI, Gautami, sans-serif", padding: 20 }}><div style={{ background: "white", padding: 24, borderRadius: 14, maxWidth: 480 }}><h3>Login వివరాలు</h3><p>{profileState.error}</p><button onClick={handleLogout}>Logout</button></div></div>;
     if (profileState.admin) {
