@@ -341,6 +341,25 @@ function usePersistentEmployeeDraft(key, initialValue) {
   return [value, setValue];
 }
 
+// Keep employee page data and view controls in this browser tab across full reloads.
+ // Cached data is only a fast first paint; loadData() still refreshes it from Supabase.
+function useEmployeeSessionState(key, initialValue) {
+  const [value, setValue] = useState(() => {
+    try {
+      const raw = window.sessionStorage.getItem(key);
+      if (!raw) return initialValue;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || !('savedAt' in parsed) || !('value' in parsed)) return initialValue;
+      if (Date.now() - Number(parsed.savedAt) > 24 * 60 * 60 * 1000) return initialValue;
+      return parsed.value;
+    } catch { return initialValue; }
+  });
+  useEffect(() => {
+    try { window.sessionStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), value })); } catch {}
+  }, [key, value]);
+  return [value, setValue];
+}
+
 function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const employeeDraftPrefix = `dk_employee_draft_${profile?.id || profile?.employee_code || 'employee'}`;
   const [currentTime, setCurrentTime] = useState(() => new Date());
@@ -354,46 +373,46 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
     try { return window.localStorage.getItem(`dk_employee_active_tab_${profile?.id || profile?.employee_code || 'employee'}`) || 'dashboard'; }
     catch { return 'dashboard'; }
   });
-  const [leads, setLeads] = useState([]);
-  const [leadOwnersById, setLeadOwnersById] = useState({});
-  const [reopenRequests, setReopenRequests] = useState([]);
-  const [customersById, setCustomersById] = useState({});
-  const [followups, setFollowups] = useState([]);
-  const [followupSearch, setFollowupSearch] = useState('');
-  const [followupCategoryFilter, setFollowupCategoryFilter] = useState('all');
-  const [followupBrandModelFilter, setFollowupBrandModelFilter] = useState('');
-  const [followupCreatedFrom, setFollowupCreatedFrom] = useState('');
-  const [followupCreatedTo, setFollowupCreatedTo] = useState('');
-  const [followupDueFrom, setFollowupDueFrom] = useState('');
-  const [followupDueTo, setFollowupDueTo] = useState('');
-  const [followupFiltersOpen, setFollowupFiltersOpen] = useState(false);
-  const [salesRecords, setSalesRecords] = useState([]);
-  const [saleCompletedLeadIds, setSaleCompletedLeadIds] = useState([]);
+  const [leads, setLeads] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_leads`, []);
+  const [leadOwnersById, setLeadOwnersById] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_lead_owners`, {});
+  const [reopenRequests, setReopenRequests] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_reopen_requests`, []);
+  const [customersById, setCustomersById] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_customers`, {});
+  const [followups, setFollowups] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_followups`, []);
+  const [followupSearch, setFollowupSearch] = useEmployeeSessionState(`${employeeDraftPrefix}_followup_search`, '');
+  const [followupCategoryFilter, setFollowupCategoryFilter] = useEmployeeSessionState(`${employeeDraftPrefix}_followup_category`, 'all');
+  const [followupBrandModelFilter, setFollowupBrandModelFilter] = useEmployeeSessionState(`${employeeDraftPrefix}_followup_brand_model`, '');
+  const [followupCreatedFrom, setFollowupCreatedFrom] = useEmployeeSessionState(`${employeeDraftPrefix}_followup_created_from`, '');
+  const [followupCreatedTo, setFollowupCreatedTo] = useEmployeeSessionState(`${employeeDraftPrefix}_followup_created_to`, '');
+  const [followupDueFrom, setFollowupDueFrom] = useEmployeeSessionState(`${employeeDraftPrefix}_followup_due_from`, '');
+  const [followupDueTo, setFollowupDueTo] = useEmployeeSessionState(`${employeeDraftPrefix}_followup_due_to`, '');
+  const [followupFiltersOpen, setFollowupFiltersOpen] = useEmployeeSessionState(`${employeeDraftPrefix}_followup_filters_open`, false);
+  const [salesRecords, setSalesRecords] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_sales`, []);
+  const [saleCompletedLeadIds, setSaleCompletedLeadIds] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_sold_leads`, []);
   const [selectedSaleForDetails, setSelectedSaleForDetails] = useState(null);
-  const [myIncentiveAllocations, setMyIncentiveAllocations] = useState([]);
-  const [myIncentiveRecords, setMyIncentiveRecords] = useState([]);
+  const [myIncentiveAllocations, setMyIncentiveAllocations] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_incentives`, []);
+  const [myIncentiveRecords, setMyIncentiveRecords] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_incentive_records`, []);
   const [recordsSearch, setRecordsSearch] = useState('');
   const [recordsTypeFilter, setRecordsTypeFilter] = useState('all');
   const [recordsFromDate, setRecordsFromDate] = useState('');
   const [recordsToDate, setRecordsToDate] = useState('');
-  const [contactAttempts, setContactAttempts] = useState([]);
-  const [contactAttemptProofs, setContactAttemptProofs] = useState([]);
+  const [contactAttempts, setContactAttempts] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_contact_attempts`, []);
+  const [contactAttemptProofs, setContactAttemptProofs] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_contact_proofs`, []);
   const [attemptProofFiles, setAttemptProofFiles] = useState({});
-  const [interactionDetails, setInteractionDetails] = useState([]);
+  const [interactionDetails, setInteractionDetails] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_interaction_details`, []);
   const [attemptDrafts, setAttemptDrafts] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_attempts`, {});
   const [attemptValidationErrors, setAttemptValidationErrors] = useState({});
   const [attemptSaveSuccess, setAttemptSaveSuccess] = useState({});
   const [editingAttempt, setEditingAttempt] = useState(null);
   const [attemptEditDraft, setAttemptEditDraft] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_attempt_edit`, { method: 'call', result: '', notes: '' });
   const [expandedAttemptHistory, setExpandedAttemptHistory] = useState({});
-  const [installations, setInstallations] = useState([]);
+  const [installations, setInstallations] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_installations`, []);
   const [installationSearch, setInstallationSearch] = useState('');
   const [installationStatusFilter, setInstallationStatusFilter] = useState('all');
   const [installationFromDate, setInstallationFromDate] = useState('');
   const [installationToDate, setInstallationToDate] = useState('');
   const [expandedInstallationId, setExpandedInstallationId] = useState('');
   const [installationServiceDrafts, setInstallationServiceDrafts] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_installation_service`, {});
-  const [serviceCenters, setServiceCenters] = useState([]);
+  const [serviceCenters, setServiceCenters] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_service_centers`, []);
   const [employeeOffers, setEmployeeOffers] = useState([]);
   const [employeeCatalogCategories, setEmployeeCatalogCategories] = useState([]);
   const [employeeCatalogProducts, setEmployeeCatalogProducts] = useState([]);
@@ -402,7 +421,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [offerSharePhones, setOfferSharePhones] = useState({});
   const [offerShareFeedback, setOfferShareFeedback] = useState({});
   const [installationServiceBusyId, setInstallationServiceBusyId] = useState('');
-  const [serviceComplaints, setServiceComplaints] = useState([]);
+  const [serviceComplaints, setServiceComplaints] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_service_complaints`, []);
   const serviceDraftStorageKey = `dk_service_drafts_${profile?.id || profile?.employee_code || 'employee'}`;
   const createEmptyServiceComplaintDraft = () => ({customer_name:'',mobile_number:'',address:'',product_category:'TV',brand:'',model:'',product_source:'outside',purchase_date:'',warranty_status:'unknown',serial_number:'',complaint_details:'',service_center_id:'',service_center_name:'',service_center_phone:'',status:'pending',next_followup_at:''});
   const createEmptyServiceFollowupDraft = (complaint) => ({contact_method:'call',call_result:'',notes:'',service_center_name:complaint?.service_center_name||'',service_center_phone:complaint?.service_center_phone||'',service_request_number:'',repair_cost:'',next_followup_at:'',customer_update:'',status:complaint?.status||'pending'});
@@ -427,7 +446,7 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [serviceComplaintEditDrafts, setServiceComplaintEditDrafts] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_service_complaint_edit`, {});
   const [serviceFollowupEditDrafts, setServiceFollowupEditDrafts] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_service_followup_edit`, {});
 
-  const [exchanges, setExchanges] = useState([]);
+  const [exchanges, setExchanges] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_exchanges`, []);
   const [exchangeFollowupDrafts, setExchangeFollowupDrafts] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_exchange_followup`, {});
   const [exchangeSearch, setExchangeSearch] = useState('');
   const [exchangeStatusFilter, setExchangeStatusFilter] = useState('all');
@@ -448,11 +467,11 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
   const [attendanceCorrectionNotice, setAttendanceCorrectionNotice] = useState('');
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionDraft, setCorrectionDraft] = usePersistentEmployeeDraft(`${employeeDraftPrefix}_correction`, {module:'leads',record_ref:'',field_name:'',old_value:'',new_value:'',reason:''});
-  const [adminQueries, setAdminQueries] = useState([]);
+  const [adminQueries, setAdminQueries] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_admin_queries`, []);
   const [officialProducts, setOfficialProducts] = useState([]);
   const [officialProductsLoading, setOfficialProductsLoading] = useState(false);
   const [officialProductsError, setOfficialProductsError] = useState('');
-  const [employeeNotifications, setEmployeeNotifications] = useState([]);
+  const [employeeNotifications, setEmployeeNotifications] = useEmployeeSessionState(`${employeeDraftPrefix}_cache_notifications`, []);
   const [employeeAttendanceSalary, setEmployeeAttendanceSalary] = useState({loading:false,error:'',employee:null,attendance:[],salaries:[]});
   const [attendancePunchBusy, setAttendancePunchBusy] = useState(false);
   const [attendancePunchNotice, setAttendancePunchNotice] = useState('');
@@ -3590,10 +3609,10 @@ function EmployeeWorkspace({ profile, permissions, onLogout }) {
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><div style={{fontSize:12,fontWeight:800,color:'#5373a8'}}>DIGI KART DIGITALS · EMPLOYEE PORTAL</div><h2 style={{margin:'5px 0 0',fontSize:25}}>{getTimeGreeting(currentTime)}, {profile?.full_name||'Employee'} 👋</h2></div><div style={{fontSize:13,color:'#687995'}}>{currentTime.toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})}</div></div>
           <section className="dk-welcome"><div style={{fontSize:25,fontWeight:800}}>ఈరోజు మీ లక్ష్యాలను సాధిద్దాం!</div><div style={{marginTop:8,opacity:.9}}>Generate Leads · Follow-up · Close Sales · Serve Customers</div></section>
           <div className="dk-kpis">
-            <button type="button" className="dk-kpi" onClick={()=>setActive('myleads')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open My Leads"><div style={{color:'#71809b',fontSize:13}}>Total Leads</div><b style={{fontSize:27}}>{leads.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW RECORDS ↗</div></button>
-            <button type="button" className="dk-kpi" onClick={()=>setActive('followups')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open Follow-up Records"><div style={{color:'#71809b',fontSize:13}}>My Follow-ups</div><b style={{fontSize:27}}>{followups.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW FOLLOW-UPS ↗</div></button>
-            <button type="button" className="dk-kpi" onClick={()=>setActive('installations')} disabled={!canInstall} style={{cursor:canInstall?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canInstall?1:.55}} title="Open Pending Installations"><div style={{color:'#71809b',fontSize:13}}>Pending Installations</div><b style={{fontSize:27}}>{installations.filter(x=>x.status!=='completed').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW TASKS ↗</div></button>
-            <button type="button" className="dk-kpi" onClick={()=>setActive('exchanges')} disabled={!canExchange} style={{cursor:canExchange?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canExchange?1:.55}} title="Open Pending Exchanges"><div style={{color:'#71809b',fontSize:13}}>Pending Exchanges</div><b style={{fontSize:27}}>{exchanges.filter(x=>x.status==='pending').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW EXCHANGES ↗</div></button>
+            <button type="button" className="dk-kpi" onClick={()=>navigateToTab('myleads')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open My Leads"><div style={{color:'#71809b',fontSize:13}}>Total Leads</div><b style={{fontSize:27}}>{leads.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW RECORDS ↗</div></button>
+            <button type="button" className="dk-kpi" onClick={()=>navigateToTab('followups')} style={{cursor:'pointer',border:'1px solid #dbe5f3',textAlign:'center'}} title="Open Follow-up Records"><div style={{color:'#71809b',fontSize:13}}>My Follow-ups</div><b style={{fontSize:27}}>{followups.length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW FOLLOW-UPS ↗</div></button>
+            <button type="button" className="dk-kpi" onClick={()=>navigateToTab('installations')} disabled={!canInstall} style={{cursor:canInstall?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canInstall?1:.55}} title="Open Pending Installations"><div style={{color:'#71809b',fontSize:13}}>Pending Installations</div><b style={{fontSize:27}}>{installations.filter(x=>x.status!=='completed').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW TASKS ↗</div></button>
+            <button type="button" className="dk-kpi" onClick={()=>navigateToTab('exchanges')} disabled={!canExchange} style={{cursor:canExchange?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canExchange?1:.55}} title="Open Pending Exchanges"><div style={{color:'#71809b',fontSize:13}}>Pending Exchanges</div><b style={{fontSize:27}}>{exchanges.filter(x=>x.status==='pending').length}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW EXCHANGES ↗</div></button>
             <button type="button" className="dk-kpi" onClick={()=>setActive('incentives')} disabled={!canIncentives} style={{cursor:canIncentives?'pointer':'not-allowed',border:'1px solid #dbe5f3',textAlign:'center',opacity:canIncentives?1:.55}} title="Open My Incentives"><div style={{color:'#71809b',fontSize:13}}>My Incentives</div><b style={{fontSize:24}}>₹{myIncentiveAllocations.reduce((sum,x)=>sum+Number(x.amount||0),0).toLocaleString('en-IN')}</b><div style={{fontSize:10,color:'#24539a',fontWeight:800,marginTop:3}}>VIEW INCENTIVES ↗</div></button>
           </div>
           <section className="dk-panel dk-progress-dashboard" aria-label="Employee Work Progress" style={{marginTop:16,background:'linear-gradient(135deg,#ffffff 0%,#f4f8ff 58%,#f1fbf6 100%)',border:'1px solid #dce6f5',borderRadius:18,padding:18,boxShadow:'0 8px 24px #18365e12'}}>
